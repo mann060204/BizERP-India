@@ -30,10 +30,13 @@ export const previewProduction = async (req: AuthRequest, res: Response): Promis
       return;
     }
 
+    const batchSize = bom.outputQuantity && bom.outputQuantity > 0 ? bom.outputQuantity : 1;
+    const batchMultiplier = qty / batchSize;
+
     let allAvailable = true;
     const lines = await Promise.all(bom.components.map(async (comp) => {
       const prod = await Product.findOne({ _id: comp.productId, businessId });
-      const rawRequired = comp.quantity * qty;
+      const rawRequired = comp.quantity * batchMultiplier;
 
       // Convert to main unit for stock comparison
       const unitSelected = comp.qtyUnitType === 'SECOND' ? (prod?.secondaryUnit || comp.unit) : (prod?.unit || comp.unit);
@@ -49,12 +52,6 @@ export const previewProduction = async (req: AuthRequest, res: Response): Promis
       const available = prod?.currentStock ?? 0;
       const shortage = Math.max(0, requiredInMainUnit - available);
       if (shortage > 0) allAvailable = false;
-      // ── Cost formula ────────────────────────────────────────────────────────
-      // comp.costPerUnit is stored in the SAME unit that qty was entered in BOM
-      // (i.e. per Second Unit when qtyUnitType='SECOND', per Main Unit otherwise).
-      // So: cost = rawRequired (entered unit) × costPerUnit (per entered unit).
-      // Using requiredInMainUnit × costPerUnit was wrong because requiredInMainUnit
-      // is in Main Unit while costPerUnit is per Second Unit → magnitude error.
       const amount = rawRequired * comp.costPerUnit;
 
       return {
@@ -63,7 +60,8 @@ export const previewProduction = async (req: AuthRequest, res: Response): Promis
         unit: prod?.unit || comp.unit,
         enteredUnit: unitSelected,
         qtyUnitType: comp.qtyUnitType || 'MAIN',
-        qtyPerUnit: comp.quantity,
+        qtyPerBatch: comp.quantity,
+        qtyPerUnit: comp.quantity / batchSize,
         required: rawRequired,
         requiredInMainUnit,
         conversionRateUsed: convRate,
@@ -75,14 +73,29 @@ export const previewProduction = async (req: AuthRequest, res: Response): Promis
       };
     }));
 
-    const totalCost = lines.reduce((acc, l) => acc + l.amount, 0);
+    const materialCost = lines.reduce((acc, l) => acc + l.amount, 0);
+    const laborCost = (bom.directLaborCost || 0) * batchMultiplier;
+    const overheadCost = (bom.manufacturingOverhead || 0) * batchMultiplier;
+    const totalCost = materialCost + laborCost + overheadCost;
     const costPerUnit = qty > 0 ? totalCost / qty : 0;
 
     res.json({
-      bom: { _id: bom._id, bomNumber: bom.bomNumber, directLaborCost: bom.directLaborCost, manufacturingOverhead: bom.manufacturingOverhead },
+      bom: {
+        _id: bom._id,
+        bomNumber: bom.bomNumber,
+        bomType: bom.bomType || (batchSize > 1 ? 'Batch' : 'Standard'),
+        outputQuantity: batchSize,
+        outputUnit: bom.outputUnit,
+        directLaborCost: bom.directLaborCost,
+        manufacturingOverhead: bom.manufacturingOverhead,
+      },
       lines,
+      materialCost,
+      laborCost,
+      overheadCost,
       totalCost,
       costPerUnit,
+      batchMultiplier,
       allAvailable,
     });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
@@ -107,6 +120,9 @@ export const createDraftProduction = async (req: AuthRequest, res: Response): Pr
     const fgProd = await Product.findOne({ _id: productId, businessId });
     if (!fgProd) { res.status(404).json({ message: 'Finished Good not found' }); return; }
 
+    const batchSize = bom.outputQuantity && bom.outputQuantity > 0 ? bom.outputQuantity : 1;
+    const batchMultiplier = qty / batchSize;
+
     // Fetch products so we can record the entered-unit label on the draft
     const rawMaterials = await Promise.all(bom.components.map(async (comp) => {
       const prod = await Product.findOne({ _id: comp.productId, businessId });
@@ -114,22 +130,25 @@ export const createDraftProduction = async (req: AuthRequest, res: Response): Pr
       const enteredUnit = comp.qtyUnitType === 'SECOND'
         ? (prod?.secondaryUnit || comp.unit)
         : (prod?.unit || comp.unit);
+      const scaledQty = comp.quantity * batchMultiplier;
       return {
         productId: comp.productId,
         productName: comp.productName,
-        quantityRequired: comp.quantity * qty,
+        quantityRequired: scaledQty,
         quantityConsumed: 0,
         unit: prod?.unit || comp.unit,   // always store Main Unit here
         costPerUnit: comp.costPerUnit,
-        totalCost: (comp.quantity * qty) * comp.costPerUnit,
+        totalCost: scaledQty * comp.costPerUnit,
         enteredUnit,                     // unit label used in BOM entry
         // convertedQty populated at confirm time; null until then
         conversionRateUsed: prod?.conversionRate ?? undefined,
       };
     }));
 
+    const scaledLabor = (bom.directLaborCost || 0) * batchMultiplier;
+    const scaledOverhead = (bom.manufacturingOverhead || 0) * batchMultiplier;
     const totalEstimatedCost = rawMaterials.reduce((acc, r) => acc + r.totalCost, 0)
-      + (bom.directLaborCost + bom.manufacturingOverhead) * qty;
+      + scaledLabor + scaledOverhead;
 
     const mo = new ManufacturingOrder({
       businessId, createdBy: req.user!.userId,
@@ -139,11 +158,11 @@ export const createDraftProduction = async (req: AuthRequest, res: Response): Pr
       type: 'Direct', status: 'Pending',
       rawMaterials, notes,
       startDate: startDate || new Date(),
-      estimatedLaborCost: bom.directLaborCost * qty,
-      estimatedOverhead: bom.manufacturingOverhead * qty,
+      estimatedLaborCost: scaledLabor,
+      estimatedOverhead: scaledOverhead,
       totalEstimatedCost,
-      actualLaborCost: bom.directLaborCost * qty,
-      actualOverhead: bom.manufacturingOverhead * qty,
+      actualLaborCost: scaledLabor,
+      actualOverhead: scaledOverhead,
     });
     await mo.save();
     res.status(201).json({ message: 'Production order created (Pending)', mo });
@@ -174,12 +193,14 @@ export const confirmProduction = async (req: AuthRequest, res: Response): Promis
     }
 
     const qty = mo.quantityToProduce;
+    const batchSize = bom.outputQuantity && bom.outputQuantity > 0 ? bom.outputQuantity : 1;
+    const batchMultiplier = qty / batchSize;
 
     // Step 1: VALIDATE all RM stock before any changes (with dual-unit conversion)
     const shortages: { productName: string; required: number; requiredInMainUnit: number; available: number; short: number }[] = [];
     for (const comp of bom.components) {
       const prod = await Product.findOne({ _id: comp.productId, businessId }).session(session);
-      const rawRequired = comp.quantity * qty;
+      const rawRequired = comp.quantity * batchMultiplier;
 
       // Determine entered unit and convert to main unit for stock check
       const unitSelected = comp.qtyUnitType === 'SECOND'
@@ -213,7 +234,7 @@ export const confirmProduction = async (req: AuthRequest, res: Response): Promis
 
     for (const comp of bom.components) {
       const prod = await Product.findOne({ _id: comp.productId, businessId }).session(session);
-      const rawRequired = comp.quantity * qty;
+      const rawRequired = comp.quantity * batchMultiplier;
 
       const unitSelected = comp.qtyUnitType === 'SECOND'
         ? (prod?.secondaryUnit || comp.unit)
@@ -226,7 +247,7 @@ export const confirmProduction = async (req: AuthRequest, res: Response): Promis
         convRate = getEffectiveConversionRate(prod);
       }
 
-      const amount = mainUnitQty * comp.costPerUnit;
+      const amount = rawRequired * comp.costPerUnit;
       totalActualCost += amount;
       consumedLines.push({
         productId: comp.productId,
@@ -245,8 +266,10 @@ export const confirmProduction = async (req: AuthRequest, res: Response): Promis
       await Product.findByIdAndUpdate(comp.productId, { $inc: { currentStock: -mainUnitQty } }, { session });
     }
 
-    // Add overhead/labor cost
-    totalActualCost += (bom.directLaborCost + bom.manufacturingOverhead) * qty;
+    // Add overhead/labor cost scaled by batchMultiplier
+    const scaledLabor = (bom.directLaborCost || 0) * batchMultiplier;
+    const scaledOverhead = (bom.manufacturingOverhead || 0) * batchMultiplier;
+    totalActualCost += scaledLabor + scaledOverhead;
 
     // Add FG stock
     await Product.findByIdAndUpdate(mo.productId, { $inc: { currentStock: qty } }, { session });
@@ -256,8 +279,8 @@ export const confirmProduction = async (req: AuthRequest, res: Response): Promis
     mo.status = 'Completed';
     mo.endDate = new Date();
     mo.totalActualCost = totalActualCost;
-    mo.actualLaborCost = bom.directLaborCost * qty;
-    mo.actualOverhead = bom.manufacturingOverhead * qty;
+    mo.actualLaborCost = scaledLabor;
+    mo.actualOverhead = scaledOverhead;
     await mo.save({ session });
 
     await session.commitTransaction();

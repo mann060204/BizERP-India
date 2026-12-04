@@ -36,8 +36,9 @@ export default function DirectManufacturingJournal() {
     setSelectedBomId(bomId);
     const selected = boms.find(b => b._id === bomId);
     if (selected) {
+      const batchQty = selected.outputQuantity && selected.outputQuantity > 0 ? selected.outputQuantity : 1;
       setBom(selected);
-      setQtyToProduce(1);
+      setQtyToProduce(batchQty);
       setRawMaterials(selected.components.map((c: any) => ({
         ...c,
         quantityRequired: c.quantity,
@@ -59,18 +60,20 @@ export default function DirectManufacturingJournal() {
   const handleQtyChange = (qty: number) => {
     setQtyToProduce(qty);
     if (bom) {
+      const batchQty = bom.outputQuantity && bom.outputQuantity > 0 ? bom.outputQuantity : 1;
+      const multiplier = qty / batchQty;
       setRawMaterials(bom.components.map((c: any) => ({
         ...c,
-        quantityRequired: c.quantity * qty,
-        totalCost: c.quantity * qty * c.costPerUnit
+        quantityRequired: c.quantity * multiplier,
+        totalCost: c.quantity * multiplier * c.costPerUnit
       })));
       setScrapItems((bom.scrapItems || []).map((s: any) => ({
         ...s,
-        quantity: s.quantity * qty,
-        totalRecoveryValue: s.quantity * qty * s.recoveryCostPerUnit
+        quantity: s.quantity * multiplier,
+        totalRecoveryValue: s.quantity * multiplier * s.recoveryCostPerUnit
       })));
-      setLaborCost((bom.directLaborCost || 0) * qty);
-      setOverheadCost((bom.manufacturingOverhead || 0) * qty);
+      setLaborCost((bom.directLaborCost || 0) * multiplier);
+      setOverheadCost((bom.manufacturingOverhead || 0) * multiplier);
     }
   };
 

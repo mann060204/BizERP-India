@@ -41,8 +41,9 @@ export default function ReverseManufacturingJournal() {
     // Find default BOM for this product
     const defaultBom = boms.find(b => b.productId === prodId);
     if (defaultBom) {
+      const batchQty = defaultBom.outputQuantity && defaultBom.outputQuantity > 0 ? defaultBom.outputQuantity : 1;
       setBom(defaultBom);
-      handleQtyChange(1, defaultBom);
+      handleQtyChange(batchQty, defaultBom);
     } else {
       setBom(null);
       setRawMaterials([]);
@@ -52,10 +53,12 @@ export default function ReverseManufacturingJournal() {
   const handleQtyChange = (qty: number, currentBom: any = bom) => {
     setQtyToDisassemble(qty);
     if (currentBom) {
+      const batchQty = currentBom.outputQuantity && currentBom.outputQuantity > 0 ? currentBom.outputQuantity : 1;
+      const multiplier = qty / batchQty;
       setRawMaterials(currentBom.components.map((c: any) => ({
         ...c,
-        quantityRequired: c.quantity * qty,
-        totalCost: c.quantity * qty * c.costPerUnit
+        quantityRequired: c.quantity * multiplier,
+        totalCost: c.quantity * multiplier * c.costPerUnit
       })));
     }
   };

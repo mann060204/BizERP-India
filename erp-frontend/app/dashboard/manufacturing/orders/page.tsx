@@ -13,7 +13,17 @@ type PreviewLine = {
   available: number; shortage: number; rate: number; amount: number; ok: boolean;
   conversionRateUsed?: number;
 };
-type PreviewData = { lines: PreviewLine[]; totalCost: number; costPerUnit: number; allAvailable: boolean; bom: any; };
+type PreviewData = {
+  lines: PreviewLine[];
+  materialCost?: number;
+  laborCost?: number;
+  overheadCost?: number;
+  totalCost: number;
+  costPerUnit: number;
+  batchMultiplier?: number;
+  allAvailable: boolean;
+  bom: any;
+};
 type MO = { _id: string; orderNumber: string; productName: string; quantityToProduce: number; status: string; totalActualCost: number; totalEstimatedCost: number; createdAt: string; rawMaterials: any[]; notes?: string; };
 
 const STATUS_MAP: Record<string, { label: string; cls: string; icon: any }> = {
@@ -229,7 +239,7 @@ export default function ProductionPage() {
                             <span className="ml-1.5 text-[10px] text-slate-400">{line.unit}</span>
                           </td>
                           <td className="px-4 py-3 text-right text-slate-600">
-                            {line.qtyPerUnit} {line.enteredUnit || line.unit}
+                            {Number(line.qtyPerUnit.toFixed(4))} {line.enteredUnit || line.unit}
                           </td>
                           <td className="px-4 py-3 text-right">
                             {line.qtyUnitType === 'SECOND' && line.requiredInMainUnit !== undefined ? (
@@ -259,14 +269,26 @@ export default function ProductionPage() {
                 </div>
 
                 {/* Cost footer */}
-                <div className="px-5 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
-                  <div className="text-sm text-slate-600">
-                    Producing <strong>{Number(produceQty)} units</strong> of <strong>{selectedProduct?.name}</strong>
+                <div className="px-5 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between flex-wrap gap-4">
+                  <div className="text-sm text-slate-600 space-y-0.5">
+                    <div>
+                      Producing <strong>{Number(produceQty)} {selectedProduct?.unit || 'units'}</strong> of <strong>{selectedProduct?.name}</strong>
+                    </div>
+                    {preview.bom?.outputQuantity > 1 && (
+                      <div className="text-xs text-amber-700 font-medium">
+                        BOM Batch Size: {preview.bom.outputQuantity} {preview.bom.outputUnit || selectedProduct?.unit || ''} ({Number((preview.batchMultiplier ?? 1).toFixed(4))}× batch)
+                      </div>
+                    )}
                   </div>
                   <div className="text-right">
-                    <p className="text-xs text-slate-500">Total Material Cost</p>
+                    <p className="text-xs text-slate-500">
+                      Total Production Cost
+                      {(preview.laborCost || 0) + (preview.overheadCost || 0) > 0 && (
+                        <span> (RM: ₹{(preview.materialCost ?? 0).toFixed(2)} + Labor/OH: ₹{((preview.laborCost ?? 0) + (preview.overheadCost ?? 0)).toFixed(2)})</span>
+                      )}
+                    </p>
                     <p className="text-xl font-bold text-slate-900">₹{preview.totalCost.toFixed(2)}</p>
-                    <p className="text-xs text-slate-500">₹{preview.costPerUnit.toFixed(2)} per unit</p>
+                    <p className="text-xs text-slate-500">₹{preview.costPerUnit.toFixed(2)} per {selectedProduct?.unit || 'unit'}</p>
                   </div>
                 </div>
 

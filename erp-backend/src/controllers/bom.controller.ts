@@ -33,19 +33,25 @@ export const calcBOMCost = async (businessId: string, productId: string, depth =
   for (const comp of bom.components) {
     const rmProd = await Product.findOne({ _id: comp.productId, businessId });
     const isSFG = rmProd?.productType === 'WIP Component';
-    let costPerUnit = comp.costPerUnit;
-    if (isSFG) costPerUnit = await calcBOMCost(businessId, comp.productId.toString(), depth + 1);
 
-    // Convert qty to main unit before multiplying by rate
+    // Convert qty to main unit when resolving nested SFG cost
     let qtyInMainUnit = comp.quantity;
     if (comp.qtyUnitType === 'SECOND' && rmProd && rmProd.secondaryUnit) {
       try {
         qtyInMainUnit = convertToMainUnit(comp.quantity, rmProd.secondaryUnit, rmProd);
       } catch { /* skip if no rate configured */ }
     }
-    totalCost += qtyInMainUnit * costPerUnit;
+
+    if (isSFG) {
+      const sfgUnitCost = await calcBOMCost(businessId, comp.productId.toString(), depth + 1);
+      totalCost += qtyInMainUnit * sfgUnitCost;
+    } else {
+      totalCost += comp.quantity * comp.costPerUnit;
+    }
   }
-  return totalCost + (bom.directLaborCost || 0) + (bom.manufacturingOverhead || 0);
+  const batchQty = bom.outputQuantity && bom.outputQuantity > 0 ? bom.outputQuantity : 1;
+  const totalBatchCost = totalCost + (bom.directLaborCost || 0) + (bom.manufacturingOverhead || 0);
+  return totalBatchCost / batchQty;
 };
 
 // GET /bom
@@ -60,7 +66,10 @@ export const getBOMs = async (req: AuthRequest, res: Response): Promise<void> =>
 export const getBOMByProduct = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const businessId = req.user!.businessId;
-    const bom = await BOM.findOne({ businessId, productId: req.params.productId, isActive: true });
+    let bom = await BOM.findOne({ businessId, productId: req.params.productId, isActive: true });
+    if (!bom) {
+      bom = await BOM.findOne({ businessId, productId: req.params.productId }).sort({ updatedAt: -1 });
+    }
     if (!bom) { res.json({ bom: null, totalCostPerUnit: 0 }); return; }
     const enrichedComponents = await Promise.all(bom.components.map(async (comp) => {
       const prod = await Product.findOne({ _id: comp.productId, businessId });
@@ -84,7 +93,25 @@ export const saveBOMForProduct = async (req: AuthRequest, res: Response): Promis
   try {
     const businessId = req.user!.businessId;
     const fgProductId = req.params.productId;
-    const { components = [], directLaborCost = 0, manufacturingOverhead = 0 } = req.body;
+    const {
+      components = [],
+      directLaborCost = 0,
+      manufacturingOverhead = 0,
+      outputQuantity = 1,
+      outputUnit,
+      bomType,
+      bomNumber,
+      isActive = true,
+      notes = '',
+      referenceUnitCost,
+      isReferenceCostEdited = false,
+    } = req.body;
+
+    const batchQty = Number(outputQuantity);
+    if (!batchQty || batchQty <= 0) {
+      res.status(400).json({ message: 'Output Quantity (BOM Batch) must be > 0' });
+      return;
+    }
 
     const fgProd = await Product.findOne({ _id: fgProductId, businessId });
     if (!fgProd) { res.status(404).json({ message: 'Finished Good product not found' }); return; }
@@ -109,26 +136,65 @@ export const saveBOMForProduct = async (req: AuthRequest, res: Response): Promis
       totalCost: (comp.quantity || 0) * (comp.costPerUnit || 0),
     }));
     const materialCost = enrichedComponents.reduce((acc: number, c: any) => acc + c.totalCost, 0);
+    // Actual total batch cost (for `batchQty` units of FG)
     const totalEstimatedCost = materialCost + Number(directLaborCost) + Number(manufacturingOverhead);
+    const normalizedUnitCost = totalEstimatedCost / batchQty;
+    const resolvedBomType: 'Standard' | 'Batch' =
+      bomType === 'Batch' || bomType === 'Standard'
+        ? bomType
+        : (batchQty > 1 ? 'Batch' : 'Standard');
+    const resolvedRefEdited = Boolean(isReferenceCostEdited);
+    const resolvedRefCost =
+      resolvedRefEdited && referenceUnitCost !== undefined && referenceUnitCost !== null && referenceUnitCost !== ''
+        ? Number(referenceUnitCost)
+        : Number(normalizedUnitCost.toFixed(2));
+    const resolvedOutputUnit = (outputUnit || fgProd.unit || 'Nos').trim();
 
     const existing = await BOM.findOne({ businessId, productId: fgProductId });
     const count = await BOM.countDocuments({ businessId });
+    const trimmedBomNo = typeof bomNumber === 'string' ? bomNumber.trim() : '';
+
+    if (trimmedBomNo) {
+      const duplicate = await BOM.findOne({
+        businessId,
+        bomNumber: trimmedBomNo,
+        ...(existing ? { _id: { $ne: existing._id } } : {}),
+      });
+      if (duplicate) {
+        res.status(400).json({ message: `BOM No. "${trimmedBomNo}" is already used by "${duplicate.productName}"` });
+        return;
+      }
+    }
 
     if (existing) {
+      if (trimmedBomNo) existing.bomNumber = trimmedBomNo;
+      existing.bomType = resolvedBomType;
+      existing.outputQuantity = batchQty;
+      existing.outputUnit = resolvedOutputUnit;
+      existing.referenceUnitCost = resolvedRefCost;
+      existing.isReferenceCostEdited = resolvedRefEdited;
       existing.components = enrichedComponents;
       existing.directLaborCost = Number(directLaborCost);
       existing.manufacturingOverhead = Number(manufacturingOverhead);
       existing.totalEstimatedCost = totalEstimatedCost;
-      existing.isActive = true;
+      existing.isActive = Boolean(isActive);
+      existing.notes = notes;
       await existing.save();
       res.json({ message: 'BOM updated', bom: existing });
     } else {
       const bom = new BOM({
         businessId, productId: fgProductId, productName: fgProd.name,
-        bomNumber: `BOM-${String(count + 1).padStart(3, '0')}`,
+        bomNumber: trimmedBomNo || `BOM-${String(count + 1).padStart(3, '0')}`,
+        bomType: resolvedBomType,
+        outputQuantity: batchQty,
+        outputUnit: resolvedOutputUnit,
+        referenceUnitCost: resolvedRefCost,
+        isReferenceCostEdited: resolvedRefEdited,
         components: enrichedComponents, directLaborCost: Number(directLaborCost),
         manufacturingOverhead: Number(manufacturingOverhead), totalEstimatedCost,
-        isActive: true, createdBy: req.user!.userId,
+        isActive: Boolean(isActive),
+        notes,
+        createdBy: req.user!.userId,
       });
       await bom.save();
       res.status(201).json({ message: 'BOM created', bom });

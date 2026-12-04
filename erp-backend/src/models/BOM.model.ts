@@ -25,6 +25,11 @@ export interface IBOM extends Document {
   productId: mongoose.Types.ObjectId;
   productName: string;
   bomNumber: string;
+  bomType: 'Standard' | 'Batch';
+  outputQuantity: number;
+  outputUnit?: string;
+  referenceUnitCost?: number;
+  isReferenceCostEdited?: boolean;
   components: IBOMComponent[];
   scrapItems?: IBOMScrap[];
   directLaborCost: number;
@@ -62,6 +67,11 @@ const BOMSchema = new Schema<IBOM>(
     productId: { type: Schema.Types.ObjectId, ref: 'Product', required: true, index: true },
     productName: { type: String, required: true },
     bomNumber: { type: String, required: true, index: true },
+    bomType: { type: String, enum: ['Standard', 'Batch'], default: 'Standard' },
+    outputQuantity: { type: Number, default: 1, min: 0.0001 },
+    outputUnit: { type: String, trim: true },
+    referenceUnitCost: { type: Number },
+    isReferenceCostEdited: { type: Boolean, default: false },
     components: [BOMComponentSchema],
     scrapItems: [BOMScrapSchema],
     directLaborCost: { type: Number, default: 0 },
