@@ -44,9 +44,11 @@ export const getCashBook = async (req: AuthRequest, res: Response) => {
         date: inv.invoiceDate,
         particulars: `Sale - ${inv.customerSnapshot?.name || 'Cash Customer'}`,
         voucherNo: inv.invoiceNumber,
+        invoiceId: inv._id,
         debit: inv.amountReceived || 0,
         credit: 0,
-        referenceType: 'Sale',
+        referenceType: 'Invoice',
+        referenceId: inv._id,
       });
     });
 
@@ -61,9 +63,11 @@ export const getCashBook = async (req: AuthRequest, res: Response) => {
         date: b.billDate,
         particulars: `Purchase - ${b.supplierSnapshot?.name || 'Supplier'}`,
         voucherNo: b.billNumber,
+        purchaseId: b._id,
         debit: 0,
         credit: b.amountPaid || 0,
         referenceType: 'Purchase',
+        referenceId: b._id,
       });
     });
 
@@ -95,7 +99,8 @@ export const getCashBook = async (req: AuthRequest, res: Response) => {
         voucherNo: l.voucherNo || l.referenceId || (l as any)._id.toString().slice(-6).toUpperCase(),
         debit: l.debit || 0,
         credit: l.credit || 0,
-        referenceType: l.voucherType || l.referenceType || 'Journal',
+        referenceType: l.referenceType || l.voucherType || 'Journal',
+        referenceId: l.referenceId,
       });
     });
 
@@ -133,6 +138,8 @@ export const getBusinessBook = async (req: AuthRequest, res: Response) => {
         accountId: l.accountId || l.customerId || l.supplierId || { name: 'Cash / Bank' },
         particulars: l.description || l.partyName || '—',
         voucherType: l.voucherType || l.referenceType || 'Journal',
+        referenceType: l.referenceType,
+        referenceId: l.referenceId,
         debit: l.debit || 0,
         credit: l.credit || 0,
       });
@@ -150,6 +157,9 @@ export const getBusinessBook = async (req: AuthRequest, res: Response) => {
         accountId: { name: inv.customerSnapshot?.name || 'Customer' },
         particulars: `Invoice ${inv.invoiceNumber}`,
         voucherType: 'Sale',
+        invoiceId: inv._id,
+        referenceType: 'Invoice',
+        referenceId: inv._id,
         debit: inv.grandTotal || 0,
         credit: 0,
       });
@@ -167,6 +177,9 @@ export const getBusinessBook = async (req: AuthRequest, res: Response) => {
         accountId: { name: b.supplierSnapshot?.name || 'Supplier' },
         particulars: `Purchase Bill ${b.billNumber}`,
         voucherType: 'Purchase',
+        purchaseId: b._id,
+        referenceType: 'Purchase',
+        referenceId: b._id,
         debit: 0,
         credit: b.grandTotal || 0,
       });
@@ -220,6 +233,9 @@ export const getPaymentPaid = async (req: AuthRequest, res: Response) => {
         date: b.billDate,
         party: b.supplierSnapshot?.name || '—',
         voucherNo: b.billNumber,
+        purchaseId: b._id,
+        referenceType: 'Purchase',
+        referenceId: b._id,
         amount: b.amountPaid || 0,
         paymentMode: b.paymentMode || 'Cash',
         type: 'Purchase Payment',
@@ -237,6 +253,8 @@ export const getPaymentPaid = async (req: AuthRequest, res: Response) => {
         date: l.date,
         party: (l.supplierId as any)?.name || '—',
         voucherNo: l.voucherNo || l.referenceId || (l as any)._id.toString().slice(-6).toUpperCase(),
+        referenceType: l.referenceType,
+        referenceId: l.referenceId,
         amount: l.debit || l.credit || 0,
         paymentMode: '—',
         type: 'Journal Payment',
@@ -291,6 +309,9 @@ export const getPaymentReceived = async (req: AuthRequest, res: Response) => {
         date: inv.invoiceDate,
         party: inv.customerSnapshot?.name || '—',
         voucherNo: inv.invoiceNumber,
+        invoiceId: inv._id,
+        referenceType: 'Invoice',
+        referenceId: inv._id,
         amount: inv.amountReceived || 0,
         paymentMode: inv.paymentMode || 'Cash',
         type: 'Invoice Receipt',
@@ -314,6 +335,9 @@ export const getPaymentReceived = async (req: AuthRequest, res: Response) => {
           date: ph.date,
           party: inv.customerSnapshot?.name || '—',
           voucherNo: inv.invoiceNumber,
+          invoiceId: inv._id,
+          referenceType: 'Invoice',
+          referenceId: inv._id,
           amount: ph.amount,
           paymentMode: ph.mode || 'Cash',
           type: 'Part Payment',
@@ -331,6 +355,8 @@ export const getPaymentReceived = async (req: AuthRequest, res: Response) => {
         date: l.date,
         party: (l.customerId as any)?.name || '—',
         voucherNo: l.voucherNo || l.referenceId || (l as any)._id.toString().slice(-6).toUpperCase(),
+        referenceType: l.referenceType,
+        referenceId: l.referenceId,
         amount: l.credit || l.debit || 0,
         paymentMode: '—',
         type: 'Journal Receipt',
@@ -912,6 +938,8 @@ export const getSalesAging = async (req: AuthRequest, res: Response) => {
       }
 
       return {
+        _id: inv._id,
+        invoiceId: inv._id,
         invoiceNumber: inv.invoiceNumber,
         invoiceDate: inv.invoiceDate,
         customer: inv.customerSnapshot?.name || inv.customerId?.name || 'Unknown',
@@ -1038,6 +1066,8 @@ export const getSalesInvoicewise = async (req: AuthRequest, res: Response) => {
 
       return {
         // ── Canonical fields (used by Customer 360, Invoice History, Aging) ──
+        _id: inv._id,
+        invoiceId: inv._id,
         invoiceNumber: inv.invoiceNumber,
         invoiceDate: inv.invoiceDate,
         dueDate: inv.dueDate || null,
@@ -1126,6 +1156,8 @@ export const getInvoicewiseMargin = async (req: AuthRequest, res: Response) => {
       totalCost += cost;
 
       return {
+        _id: a._id,
+        invoiceId: a._id,
         invoiceNumber: a.invoiceNumber,
         customer: a.customerName || 'Unknown',
         revenue,
@@ -1301,6 +1333,8 @@ export const getSalesInvoicewiseSummary = async (req: AuthRequest, res: Response
       totalNet += inv.grandTotal || 0;
 
       return {
+        _id: inv._id,
+        invoiceId: inv._id,
         invoiceNumber: inv.invoiceNumber,
         customer: inv.customerSnapshot?.name || 'Unknown',
         taxableValue: inv.totalTaxableAmount || 0,
@@ -1444,6 +1478,8 @@ export const getSalesGST = async (req: AuthRequest, res: Response) => {
       igstTotal += inv.totalIGST || 0;
 
       return {
+        _id: inv._id,
+        invoiceId: inv._id,
         invoiceNumber: inv.invoiceNumber,
         invoiceDate: inv.invoiceDate,
         customer: inv.customerSnapshot?.name || 'Unknown',
@@ -1683,6 +1719,10 @@ export const getDaybook = async (req: AuthRequest, res: Response): Promise<void>
     invoices.forEach((i: any) => {
       if (i.status === 'cancelled') return;
       transactions.push({
+        _id: i._id,
+        invoiceId: i._id,
+        referenceType: 'Invoice',
+        referenceId: i._id,
         type: 'Sale',
         ref: i.invoiceNumber,
         date: i.invoiceDate,
@@ -1697,6 +1737,10 @@ export const getDaybook = async (req: AuthRequest, res: Response): Promise<void>
     purchases.forEach((p: any) => {
       if (p.status === 'cancelled') return;
       transactions.push({
+        _id: p._id,
+        purchaseId: p._id,
+        referenceType: 'Purchase',
+        referenceId: p._id,
         type: 'Purchase',
         ref: p.billNumber,
         date: p.billDate,
@@ -1857,6 +1901,8 @@ export const getCustomerAmountDue = async (req: AuthRequest, res: Response) => {
       }
 
       return {
+        _id: inv._id,
+        invoiceId: inv._id,
         customerName: inv.customerSnapshot?.name || inv.customer?.name || 'Unknown',
         invoiceNumber: inv.invoiceNumber,
         invoiceDate: inv.invoiceDate,
@@ -1900,6 +1946,8 @@ export const getCustomerPaymentHistory = async (req: AuthRequest, res: Response)
       const p = inv.paymentHistory;
       totalCollections += p.amount || 0;
       return {
+        _id: inv._id,
+        invoiceId: inv._id,
         paymentDate: p.date,
         customerName: inv.customerSnapshot?.name || 'Unknown',
         receiptNumber: p.txnId || '-',
@@ -2021,6 +2069,8 @@ export const getPurchaseAging = async (req: AuthRequest, res: Response) => {
             : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`;
 
       return {
+        _id: bill._id,
+        purchaseId: bill._id,
         billNumber: bill.billNumber,
         supplier: bill.supplierSnapshot?.name || 'Unknown',
         billDate: bill.billDate,
@@ -2106,6 +2156,8 @@ export const getPurchasesBillwise = async (req: AuthRequest, res: Response) => {
 
       return {
         // ── Canonical fields (used by Supplier 360, Purchase History, Aging) ──
+        _id: b._id,
+        purchaseId: b._id,
         billNumber: b.billNumber,
         billDate: b.billDate,
         dueDate: b.dueDate || null,
@@ -2217,6 +2269,8 @@ export const getPurchasesBillwiseSummary = async (req: AuthRequest, res: Respons
       totalPurchaseAmount += b.grandTotal || 0;
 
       return {
+        _id: b._id,
+        purchaseId: b._id,
         billNumber: b.billNumber,
         supplier: b.supplierSnapshot?.name || 'Unknown',
         taxableValue: b.totalTaxableAmount || 0,
@@ -2359,6 +2413,8 @@ export const getPurchasesGST = async (req: AuthRequest, res: Response) => {
       igstTotal += b.totalIGST || 0;
 
       return {
+        _id: b._id,
+        purchaseId: b._id,
         billNumber: b.billNumber,
         billDate: b.billDate,
         supplier: b.supplierSnapshot?.name || 'Unknown',
@@ -2446,6 +2502,8 @@ export const getSupplierPaymentHistory = async (req: AuthRequest, res: Response)
     const transformed = bills.map((b: any) => {
       totalPaymentsMade += b.amountPaid || 0;
       return {
+        _id: b._id,
+        purchaseId: b._id,
         paymentDate: b.paymentDate || b.billDate,
         supplierName: b.supplierSnapshot?.name || 'Unknown',
         voucherNumber: b.txnId || '-',
@@ -2592,6 +2650,8 @@ export const getGSTR1 = async (req: AuthRequest, res: Response) => {
       totalGSTCollected += inv.totalGST || 0;
 
       const row = {
+        _id: inv._id,
+        invoiceId: inv._id,
         invoiceNumber: inv.invoiceNumber,
         invoiceDate: inv.invoiceDate,
         customerName: inv.customerSnapshot?.name || 'Cash',
@@ -3035,6 +3095,8 @@ export const getCashInvoiceReport = async (req: AuthRequest, res: Response) => {
       totalOutstanding += inv.balance || 0;
 
       return {
+        _id: inv._id,
+        invoiceId: inv._id,
         invoiceNumber: inv.invoiceNumber,
         invoiceDate: inv.invoiceDate,
         customerName: inv.customerSnapshot?.name || 'Cash Customer',

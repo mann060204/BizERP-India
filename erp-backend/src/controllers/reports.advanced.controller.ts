@@ -143,7 +143,9 @@ export const getGeneralLedger = async (req: AuthRequest, res: Response) => {
 
       return {
         date: l.date,
-        voucherNumber: l.referenceId || l._id.toString().slice(-6).toUpperCase(),
+        voucherNumber: l.voucherNo || l.referenceId || l._id.toString().slice(-6).toUpperCase(),
+        referenceType: l.referenceType,
+        referenceId: l.referenceId,
         accountName: l.account?.name || 'Unknown',
         particulars: l.description,
         debit: l.debit || 0,
@@ -327,6 +329,8 @@ export const getOutstandingReceivables = async (req: AuthRequest, res: Response)
       if (diff > 0) overdueAmount += inv.balance;
 
       return {
+        _id: inv._id,
+        invoiceId: inv._id,
         customer: inv.customerSnapshot?.name || 'Cash',
         invoice: inv.invoiceNumber,
         dueDate,
@@ -383,6 +387,8 @@ export const getOutstandingPayables = async (req: AuthRequest, res: Response) =>
             : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`;
 
       return {
+        _id: bill._id,
+        purchaseId: bill._id,
         supplier: bill.supplierId?.name || bill.supplierSnapshot?.name || 'Cash',
         billNumber: bill.billNumber,
         dueDate,
@@ -1102,6 +1108,8 @@ export const getEInvoiceRegister = async (req: AuthRequest, res: Response) => {
       else generated++;
 
       return {
+        _id: inv._id,
+        invoiceId: inv._id,
         invoiceNumber: inv.invoiceNumber,
         irn: inv.irn || '-',
         date: inv.irnDate || inv.invoiceDate,
@@ -1144,6 +1152,8 @@ export const getEwayBillRegister = async (req: AuthRequest, res: Response) => {
       else if (status === 'Cancelled') cancelled++;
 
       return {
+        _id: inv._id,
+        invoiceId: inv._id,
         ewbNumber: inv.ewbNumber,
         invoiceNumber: inv.invoiceNumber,
         vehicleNumber: '-', // Field not yet implemented

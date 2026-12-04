@@ -1592,6 +1592,8 @@ export const getCustomerLedgerReport = async (req: AuthRequest, res: Response) =
         date: l.date,
         voucherNumber: l.voucherNo || l.referenceId || '-',
         voucherType: l.voucherType || l.referenceType || '-',
+        referenceType: l.referenceType,
+        referenceId: l.referenceId,
         particulars: l.description || 'Ledger Entry',
         partyName: l.partyName || '',
         debit: l.debit || 0,
@@ -1863,6 +1865,8 @@ export const getSupplierLedgerReport = async (req: AuthRequest, res: Response) =
         date: l.date,
         voucherNumber: l.voucherNo || l.referenceId || '-',
         voucherType: l.voucherType || l.referenceType || '-',
+        referenceType: l.referenceType,
+        referenceId: l.referenceId,
         particulars: l.description || 'Ledger Entry',
         partyName: l.partyName || '',
         debit: l.debit || 0,
@@ -1924,6 +1928,8 @@ export const getSupplierPaymentHistory = async (req: AuthRequest, res: Response)
         paymentDate: p.date,
         supplier: p.partyName || 'Unknown Supplier',
         voucherNumber: p.voucherNo || p.referenceId || '-',
+        referenceType: p.referenceType,
+        referenceId: p.referenceId,
         amountPaid: p.debit,
         paymentMethod: p.referenceType || 'Payment',
         referenceNumber: p.referenceId || '-'
@@ -2465,6 +2471,8 @@ export const getInvoiceWiseProfit = async (req: AuthRequest, res: Response) => {
       const profit = revenue - cost;
 
       return {
+        _id: inv._id,
+        invoiceId: inv._id,
         invoiceNumber: inv.invoiceNumber,
         customer: inv.customerSnapshot?.name || 'Cash Customer',
         revenue,

@@ -780,7 +780,11 @@ export default function DashboardPage() {
                       <tbody>
                         {allPendingBills.map((b: any) => (
                           <tr key={b._id} className={`border-b border-slate-50 transition ${b.daysLeft <= 0 ? 'bg-red-50/40 hover:bg-red-50/70' : 'hover:bg-slate-50'}`}>
-                            <td className="py-2 px-2 font-mono font-semibold text-slate-800">{b.billNumber}</td>
+                            <td className="py-2 px-2 font-mono font-semibold">
+                              <Link href={`/dashboard/purchases/${b._id}/edit`} className="text-indigo-600 hover:text-indigo-800 hover:underline">
+                                {b.billNumber}
+                              </Link>
+                            </td>
                             <td className="py-2 px-2 font-semibold text-slate-700">{b.supplierName}</td>
                             <td className="py-2 px-2 text-slate-600">{new Date(b.dueDate).toLocaleDateString('en-IN')}</td>
                             <td className="py-2 px-2 text-center">
@@ -1060,10 +1064,21 @@ function KpiModal({ kpi, onClose }: { kpi: any; onClose: () => void }) {
         </div>
       );
     } else {
+      const billHref = item.invoiceNumber
+        ? `/dashboard/sales/${item._id}/edit`
+        : item.billNumber
+          ? `/dashboard/purchases/${item._id}/edit`
+          : null;
       return (
         <div key={i} className="flex justify-between items-center py-2.5 border-b last:border-0 text-sm">
           <div>
-            <p className="font-semibold text-slate-800">{item.invoiceNumber || item.billNumber}</p>
+            {billHref ? (
+              <Link href={billHref} onClick={onClose} className="font-semibold font-mono text-indigo-600 hover:text-indigo-800 hover:underline">
+                {item.invoiceNumber || item.billNumber}
+              </Link>
+            ) : (
+              <p className="font-semibold text-slate-800">{item.invoiceNumber || item.billNumber}</p>
+            )}
             <p className="text-xs text-slate-500">{item.customerId?.name || item.supplierId?.name || 'Walk-in'} • {new Date(item.invoiceDate || item.billDate).toLocaleDateString()}</p>
           </div>
           <div className="text-right">

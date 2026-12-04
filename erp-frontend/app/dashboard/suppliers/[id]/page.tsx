@@ -1,9 +1,11 @@
 'use client';
 import { useState, useRef, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import Topbar from '../../../../components/layout/Topbar';
 import { suppliersApi } from '../../../../lib/erp-api';
 import { formatAccountingBalance } from '@/lib/utils';
+import { getBillHref } from '../../../../lib/report-utils';
 import { Upload, Camera, RefreshCw, X, Save, User as UserIcon, Loader2, VideoOff, Edit, Trash2, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { purchasesApi, accountsApi } from '../../../../lib/erp-api';
@@ -566,8 +568,12 @@ const COUNTRY_CODES: Record<string, string> = {
                           </thead>
                           <tbody className="divide-y divide-[#1A1A1A]">
                             {purchaseBills.map((bill: any) => (
-                               <tr key={bill._id} className="hover:bg-[#F1F5F9] cursor-pointer" onClick={() => router.push(`/dashboard/purchases`)}>
-                                 <td className="px-4 py-3 text-blue-400 font-mono">{bill.billNumber}</td>
+                               <tr key={bill._id} className="hover:bg-[#F1F5F9] cursor-pointer" onClick={() => router.push(`/dashboard/purchases/${bill._id}/edit`)}>
+                                 <td className="px-4 py-3 font-mono">
+                                   <Link href={`/dashboard/purchases/${bill._id}/edit`} onClick={e => e.stopPropagation()} className="text-blue-600 hover:text-blue-800 hover:underline font-semibold">
+                                     {bill.billNumber}
+                                   </Link>
+                                 </td>
                                  <td className="px-4 py-3">{new Date(bill.billDate).toLocaleDateString()}</td>
                                  <td className="px-4 py-3">{bill.lineItems?.length || 0}</td>
                                  <td className="px-4 py-3">
@@ -736,10 +742,17 @@ const COUNTRY_CODES: Record<string, string> = {
                                     if (txn.referenceType === 'Purchase Bill') vchType = 'Purchases';
                                     else if (txn.referenceType === 'Payment') vchType = 'Receipt';
 
+                                    const billHref = getBillHref(txn);
                                     return (
-                                      <tr key={txn._id || idx} className="hover:bg-slate-50 transition group/row">
+                                      <tr key={txn._id || idx} className={`hover:bg-slate-50 transition group/row ${billHref ? 'cursor-pointer' : ''}`} onClick={() => billHref && router.push(billHref)}>
                                         <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{new Date(txn.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' })}</td>
-                                        <td className="px-4 py-3 text-slate-900">{txn.description}</td>
+                                        <td className="px-4 py-3 text-slate-900">
+                                          {billHref ? (
+                                            <Link href={billHref} onClick={e => e.stopPropagation()} className="text-indigo-600 hover:text-indigo-800 hover:underline font-medium">
+                                              {txn.description}
+                                            </Link>
+                                          ) : txn.description}
+                                        </td>
                                         <td className="px-4 py-3 text-slate-600">{vchType}</td>
                                         <td className="px-4 py-3 text-right text-slate-600">{txn.debit > 0 ? txn.debit.toFixed(2) : ''}</td>
                                         <td className="px-4 py-3 text-right text-slate-600">{txn.credit > 0 ? txn.credit.toFixed(2) : ''}</td>

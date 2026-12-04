@@ -5,7 +5,7 @@ import Link from 'next/link';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { extractArray } from '../../lib/report-utils';
+import { extractArray, getBillHref } from '../../lib/report-utils';
 
 interface Column {
   key: string;
@@ -280,15 +280,28 @@ export default function ReportLayout({ title, subtitle, columns, fetchData, cate
                 ) : (
                   filteredData.map((row, i) => (
                     <tr key={i} className="hover:bg-slate-50/50 transition">
-                      {columns.map((col, j) => (
-                        <td key={j} className={`px-4 py-3 ${col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : ''}`}>
-                          {col.renderCell
-                            ? col.renderCell(row[col.key], row)
-                            : col.format
-                              ? col.format(row[col.key], row)
-                              : (row[col.key] ?? '—')}
-                        </td>
-                      ))}
+                      {columns.map((col, j) => {
+                        const content = col.renderCell
+                          ? col.renderCell(row[col.key], row)
+                          : col.format
+                            ? col.format(row[col.key], row)
+                            : (row[col.key] ?? '—');
+                        const billHref = getBillHref(row, col.key);
+                        const hasVisibleText = row[col.key] !== null && row[col.key] !== undefined && String(row[col.key]).trim() !== '' && String(row[col.key]).trim() !== '-' && String(row[col.key]).trim() !== '—';
+                        return (
+                          <td key={j} className={`px-4 py-3 ${col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : ''}`}>
+                            {billHref && hasVisibleText ? (
+                              <Link
+                                href={billHref}
+                                className="font-mono font-semibold text-indigo-600 hover:text-indigo-800 hover:underline transition"
+                                title="Open Bill"
+                              >
+                                {content}
+                              </Link>
+                            ) : content}
+                          </td>
+                        );
+                      })}
                     </tr>
                   ))
                 )}

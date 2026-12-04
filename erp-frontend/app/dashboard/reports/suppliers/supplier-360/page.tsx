@@ -2,8 +2,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, ArrowLeft, Search, Truck, IndianRupee, AlertTriangle, Package, AlertCircle } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { suppliersApi, reportsApi } from '../../../../../lib/erp-api';
-import { safeINR, safeNum, extractArray } from '../../../../../lib/report-utils';
+import { safeINR, safeNum, extractArray, getBillHref } from '../../../../../lib/report-utils';
 
 const INR = safeINR;
 
@@ -11,6 +12,7 @@ const TABS = ['Overview', 'Ledger', 'Purchase History', 'Rate History', 'Aging']
 type Tab = typeof TABS[number];
 
 export default function Supplier360Page() {
+  const router = useRouter();
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [selected, setSelected] = useState<any>(null);
   const [ledger, setLedger] = useState<any[]>([]);
@@ -185,15 +187,23 @@ export default function Supplier360Page() {
                     </tr></thead>
                     <tbody className="divide-y divide-slate-100">
                       {safeLedger.length === 0 ? <tr><td colSpan={5} className="text-center py-12 text-slate-400">No ledger entries</td></tr> :
-                        safeLedger.map((e: any, i: number) => (
-                          <tr key={i} className="hover:bg-slate-50">
+                        safeLedger.map((e: any, i: number) => {
+                          const billHref = getBillHref(e);
+                          return (
+                          <tr key={i} className={`hover:bg-slate-50 ${billHref ? 'cursor-pointer' : ''}`} onClick={() => billHref && router.push(billHref)}>
                             <td className="px-4 py-2.5 text-slate-500 text-xs">{e.date ? new Date(e.date).toLocaleDateString('en-IN') : '—'}</td>
-                            <td className="px-4 py-2.5">{e.description || e.narration || '—'}</td>
+                            <td className="px-4 py-2.5">
+                              {billHref ? (
+                                <Link href={billHref} onClick={ev => ev.stopPropagation()} className="text-indigo-600 hover:text-indigo-800 hover:underline font-medium">
+                                  {e.description || e.narration || '—'}
+                                </Link>
+                              ) : (e.description || e.narration || '—')}
+                            </td>
                             <td className="px-4 py-2.5 text-right text-red-600">{e.debit ? INR(e.debit) : ''}</td>
                             <td className="px-4 py-2.5 text-right text-emerald-600">{e.credit ? INR(e.credit) : ''}</td>
                             <td className="px-4 py-2.5 text-right font-semibold">{INR(e.balance || e.runningBalance)}</td>
                           </tr>
-                        ))
+                        );})
                       }
                     </tbody>
                   </table>
@@ -215,9 +225,16 @@ export default function Supplier360Page() {
                           // FIXED: use amountPaid (PurchaseBill model field)
                           const paid = p.amountPaid || 0;
                           const bal = p.balance ?? Math.max(0, (p.grandTotal || 0) - paid);
+                          const billHref = getBillHref(p, 'billNumber');
                           return (
-                          <tr key={i} className="hover:bg-slate-50">
-                            <td className="px-4 py-2.5 font-medium">{p.billNumber || p.purchaseNumber || '—'}</td>
+                          <tr key={i} className={`hover:bg-slate-50 ${billHref ? 'cursor-pointer' : ''}`} onClick={() => billHref && router.push(billHref)}>
+                            <td className="px-4 py-2.5 font-medium">
+                              {billHref ? (
+                                <Link href={billHref} onClick={e => e.stopPropagation()} className="font-mono font-semibold text-amber-700 hover:text-amber-900 hover:underline">
+                                  {p.billNumber || p.purchaseNumber || '—'}
+                                </Link>
+                              ) : (p.billNumber || p.purchaseNumber || '—')}
+                            </td>
                             <td className="px-4 py-2.5 text-slate-500 text-xs">{p.billDate ? new Date(p.billDate).toLocaleDateString('en-IN') : '—'}</td>
                             <td className="px-4 py-2.5 text-right">{INR(p.grandTotal)}</td>
                             <td className="px-4 py-2.5 text-right text-emerald-600">{INR(paid)}</td>
@@ -247,15 +264,25 @@ export default function Supplier360Page() {
                             ...item,
                             billDate: p.billDate,
                             billNumber: p.billNumber || p.purchaseNumber,
+                            purchaseId: p.purchaseId || p._id,
                           }))
-                        ).slice(0, 50).map((item: any, i: number) => (
-                          <tr key={i} className="hover:bg-slate-50">
-                            <td className="px-4 py-2.5 font-medium">{item.productName || item.name || '—'}</td>
+                        ).slice(0, 50).map((item: any, i: number) => {
+                          const billHref = getBillHref(item, 'billNumber');
+                          return (
+                          <tr key={i} className={`hover:bg-slate-50 ${billHref ? 'cursor-pointer' : ''}`} onClick={() => billHref && router.push(billHref)}>
+                            <td className="px-4 py-2.5 font-medium">
+                              {item.productName || item.name || '—'}
+                              {item.billNumber && billHref && (
+                                <Link href={billHref} onClick={e => e.stopPropagation()} className="ml-2 text-xs font-mono text-amber-700 hover:underline">
+                                  ({item.billNumber})
+                                </Link>
+                              )}
+                            </td>
                             <td className="px-4 py-2.5 text-right font-semibold">{INR(item.rate || item.unitPrice)}</td>
                             <td className="px-4 py-2.5 text-right">{item.quantity} {item.unit}</td>
                             <td className="px-4 py-2.5 text-slate-500 text-xs">{item.billDate ? new Date(item.billDate).toLocaleDateString('en-IN') : '—'}</td>
                           </tr>
-                        ))}
+                        );})}
                       </tbody>
                     </table>
                   ) : <div className="text-center py-12 text-slate-400">No rate history available</div>}

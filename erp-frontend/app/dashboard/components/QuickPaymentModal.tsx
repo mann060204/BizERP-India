@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { 
   X, Search, User, Briefcase, FileText, 
   CreditCard, Calendar, FileType, CheckCircle2, Loader2, AlertCircle 
@@ -281,7 +282,13 @@ export default function QuickPaymentModal({ mode, onClose, initialEntity, initia
                       {pendingBills.map(bill => (
                         <div key={bill._id} className="p-4 flex items-center justify-between hover:bg-slate-50 transition">
                           <div>
-                            <p className="font-bold text-slate-900">{bill.invoiceNumber || bill.billNumber}</p>
+                            <Link
+                              href={isCustomer ? `/dashboard/sales/${bill._id}/edit` : `/dashboard/purchases/${bill._id}/edit`}
+                              onClick={onClose}
+                              className="font-bold font-mono text-indigo-600 hover:text-indigo-800 hover:underline"
+                            >
+                              {bill.invoiceNumber || bill.billNumber}
+                            </Link>
                             <p className="text-xs text-slate-500 font-medium mt-0.5">
                               {new Date(bill.invoiceDate || bill.billDate).toLocaleDateString('en-IN')} • 
                               Total: ₹{bill.grandTotal.toLocaleString('en-IN')}

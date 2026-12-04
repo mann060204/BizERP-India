@@ -166,3 +166,62 @@ export function extractArray(res: any): any[] {
   if (Array.isArray(res.trend)) return res.trend;
   return [];
 }
+
+const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
+const asObjectId = (v: unknown): string | null => {
+  if (!v) return null;
+  const s = String(v).trim();
+  return OBJECT_ID_RE.test(s) ? s : null;
+};
+
+const INVOICE_KEYS = new Set(['invoiceNumber', 'invoice', 'invoiceReference']);
+const PURCHASE_KEYS = new Set(['billNumber', 'purchaseNumber', 'referenceNumber']);
+const REF_KEYS = new Set(['voucherNo', 'voucherNumber', 'ref', 'particulars']);
+
+/**
+ * Resolves the edit/view URL for a Sales Invoice or Purchase Bill from a row object.
+ * When `colKey` is provided, only returns a URL if that column displays a bill/voucher reference.
+ */
+export function getBillHref(row: any, colKey?: string): string | null {
+  if (!row || typeof row !== 'object') return null;
+
+  if (colKey) {
+    if (INVOICE_KEYS.has(colKey)) {
+      const id = asObjectId(row.invoiceId) || asObjectId(row._id);
+      return id ? `/dashboard/sales/${id}/edit` : null;
+    }
+    if (PURCHASE_KEYS.has(colKey)) {
+      const id = asObjectId(row.purchaseId) || asObjectId(row._id);
+      return id ? `/dashboard/purchases/${id}/edit` : null;
+    }
+    if (!REF_KEYS.has(colKey)) return null;
+  }
+
+  const invId = asObjectId(row.invoiceId);
+  if (invId) return `/dashboard/sales/${invId}/edit`;
+
+  const purId = asObjectId(row.purchaseId);
+  if (purId) return `/dashboard/purchases/${purId}/edit`;
+
+  const refId = asObjectId(row.referenceId);
+  if (refId) {
+    if (row.referenceType === 'Invoice' || row.referenceType === 'Sale') {
+      return `/dashboard/sales/${refId}/edit`;
+    }
+    if (['Purchase', 'Purchase Bill', 'PurchaseBill'].includes(row.referenceType)) {
+      return `/dashboard/purchases/${refId}/edit`;
+    }
+  }
+
+  if (!colKey) {
+    const id = asObjectId(row._id);
+    if (id && (row.invoiceNumber || row.invoice || row.type === 'Sale')) {
+      return `/dashboard/sales/${id}/edit`;
+    }
+    if (id && (row.billNumber || row.purchaseNumber || row.type === 'Purchase')) {
+      return `/dashboard/purchases/${id}/edit`;
+    }
+  }
+
+  return null;
+}

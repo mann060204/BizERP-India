@@ -239,7 +239,13 @@ export default function CashInvoiceReportPage() {
                       </tr>
                     ) : rows.map((r, i) => (
                       <tr key={i} className="hover:bg-slate-50">
-                        <td className="px-4 py-2.5 font-mono text-xs font-semibold text-slate-700">{r.invoiceNumber || '—'}</td>
+                        <td className="px-4 py-2.5 font-mono text-xs font-semibold text-slate-700">
+                          {r._id || r.invoiceId ? (
+                            <Link href={`/dashboard/sales/${r._id || r.invoiceId}/edit`} className="text-indigo-600 hover:text-indigo-800 hover:underline">
+                              {r.invoiceNumber || '—'}
+                            </Link>
+                          ) : (r.invoiceNumber || '—')}
+                        </td>
                         <td className="px-4 py-2.5 text-slate-500 text-xs whitespace-nowrap">{safeDate(r.invoiceDate)}</td>
                         <td className="px-4 py-2.5 font-medium max-w-[160px] truncate">{r.customerName || 'Cash Customer'}</td>
                         <td className="px-4 py-2.5 text-center">

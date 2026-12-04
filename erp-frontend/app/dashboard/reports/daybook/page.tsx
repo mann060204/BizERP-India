@@ -1,7 +1,9 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import Topbar from '../../../../components/layout/Topbar';
 import { reportsApi } from '../../../../lib/erp-api';
+import { getBillHref } from '../../../../lib/report-utils';
 import { Loader2, ArrowUpRight, ArrowDownRight, BookOpen, RefreshCw } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -123,6 +125,7 @@ export default function DaybookPage() {
                     <tbody className="divide-y divide-slate-100">
                       {transactions.map((t: any, idx: number) => {
                         const isInflow = t.type === 'Sale';
+                        const billHref = getBillHref(t, 'ref');
                         return (
                           <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
                             <td className="px-5 py-4 text-slate-500 text-xs">
@@ -134,7 +137,13 @@ export default function DaybookPage() {
                                 {t.type}
                               </span>
                             </td>
-                            <td className="px-5 py-4 text-slate-900 font-mono text-xs">{t.ref || '—'}</td>
+                            <td className="px-5 py-4 text-slate-900 font-mono text-xs">
+                              {billHref ? (
+                                <Link href={billHref} className="font-semibold text-indigo-600 hover:text-indigo-800 hover:underline">
+                                  {t.ref || '—'}
+                                </Link>
+                              ) : (t.ref || '—')}
+                            </td>
                             <td className="px-5 py-4 text-slate-900 font-medium">{t.party || '—'}</td>
                             <td className="px-5 py-4 text-slate-500 text-xs">{t.mode || 'Cash'}</td>
                             <td className="px-5 py-4 font-semibold text-green-600">

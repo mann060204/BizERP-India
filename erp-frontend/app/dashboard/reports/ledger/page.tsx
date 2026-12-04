@@ -1,8 +1,10 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import Topbar from '../../../../components/layout/Topbar';
 import { accountsApi } from '../../../../lib/erp-api';
 import api from '../../../../lib/api';
+import { getBillHref } from '../../../../lib/report-utils';
 import {
   Banknote, Building2, RefreshCw, ArrowUpRight, ArrowDownLeft,
   TrendingUp, TrendingDown, Calendar, Filter, Download
@@ -235,10 +237,18 @@ export default function LedgerReportPage() {
             </div>
           ) : (
             <div className="divide-y divide-slate-50">
-              {entries.map((entry, i) => (
+              {entries.map((entry, i) => {
+                const billHref = getBillHref(entry);
+                return (
                 <div key={entry._id || i} className="grid grid-cols-12 items-center px-5 py-2.5 hover:bg-slate-50/50 transition group text-sm">
                   <div className="col-span-2 text-slate-500 text-xs">{formatDate(entry.date)}</div>
-                  <div className="col-span-5 text-slate-700 truncate pr-2" title={entry.description}>{entry.description}</div>
+                  <div className="col-span-5 text-slate-700 truncate pr-2" title={entry.description}>
+                    {billHref ? (
+                      <Link href={billHref} className="text-indigo-600 hover:text-indigo-800 hover:underline font-medium">
+                        {entry.description}
+                      </Link>
+                    ) : entry.description}
+                  </div>
                   <div className="col-span-1 flex justify-center">
                     {entry.voucherType && (
                       <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${VOUCHER_COLORS[entry.voucherType] || 'text-slate-500 bg-slate-50 border-slate-200'}`}>
@@ -256,7 +266,7 @@ export default function LedgerReportPage() {
                     {entry.closingBalance !== undefined ? formatINR(entry.closingBalance) : '—'}
                   </div>
                 </div>
-              ))}
+              );})}
             </div>
           )}
 

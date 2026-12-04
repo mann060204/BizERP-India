@@ -2,8 +2,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, ArrowLeft, Search, Users, IndianRupee, AlertTriangle, Package, AlertCircle, Download } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { customersApi, reportsApi } from '../../../../../lib/erp-api';
-import { safeINR, extractArray } from '../../../../../lib/report-utils';
+import { safeINR, extractArray, getBillHref } from '../../../../../lib/report-utils';
 
 const INR = safeINR;
 
@@ -39,6 +40,7 @@ function exportCSV(filename: string, headers: string[], rows: any[][]) {
 }
 
 export default function Customer360Page() {
+  const router = useRouter();
   const [customers, setCustomers] = useState<any[]>([]);
   const [selected, setSelected] = useState<any>(null);
   const [ledger, setLedger] = useState<any[]>([]);
@@ -246,9 +248,16 @@ export default function Customer360Page() {
                         <tbody className="divide-y divide-slate-50">
                           {sortedInvoices.slice(0, 10).map((inv: any, i: number) => {
                             const bal = inv.balance ?? Math.max(0, (inv.grandTotal||0) - (inv.amountReceived||0));
+                            const invHref = getBillHref(inv, 'invoiceNumber');
                             return (
-                              <tr key={i} className="hover:bg-slate-50">
-                                <td className="py-2 font-medium">{inv.invoiceNumber}</td>
+                              <tr key={i} className={`hover:bg-slate-50 ${invHref ? 'cursor-pointer' : ''}`} onClick={() => invHref && router.push(invHref)}>
+                                <td className="py-2 font-medium">
+                                  {invHref ? (
+                                    <Link href={invHref} onClick={e => e.stopPropagation()} className="font-mono font-semibold text-indigo-600 hover:text-indigo-800 hover:underline">
+                                      {inv.invoiceNumber}
+                                    </Link>
+                                  ) : inv.invoiceNumber}
+                                </td>
                                 <td className="py-2 text-slate-500 text-xs">{inv.invoiceDate ? new Date(inv.invoiceDate).toLocaleDateString('en-IN') : '—'}</td>
                                 <td className="py-2 text-right">{INR(inv.grandTotal)}</td>
                                 <td className="py-2 text-right text-emerald-600">{INR(inv.amountReceived)}</td>
@@ -279,15 +288,23 @@ export default function Customer360Page() {
                     <tbody className="divide-y divide-slate-100">
                       {safeLedger.length === 0 ? (
                         <tr><td colSpan={5} className="text-center py-12 text-slate-400">No ledger entries found</td></tr>
-                      ) : safeLedger.map((e: any, i: number) => (
-                        <tr key={i} className="hover:bg-slate-50">
+                      ) : safeLedger.map((e: any, i: number) => {
+                        const billHref = getBillHref(e);
+                        return (
+                        <tr key={i} className={`hover:bg-slate-50 ${billHref ? 'cursor-pointer' : ''}`} onClick={() => billHref && router.push(billHref)}>
                           <td className="px-4 py-2.5 text-slate-500 text-xs">{e.date ? new Date(e.date).toLocaleDateString('en-IN') : '—'}</td>
-                          <td className="px-4 py-2.5">{e.description || e.narration || '—'}</td>
+                          <td className="px-4 py-2.5">
+                            {billHref ? (
+                              <Link href={billHref} onClick={ev => ev.stopPropagation()} className="text-indigo-600 hover:text-indigo-800 hover:underline font-medium">
+                                {e.description || e.narration || '—'}
+                              </Link>
+                            ) : (e.description || e.narration || '—')}
+                          </td>
                           <td className="px-4 py-2.5 text-right text-red-600">{e.debit ? INR(e.debit) : ''}</td>
                           <td className="px-4 py-2.5 text-right text-emerald-600">{e.credit ? INR(e.credit) : ''}</td>
                           <td className="px-4 py-2.5 text-right font-semibold">{INR(e.balance || e.runningBalance)}</td>
                         </tr>
-                      ))}
+                      );})}
                     </tbody>
                   </table>
                 </div>
@@ -327,9 +344,16 @@ export default function Customer360Page() {
                           <tr><td colSpan={6} className="text-center py-12 text-slate-400">No invoices found for this customer</td></tr>
                         ) : sortedInvoices.map((inv: any, i: number) => {
                           const bal = inv.balance ?? Math.max(0, (inv.grandTotal||0) - (inv.amountReceived||0));
+                          const invHref = getBillHref(inv, 'invoiceNumber');
                           return (
-                            <tr key={i} className="hover:bg-slate-50">
-                              <td className="px-4 py-2.5 font-medium">{inv.invoiceNumber}</td>
+                            <tr key={i} className={`hover:bg-slate-50 ${invHref ? 'cursor-pointer' : ''}`} onClick={() => invHref && router.push(invHref)}>
+                              <td className="px-4 py-2.5 font-medium">
+                                {invHref ? (
+                                  <Link href={invHref} onClick={e => e.stopPropagation()} className="font-mono font-semibold text-indigo-600 hover:text-indigo-800 hover:underline">
+                                    {inv.invoiceNumber}
+                                  </Link>
+                                ) : inv.invoiceNumber}
+                              </td>
                               <td className="px-4 py-2.5 text-slate-500 text-xs">{inv.invoiceDate ? new Date(inv.invoiceDate).toLocaleDateString('en-IN') : '—'}</td>
                               <td className="px-4 py-2.5 text-right">{INR(inv.grandTotal)}</td>
                               <td className="px-4 py-2.5 text-right text-emerald-600">{INR(inv.amountReceived)}</td>

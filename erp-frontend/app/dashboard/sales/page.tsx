@@ -186,7 +186,11 @@ Thank you for your business!`;
                     const StatusIcon = sc.icon;
                     return (
                       <tr key={inv._id} className="hover:bg-[#F1F5F9] transition-colors group">
-                        <td className="px-5 py-4 font-mono text-xs text-slate-700 font-semibold">{inv.invoiceNumber}</td>
+                        <td className="px-5 py-4 font-mono text-xs font-semibold">
+                          <Link href={`/dashboard/sales/${inv._id}/edit`} className="text-indigo-600 hover:text-indigo-800 hover:underline">
+                            {inv.invoiceNumber}
+                          </Link>
+                        </td>
                         <td className="px-5 py-4 text-slate-600">{new Date(inv.invoiceDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
                         <td className="px-5 py-4 text-slate-900 font-medium">{inv.customerSnapshot?.name || 'Walk-in Customer'}</td>
                         <td className="px-5 py-4 text-slate-900 font-semibold">₹{(inv.grandTotal || 0).toFixed(2)}</td>

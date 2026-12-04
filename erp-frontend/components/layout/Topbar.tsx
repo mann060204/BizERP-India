@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState, useCallback, useRef } from 'react';
+import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { LogOut, Loader2, CalendarDays, Bell, AlertTriangle, Clock } from 'lucide-react';
 import { useAppSelector, useAppDispatch } from '../../hooks/useRedux';
@@ -167,7 +168,15 @@ export default function Topbar({ title }: { title?: string }) {
                         <p className="text-xs font-bold text-slate-900 truncate">{b.supplierName}</p>
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Bill <span className="font-mono font-semibold text-slate-700">{b.billNumber}</span> • Due {new Date(b.dueDate).toLocaleDateString('en-IN')}
+                        Bill{' '}
+                        <Link
+                          href={`/dashboard/purchases/${b._id}/edit`}
+                          onClick={() => setNotifOpen(false)}
+                          className="font-mono font-semibold text-indigo-600 hover:text-indigo-800 hover:underline"
+                        >
+                          {b.billNumber}
+                        </Link>{' '}
+                        • Due {new Date(b.dueDate).toLocaleDateString('en-IN')}
                       </p>
                       <div className="flex items-center gap-2 mt-1.5">
                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${

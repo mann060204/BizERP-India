@@ -112,7 +112,13 @@ export default function GSTR1Page() {
                   <tbody className="divide-y divide-slate-100">
                     {data?.b2b?.map((row: any, i: number) => (
                       <tr key={i} className="hover:bg-slate-50">
-                        <td className="px-4 py-2">{row.invoiceNumber}</td>
+                        <td className="px-4 py-2 font-mono">
+                          {row._id || row.invoiceId ? (
+                            <Link href={`/dashboard/sales/${row._id || row.invoiceId}/edit`} className="text-indigo-600 hover:text-indigo-800 hover:underline font-semibold">
+                              {row.invoiceNumber}
+                            </Link>
+                          ) : row.invoiceNumber}
+                        </td>
                         <td className="px-4 py-2">{new Date(row.invoiceDate).toLocaleDateString()}</td>
                         <td className="px-4 py-2">{row.customerName}</td>
                         <td className="px-4 py-2">{row.gstin}</td>
@@ -144,7 +150,13 @@ export default function GSTR1Page() {
                   <tbody className="divide-y divide-slate-100">
                     {data?.b2cLarge?.map((row: any, i: number) => (
                       <tr key={i} className="hover:bg-slate-50">
-                        <td className="px-4 py-2">{row.invoiceNumber}</td>
+                        <td className="px-4 py-2 font-mono">
+                          {row._id || row.invoiceId ? (
+                            <Link href={`/dashboard/sales/${row._id || row.invoiceId}/edit`} className="text-indigo-600 hover:text-indigo-800 hover:underline font-semibold">
+                              {row.invoiceNumber}
+                            </Link>
+                          ) : row.invoiceNumber}
+                        </td>
                         <td className="px-4 py-2">{row.state}</td>
                         <td className="px-4 py-2 text-right">₹{row.taxableValue.toFixed(2)}</td>
                         <td className="px-4 py-2 text-right">₹{row.gstAmount.toFixed(2)}</td>
@@ -197,7 +209,13 @@ export default function GSTR1Page() {
                   <tbody className="divide-y divide-slate-100">
                     {data?.exports?.map((row: any, i: number) => (
                       <tr key={i} className="hover:bg-slate-50">
-                        <td className="px-4 py-2">{row.invoiceNumber}</td>
+                        <td className="px-4 py-2 font-mono">
+                          {row._id || row.invoiceId ? (
+                            <Link href={`/dashboard/sales/${row._id || row.invoiceId}/edit`} className="text-indigo-600 hover:text-indigo-800 hover:underline font-semibold">
+                              {row.invoiceNumber}
+                            </Link>
+                          ) : row.invoiceNumber}
+                        </td>
                         <td className="px-4 py-2">{row.exportType}</td>
                         <td className="px-4 py-2 text-right">₹{row.taxableValue.toFixed(2)}</td>
                       </tr>

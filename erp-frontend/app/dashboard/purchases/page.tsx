@@ -155,7 +155,11 @@ export default function PurchasesPage() {
                     const StatusIcon = sc.icon;
                     return (
                       <tr key={pur._id} className="hover:bg-[#F1F5F9] transition-colors group">
-                        <td className="px-5 py-4 font-mono text-xs text-slate-700 font-semibold">{pur.billNumber}</td>
+                        <td className="px-5 py-4 font-mono text-xs font-semibold">
+                          <Link href={`/dashboard/purchases/${pur._id}/edit`} className="text-indigo-600 hover:text-indigo-800 hover:underline">
+                            {pur.billNumber}
+                          </Link>
+                        </td>
                         <td className="px-5 py-4 text-slate-600">{new Date(pur.billDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
                         <td className="px-5 py-4 text-slate-900 font-medium">{pur.supplierSnapshot?.name}</td>
                         <td className="px-5 py-4 text-slate-900 font-semibold">₹{(pur.grandTotal || 0).toFixed(2)}</td>
