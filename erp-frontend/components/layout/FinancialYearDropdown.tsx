@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { CalendarDays, ChevronDown, Check, Loader2 } from 'lucide-react';
 import { financialYearApi } from '../../lib/erp-api';
 import toast from 'react-hot-toast';
@@ -9,6 +9,8 @@ export default function FinancialYearDropdown() {
   const [years, setYears] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   // We can determine the active year by looking at the first one, 
   // or by passing the current business ID from Redux if available.
@@ -58,10 +60,40 @@ export default function FinancialYearDropdown() {
 
   const activeYear = years.find(y => y._id === activeBusinessId) || years[0];
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = setTimeout(() => {
+      const firstItem = menuRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])');
+      firstItem?.focus();
+    }, 10);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setIsOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [isOpen]);
+
   return (
     <div className="relative">
-      <button 
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
+        onKeyDown={e => {
+          if (e.key === 'ArrowDown' && !isOpen) {
+            e.preventDefault();
+            setIsOpen(true);
+          }
+        }}
         className="flex items-center gap-2 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-sm font-medium transition"
       >
         <CalendarDays className="w-4 h-4 text-slate-500" />
@@ -72,7 +104,7 @@ export default function FinancialYearDropdown() {
       {isOpen && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)}></div>
-          <div className="absolute right-0 mt-2 w-56 bg-white border border-slate-200 shadow-xl rounded-xl py-2 z-50 overflow-hidden">
+          <div ref={menuRef} role="menu" className="absolute right-0 mt-2 w-56 bg-white border border-slate-200 shadow-xl rounded-xl py-2 z-50 overflow-hidden">
             <div className="px-3 py-2 border-b border-slate-100 mb-1">
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Switch Financial Year</p>
             </div>

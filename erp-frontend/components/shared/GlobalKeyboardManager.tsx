@@ -1,0 +1,710 @@
+'use client';
+
+import { useEffect } from 'react';
+
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(',');
+
+const TEXT_INPUT_TYPES = new Set([
+  'text',
+  'number',
+  'search',
+  'email',
+  'tel',
+  'url',
+  'password',
+  'date',
+  'datetime-local',
+  'month',
+  'week',
+  'time',
+]);
+
+function isVisible(el: HTMLElement | null): el is HTMLElement {
+  if (!el || !el.isConnected) return false;
+  const style = window.getComputedStyle(el);
+  if (style.display === 'none' || style.visibility === 'hidden' || style.pointerEvents === 'none') {
+    return false;
+  }
+  return el.getClientRects().length > 0;
+}
+
+function isTextLikeInput(el: EventTarget | null): el is HTMLInputElement | HTMLTextAreaElement {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (el instanceof HTMLInputElement) {
+    return TEXT_INPUT_TYPES.has((el.type || 'text').toLowerCase());
+  }
+  return false;
+}
+
+function isQuickSearchOrInlineAdd(el: HTMLInputElement): boolean {
+  if (el.hasAttribute('data-nav-field')) return false;
+  if ((el.type || '').toLowerCase() === 'search') return true;
+  const ph = (el.placeholder || '').trim();
+  return /^(search|quick search|filter|new\s|add\s)/i.test(ph);
+}
+
+function getFocusableIn(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    el => isVisible(el) && !el.hasAttribute('disabled') && el.getAttribute('aria-disabled') !== 'true'
+  );
+}
+
+function getTopOpenModal(): HTMLElement | null {
+  const candidates = Array.from(
+    document.querySelectorAll<HTMLElement>('[role="dialog"], [aria-modal="true"], div.fixed.inset-0')
+  ).filter(el => {
+    if (!isVisible(el)) return false;
+    if (el.closest('.sidebar-root')) return false;
+    // Ignore empty backdrop overlays (e.g. dropdown click-outside div)
+    if (el.getAttribute('role') === 'dialog' || el.getAttribute('aria-modal') === 'true') {
+      return true;
+    }
+    return getFocusableIn(el).length > 0;
+  });
+
+  if (!candidates.length) return null;
+
+  candidates.sort((a, b) => {
+    const za = parseInt(window.getComputedStyle(a).zIndex || '0', 10) || 0;
+    const zb = parseInt(window.getComputedStyle(b).zIndex || '0', 10) || 0;
+    return za - zb;
+  });
+
+  return candidates[candidates.length - 1];
+}
+
+function closeTopModal(modal: HTMLElement): boolean {
+  const closeBtn =
+    modal.querySelector<HTMLButtonElement>('button[data-modal-close]') ||
+    modal.querySelector<HTMLButtonElement>('button[aria-label*="close" i]') ||
+    modal.querySelector<HTMLButtonElement>('button[title*="close" i]') ||
+    Array.from(modal.querySelectorAll<HTMLButtonElement>('button')).find(btn => {
+      if (!isVisible(btn)) return false;
+      const txt = (btn.textContent || '').trim().toLowerCase();
+      if (txt === 'cancel' || txt === 'close' || txt === '×' || txt === '✕') return true;
+      // Top-right X icon button (no text, contains an SVG)
+      if (!txt && btn.querySelector('svg')) {
+        const rect = btn.getBoundingClientRect();
+        const modalRect = modal.getBoundingClientRect();
+        return rect.top - modalRect.top < 160;
+      }
+      return false;
+    });
+
+  if (closeBtn) {
+    closeBtn.click();
+    return true;
+  }
+
+  // Fallback: click backdrop if it's a fixed inset-0 overlay
+  if (modal.classList.contains('fixed') && modal.classList.contains('inset-0')) {
+    modal.click();
+    return true;
+  }
+  return false;
+}
+
+function findOpenSiblingDropdown(input: HTMLInputElement): { container: HTMLElement; items: HTMLElement[] } | null {
+  let parent = input.parentElement;
+  for (let depth = 0; depth < 3 && parent; depth++, parent = parent.parentElement) {
+    if (parent.classList.contains('relative') || depth === 0) {
+      const dd = Array.from(parent.querySelectorAll<HTMLElement>('div.absolute, [role="listbox"]')).find(el => {
+        if (!isVisible(el)) return false;
+        const rect = el.getBoundingClientRect();
+        return rect.height > 20 && rect.width > 60;
+      });
+      if (dd) {
+        const items = Array.from(
+          dd.querySelectorAll<HTMLElement>('button:not([disabled]), [role="option"], div[class*="cursor-pointer"], li[class*="cursor-pointer"]')
+        ).filter(isVisible);
+        if (items.length > 0) {
+          return { container: dd, items };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function clearDropdownHighlight(container: HTMLElement) {
+  container.querySelectorAll('[data-kbd-dd-active="true"]').forEach(el => {
+    el.removeAttribute('data-kbd-dd-active');
+  });
+}
+
+function findPrimarySaveButton(scope: HTMLElement): HTMLButtonElement | null {
+  const buttons = Array.from(scope.querySelectorAll<HTMLButtonElement>('button:not([disabled])')).filter(isVisible);
+  return (
+    buttons.find(b => b.type === 'submit') ||
+    buttons.find(b => /^(save|update|create|record|submit|confirm|apply|transfer)\b/i.test((b.textContent || '').trim())) ||
+    null
+  );
+}
+
+function enhanceClickableElements() {
+  // 1. Clickable non-native elements (tabs, cards, clickable rows, custom options)
+  const clickableSelectors = [
+    'tr[class*="cursor-pointer"]',
+    'div[class*="cursor-pointer"]',
+    'span[class*="cursor-pointer"]',
+    'li[class*="cursor-pointer"]',
+    '[role="tab"]',
+    '[role="button"]',
+    '[role="menuitem"]',
+    '[role="option"]',
+  ].join(',');
+
+  document.querySelectorAll<HTMLElement>(clickableSelectors).forEach(el => {
+    if (el.hasAttribute('tabindex')) return;
+    if (el.closest('.sidebar-root')) return;
+    if (el.closest('[data-calc-root]')) return;
+    // Skip modal backdrops
+    if (el.classList.contains('fixed') && el.classList.contains('inset-0')) return;
+    // Skip labels or wrappers that already contain native focusable inputs/buttons (except table rows)
+    if (el.tagName !== 'TR' && el.querySelector('input, select, textarea, button, a[href]')) return;
+    if (!isVisible(el)) return;
+    el.setAttribute('tabindex', '0');
+    el.setAttribute('data-kbd-enhanced', '1');
+  });
+
+  // 2. Display table rows (tables without inline form inputs inside cells)
+  document.querySelectorAll<HTMLTableSectionElement>('tbody').forEach(tbody => {
+    if (!isVisible(tbody)) return;
+    if (tbody.closest('[data-nav-table]') || tbody.querySelector('[data-nav-row]')) return;
+    const rows = Array.from(tbody.querySelectorAll<HTMLTableRowElement>(':scope > tr'));
+    if (rows.length === 0) return;
+    // If rows contain inputs/selects/textareas, treat as editable grid (cells are already focusable)
+    const hasFormControls = rows.some(r => r.querySelector('input, select, textarea'));
+    if (hasFormControls) return;
+
+    rows.forEach(tr => {
+      if (!isVisible(tr)) return;
+      if (!tr.hasAttribute('tabindex')) {
+        tr.setAttribute('tabindex', '0');
+      }
+      tr.setAttribute('data-kbd-row', '1');
+    });
+  });
+}
+
+function getHorizontalTabGroup(el: HTMLElement): HTMLElement[] | null {
+  const isTabLike =
+    el instanceof HTMLButtonElement ||
+    el.getAttribute('role') === 'tab' ||
+    el.hasAttribute('data-kbd-enhanced');
+  if (!isTabLike) return null;
+  const parent = el.parentElement;
+  if (!parent) return null;
+  const style = window.getComputedStyle(parent);
+  if (style.display !== 'flex' || style.flexDirection.startsWith('column')) return null;
+  if (parent.querySelector('input, select, textarea')) return null;
+
+  const items = Array.from(parent.children).filter(
+    (c): c is HTMLElement =>
+      c instanceof HTMLElement &&
+      isVisible(c) &&
+      (c.tagName === 'BUTTON' ||
+        c.getAttribute('role') === 'tab' ||
+        c.hasAttribute('data-kbd-enhanced')) &&
+      !c.hasAttribute('disabled')
+  );
+  if (items.length < 2 || items.length > 10 || !items.includes(el)) return null;
+  return items;
+}
+
+function getVerticalListItems(el: HTMLElement): HTMLElement[] | null {
+  if (el.closest('table')) return null;
+  // Check explicit menu/listbox or scrollable vertical list of buttons/links (e.g. BOM FG list, Accounts list)
+  const listContainer = el.closest<HTMLElement>('[role="menu"], [role="listbox"], .overflow-y-auto');
+  if (!listContainer || listContainer.closest('.sidebar-root')) return null;
+  if (listContainer.querySelector('input:not([type="hidden"]), select, textarea')) {
+    // Only navigate if the inputs aren't siblings inside the same item list (e.g. search bar is in a header div above .overflow-y-auto)
+    if (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') return null;
+  }
+
+  const items = Array.from(
+    listContainer.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [role="menuitem"], [role="option"]')
+  ).filter(item => isVisible(item) && item.closest('.overflow-y-auto, [role="menu"], [role="listbox"]') === listContainer);
+
+  if (items.length < 2 || !items.includes(el)) return null;
+  // Verify items are stacked vertically (each subsequent item has top >= previous top)
+  const firstRect = items[0].getBoundingClientRect();
+  const secondRect = items[1].getBoundingClientRect();
+  if (secondRect.top <= firstRect.top + 4) return null;
+  return items;
+}
+
+function getCardGridItems(el: HTMLElement): HTMLElement[] | null {
+  if (el.closest('table') || el.closest('[role="dialog"]')) return null;
+  const grid = el.parentElement;
+  if (!grid) return null;
+  const style = window.getComputedStyle(grid);
+  if (style.display !== 'grid') return null;
+  const items = Array.from(grid.children).filter(
+    (c): c is HTMLElement =>
+      c instanceof HTMLElement &&
+      isVisible(c) &&
+      (c.tagName === 'A' || c.tagName === 'BUTTON' || c.hasAttribute('tabindex'))
+  );
+  if (items.length < 2 || !items.includes(el)) return null;
+  return items;
+}
+
+function moveGridFocus(el: HTMLElement, key: string): boolean {
+  const td = el.closest('td, th');
+  const tr = td?.closest('tr');
+  const table = tr?.closest('table');
+  if (!td || !tr || !table) return false;
+
+  const allRows = Array.from(table.querySelectorAll<HTMLTableRowElement>('tbody > tr')).filter(isVisible);
+  const rowIdx = allRows.indexOf(tr);
+  if (rowIdx < 0) return false;
+
+  const cells = Array.from(tr.children);
+  const colIdx = cells.indexOf(td);
+
+  if (key === 'ArrowUp' || key === 'ArrowDown') {
+    const nextRowIdx = key === 'ArrowDown' ? rowIdx + 1 : rowIdx - 1;
+    if (nextRowIdx < 0 || nextRowIdx >= allRows.length) return false;
+    const targetCell = allRows[nextRowIdx].children[colIdx] as HTMLElement | undefined;
+    if (!targetCell) return false;
+    const focusables = getFocusableIn(targetCell);
+    if (focusables.length > 0) {
+      focusables[0].focus();
+      if (focusables[0] instanceof HTMLInputElement) focusables[0].select();
+      return true;
+    }
+    return false;
+  }
+
+  if (key === 'ArrowLeft' || key === 'ArrowRight') {
+    const rowFocusables = getFocusableIn(tr);
+    const curIdx = rowFocusables.indexOf(el);
+    if (curIdx < 0) return false;
+    const nextIdx = key === 'ArrowRight' ? curIdx + 1 : curIdx - 1;
+    if (nextIdx >= 0 && nextIdx < rowFocusables.length) {
+      rowFocusables[nextIdx].focus();
+      if (rowFocusables[nextIdx] instanceof HTMLInputElement) rowFocusables[nextIdx].select();
+      return true;
+    }
+  }
+  return false;
+}
+
+export default function GlobalKeyboardManager() {
+  useEffect(() => {
+    let lastAutoFocusedModal: HTMLElement | null = null;
+    let enhanceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleEnhance = () => {
+      if (enhanceTimer) clearTimeout(enhanceTimer);
+      enhanceTimer = setTimeout(() => {
+        enhanceClickableElements();
+        // Auto-focus newly opened modal if focus is outside it
+        const topModal = getTopOpenModal();
+        if (topModal && topModal !== lastAutoFocusedModal) {
+          lastAutoFocusedModal = topModal;
+          const active = document.activeElement as HTMLElement | null;
+          if (!active || !topModal.contains(active)) {
+            const focusables = getFocusableIn(topModal);
+            const preferred =
+              focusables.find(el => el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') ||
+              focusables[0];
+            if (preferred) {
+              setTimeout(() => preferred.focus(), 40);
+            }
+          }
+        } else if (!topModal) {
+          lastAutoFocusedModal = null;
+        }
+      }, 60);
+    };
+
+    scheduleEnhance();
+    const observer = new MutationObserver(scheduleEnhance);
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+
+      // Ignore sidebar (managed by Sidebar.tsx) and floating calculator
+      const inSidebar = Boolean(target.closest('.sidebar-root'));
+      if (target.closest('[data-calc-root]')) return;
+
+      // 1. Global Ctrl+S → click primary Save/Submit button
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        const scope = getTopOpenModal() || document.querySelector<HTMLElement>('main') || document.body;
+        const saveBtn = findPrimarySaveButton(scope);
+        saveBtn?.click();
+        return;
+      }
+
+      // 2. Global Ctrl+K or "/" (outside inputs) → focus page search input
+      if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && !isTextLikeInput(target))) {
+        const scope = getTopOpenModal() || document.querySelector<HTMLElement>('main') || document.body;
+        const searchInput = Array.from(
+          scope.querySelectorAll<HTMLInputElement>('input[type="search"], input[placeholder*="search" i]')
+        ).find(isVisible);
+        if (searchInput) {
+          e.preventDefault();
+          searchInput.focus();
+          searchInput.select();
+          return;
+        }
+      }
+
+      // 3. Modal focus trap + Escape
+      const topModal = getTopOpenModal();
+      if (topModal) {
+        if (e.key === 'Tab') {
+          const items = getFocusableIn(topModal);
+          if (items.length > 0) {
+            const first = items[0];
+            const last = items[items.length - 1];
+            if (!topModal.contains(target)) {
+              e.preventDefault();
+              first.focus();
+              return;
+            }
+            if (e.shiftKey && target === first) {
+              e.preventDefault();
+              last.focus();
+              return;
+            }
+            if (!e.shiftKey && target === last) {
+              e.preventDefault();
+              first.focus();
+              return;
+            }
+          }
+        }
+        if (e.key === 'Escape') {
+          // If an input has an open sibling dropdown, close that first
+          if (target instanceof HTMLInputElement) {
+            const dd = findOpenSiblingDropdown(target);
+            if (dd) {
+              e.preventDefault();
+              clearDropdownHighlight(dd.container);
+              document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+              return;
+            }
+          }
+          e.preventDefault();
+          closeTopModal(topModal);
+          return;
+        }
+      }
+
+      if (inSidebar) return;
+
+      // 4. Generic autocomplete dropdown handling on focused <input>
+      if (target instanceof HTMLInputElement && isTextLikeInput(target)) {
+        const dd = findOpenSiblingDropdown(target);
+        if (dd) {
+          const currentIdx = dd.items.findIndex(item => item.getAttribute('data-kbd-dd-active') === 'true');
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            clearDropdownHighlight(dd.container);
+            const nextIdx = currentIdx < 0 ? 0 : Math.min(currentIdx + 1, dd.items.length - 1);
+            dd.items[nextIdx].setAttribute('data-kbd-dd-active', 'true');
+            dd.items[nextIdx].scrollIntoView({ block: 'nearest' });
+            return;
+          }
+          if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            clearDropdownHighlight(dd.container);
+            const prevIdx = currentIdx <= 0 ? dd.items.length - 1 : currentIdx - 1;
+            dd.items[prevIdx].setAttribute('data-kbd-dd-active', 'true');
+            dd.items[prevIdx].scrollIntoView({ block: 'nearest' });
+            return;
+          }
+          if (e.key === 'Enter' && currentIdx >= 0) {
+            e.preventDefault();
+            clearDropdownHighlight(dd.container);
+            dd.items[currentIdx].click();
+            return;
+          }
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            clearDropdownHighlight(dd.container);
+            document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+            return;
+          }
+        }
+      }
+
+      // 5. Activate enhanced clickable non-native elements on Enter / Space
+      if (
+        (e.key === 'Enter' || e.key === ' ') &&
+        (target.hasAttribute('data-kbd-enhanced') ||
+          target.getAttribute('role') === 'tab' ||
+          target.getAttribute('role') === 'button' ||
+          target.getAttribute('role') === 'menuitem' ||
+          target.getAttribute('role') === 'option') &&
+        target.tagName !== 'BUTTON' &&
+        target.tagName !== 'A' &&
+        target.tagName !== 'INPUT'
+      ) {
+        e.preventDefault();
+        target.click();
+        return;
+      }
+
+      // 6. Ctrl+Enter inside any form/modal/textarea → trigger Save/Submit
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        const scope = topModal || target.closest('form') || document.querySelector<HTMLElement>('main') || document.body;
+        const saveBtn = findPrimarySaveButton(scope);
+        if (saveBtn) {
+          e.preventDefault();
+          saveBtn.click();
+          return;
+        }
+      }
+
+      // 7. Enter-to-next-field inside forms, modals & editable grids
+      if (
+        e.key === 'Enter' &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        (target instanceof HTMLInputElement || target instanceof HTMLSelectElement)
+      ) {
+        const type = target instanceof HTMLInputElement ? (target.type || 'text').toLowerCase() : 'select';
+        if (
+          !['submit', 'button', 'reset', 'file', 'image'].includes(type) &&
+          !(target instanceof HTMLInputElement && isQuickSearchOrInlineAdd(target))
+        ) {
+          const scope =
+            topModal ||
+            target.closest<HTMLElement>('form, .erp-container, [data-nav-form], main') ||
+            document.body;
+          const fields = Array.from(
+            scope.querySelectorAll<HTMLElement>(
+              'input:not([disabled]):not([type="hidden"]):not([type="submit"]):not([type="button"]), select:not([disabled]), textarea:not([disabled])'
+            )
+          ).filter(isVisible);
+
+          const curIdx = fields.indexOf(target);
+          if (curIdx >= 0 && fields.length >= 2) {
+            const form = target.closest('form');
+            const isLastInFormWithSubmit =
+              Boolean(form) && curIdx === fields.length - 1 && Boolean(form?.querySelector('button[type="submit"], input[type="submit"]'));
+
+            if (!isLastInFormWithSubmit) {
+              e.preventDefault();
+              if (curIdx < fields.length - 1) {
+                const next = fields[curIdx + 1];
+                next.focus();
+                if (next instanceof HTMLInputElement && TEXT_INPUT_TYPES.has((next.type || 'text').toLowerCase())) {
+                  next.select();
+                }
+              } else {
+                const saveBtn = findPrimarySaveButton(scope);
+                saveBtn?.focus();
+              }
+              return;
+            }
+          }
+        }
+      }
+
+      // 8. Ctrl+Arrow keys inside any table → move between grid cells
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) &&
+        target.closest('table')
+      ) {
+        if (moveGridFocus(target, e.key)) {
+          e.preventDefault();
+          return;
+        }
+      }
+
+      // 9. Display table row navigation (tr[data-kbd-row] or non-input buttons inside table rows)
+      const kbdRow = target.closest<HTMLTableRowElement>('tr[data-kbd-row]');
+      if (kbdRow && !isTextLikeInput(target) && target.tagName !== 'SELECT') {
+        const tbody = kbdRow.parentElement;
+        if (tbody) {
+          const rows = Array.from(tbody.querySelectorAll<HTMLTableRowElement>(':scope > tr[data-kbd-row]')).filter(isVisible);
+          const rowIdx = rows.indexOf(kbdRow);
+          if (rowIdx >= 0) {
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              const next = rows[Math.min(rowIdx + 1, rows.length - 1)];
+              next.focus();
+              next.scrollIntoView({ block: 'nearest' });
+              return;
+            }
+            if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              const prev = rows[Math.max(rowIdx - 1, 0)];
+              prev.focus();
+              prev.scrollIntoView({ block: 'nearest' });
+              return;
+            }
+            if (e.key === 'Home') {
+              e.preventDefault();
+              rows[0]?.focus();
+              return;
+            }
+            if (e.key === 'End') {
+              e.preventDefault();
+              rows[rows.length - 1]?.focus();
+              return;
+            }
+            if (e.key === 'PageDown') {
+              e.preventDefault();
+              rows[Math.min(rowIdx + 10, rows.length - 1)]?.focus();
+              return;
+            }
+            if (e.key === 'PageUp') {
+              e.preventDefault();
+              rows[Math.max(rowIdx - 10, 0)]?.focus();
+              return;
+            }
+            if (e.key === 'ArrowRight') {
+              const rowControls = getFocusableIn(kbdRow);
+              if (rowControls.length > 0) {
+                e.preventDefault();
+                if (target === kbdRow) {
+                  rowControls[0].focus();
+                } else {
+                  const idx = rowControls.indexOf(target);
+                  if (idx >= 0 && idx < rowControls.length - 1) rowControls[idx + 1].focus();
+                }
+                return;
+              }
+            }
+            if (e.key === 'ArrowLeft') {
+              const rowControls = getFocusableIn(kbdRow);
+              const idx = rowControls.indexOf(target);
+              if (idx > 0) {
+                e.preventDefault();
+                rowControls[idx - 1].focus();
+                return;
+              }
+              if (idx === 0) {
+                e.preventDefault();
+                kbdRow.focus();
+                return;
+              }
+            }
+            if (e.key === 'Enter' && target === kbdRow) {
+              e.preventDefault();
+              if (kbdRow.className.includes('cursor-pointer')) {
+                kbdRow.click();
+              } else {
+                const primary = getFocusableIn(kbdRow)[0];
+                primary?.click();
+              }
+              return;
+            }
+          }
+        }
+      }
+
+      // 10. Editable table cell vertical navigation when focused on action buttons inside <td>
+      if (
+        (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
+        target instanceof HTMLButtonElement &&
+        target.closest('td') &&
+        target.closest('table') &&
+        !target.closest('[data-kbd-row]')
+      ) {
+        if (moveGridFocus(target, e.key)) {
+          e.preventDefault();
+          return;
+        }
+      }
+
+      // 11. Horizontal tab bars / segmented button groups
+      if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) && !isTextLikeInput(target)) {
+        const tabItems = getHorizontalTabGroup(target);
+        if (tabItems) {
+          e.preventDefault();
+          const curIdx = tabItems.indexOf(target);
+          let nextIdx = curIdx;
+          if (e.key === 'ArrowRight') nextIdx = (curIdx + 1) % tabItems.length;
+          else if (e.key === 'ArrowLeft') nextIdx = (curIdx - 1 + tabItems.length) % tabItems.length;
+          else if (e.key === 'Home') nextIdx = 0;
+          else if (e.key === 'End') nextIdx = tabItems.length - 1;
+          tabItems[nextIdx]?.focus();
+          return;
+        }
+      }
+
+      // 12. Vertical list / menu navigation (e.g. BOM FG list, Accounts list, menus)
+      if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key) && !isTextLikeInput(target)) {
+        const listItems = getVerticalListItems(target);
+        if (listItems) {
+          e.preventDefault();
+          const curIdx = listItems.indexOf(target);
+          let nextIdx = curIdx;
+          if (e.key === 'ArrowDown') nextIdx = (curIdx + 1) % listItems.length;
+          else if (e.key === 'ArrowUp') nextIdx = (curIdx - 1 + listItems.length) % listItems.length;
+          else if (e.key === 'Home') nextIdx = 0;
+          else if (e.key === 'End') nextIdx = listItems.length - 1;
+          listItems[nextIdx]?.focus();
+          listItems[nextIdx]?.scrollIntoView({ block: 'nearest' });
+          return;
+        }
+      }
+
+      // 13. Spatial card grid navigation (Dashboard, Reports hub, Masters hub, Tools hub)
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) && !isTextLikeInput(target)) {
+        const cards = getCardGridItems(target);
+        if (cards) {
+          const curIdx = cards.indexOf(target);
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            cards[Math.min(curIdx + 1, cards.length - 1)]?.focus();
+            return;
+          }
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            cards[Math.max(curIdx - 1, 0)]?.focus();
+            return;
+          }
+          const curRect = target.getBoundingClientRect();
+          const curCenterX = curRect.left + curRect.width / 2;
+          const candidates = cards.filter(c => {
+            const r = c.getBoundingClientRect();
+            return e.key === 'ArrowDown' ? r.top > curRect.bottom - 10 : r.bottom < curRect.top + 10;
+          });
+          if (candidates.length > 0) {
+            e.preventDefault();
+            candidates.sort((a, b) => {
+              const ra = a.getBoundingClientRect();
+              const rb = b.getBoundingClientRect();
+              const rowDiff = e.key === 'ArrowDown' ? ra.top - rb.top : rb.top - ra.top;
+              if (Math.abs(rowDiff) > 20) return rowDiff;
+              return Math.abs(ra.left + ra.width / 2 - curCenterX) - Math.abs(rb.left + rb.width / 2 - curCenterX);
+            });
+            candidates[0].focus();
+          }
+        }
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      observer.disconnect();
+      if (enhanceTimer) clearTimeout(enhanceTimer);
+    };
+  }, []);
+
+  return null;
+}

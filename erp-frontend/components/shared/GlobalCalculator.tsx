@@ -240,6 +240,7 @@ export default function GlobalCalculator() {
   return (
     <div
       ref={calcRef}
+      data-calc-root
       style={{ left: position.x, top: position.y }}
       className="fixed z-[9999] w-[320px] bg-[#222222] rounded-lg shadow-2xl border border-gray-700 font-sans select-none"
     >

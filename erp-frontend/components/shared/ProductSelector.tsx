@@ -13,6 +13,7 @@ export default function ProductSelector({ onSelect, placeholder = 'Search by nam
   const [results, setResults] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
+  const [highlightIdx, setHighlightIdx] = useState(-1);
   const wrapperRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -36,6 +37,7 @@ export default function ProductSelector({ onSelect, placeholder = 'Search by nam
       try {
         const { data } = await productsApi.list({ search: query, limit: 10 });
         setResults(data.products || []);
+        setHighlightIdx((data.products || []).length > 0 ? 0 : -1);
         setIsOpen(true);
       } catch (e) {
         console.error(e);
@@ -51,6 +53,7 @@ export default function ProductSelector({ onSelect, placeholder = 'Search by nam
     onSelect(p);
     setQuery('');
     setIsOpen(false);
+    setHighlightIdx(-1);
     setResults([]);
   };
 
@@ -63,6 +66,22 @@ export default function ProductSelector({ onSelect, placeholder = 'Search by nam
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onFocus={() => { if (results.length > 0) setIsOpen(true); }}
+          onKeyDown={(e) => {
+            if (!isOpen || results.length === 0) return;
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              setHighlightIdx(prev => Math.min(prev + 1, results.length - 1));
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setHighlightIdx(prev => Math.max(prev - 1, 0));
+            } else if (e.key === 'Enter' && highlightIdx >= 0 && results[highlightIdx]) {
+              e.preventDefault();
+              handleSelect(results[highlightIdx]);
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              setIsOpen(false);
+            }
+          }}
           placeholder={placeholder}
           className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 shadow-sm transition-all"
         />
@@ -70,12 +89,15 @@ export default function ProductSelector({ onSelect, placeholder = 'Search by nam
       </div>
 
       {isOpen && results.length > 0 && (
-        <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden py-1 max-h-60 overflow-y-auto">
-          {results.map((p) => (
+        <div role="listbox" className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden py-1 max-h-60 overflow-y-auto">
+          {results.map((p, idx) => (
             <button
               key={p._id}
+              type="button"
+              role="option"
+              aria-selected={highlightIdx === idx}
               onClick={() => handleSelect(p)}
-              className="w-full flex items-start gap-3 p-2 hover:bg-slate-50 transition text-left border-b border-slate-50 last:border-0"
+              className={`w-full flex items-start gap-3 p-2 transition text-left border-b border-slate-50 last:border-0 ${highlightIdx === idx ? 'bg-indigo-50' : 'hover:bg-slate-50'}`}
             >
               <div className="w-8 h-8 rounded bg-slate-100 flex items-center justify-center shrink-0">
                 <Tag className="w-4 h-4 text-slate-400" />

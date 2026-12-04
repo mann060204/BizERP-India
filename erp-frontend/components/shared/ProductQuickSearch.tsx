@@ -8,6 +8,7 @@ export default function ProductQuickSearch() {
   const [results, setResults] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
+  const [highlightIdx, setHighlightIdx] = useState(-1);
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
 
@@ -32,6 +33,7 @@ export default function ProductQuickSearch() {
       try {
         const { data } = await productsApi.list({ search: query, limit: 5 });
         setResults(data.products || []);
+        setHighlightIdx((data.products || []).length > 0 ? 0 : -1);
         setIsOpen(true);
       } catch (e) {
         console.error(e);
@@ -52,6 +54,25 @@ export default function ProductQuickSearch() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onFocus={() => { if (results.length > 0) setIsOpen(true); }}
+          onKeyDown={(e) => {
+            if (!isOpen || results.length === 0) return;
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              setHighlightIdx(prev => Math.min(prev + 1, results.length - 1));
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setHighlightIdx(prev => Math.max(prev - 1, 0));
+            } else if (e.key === 'Enter' && highlightIdx >= 0 && results[highlightIdx]) {
+              e.preventDefault();
+              setSelectedProduct(results[highlightIdx]);
+              setIsOpen(false);
+              setHighlightIdx(-1);
+              setQuery('');
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              setIsOpen(false);
+            }
+          }}
           placeholder="Quick search products..."
           className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-action-500 focus:ring-2 focus:ring-action-100 shadow-sm transition-all"
         />
@@ -59,16 +80,20 @@ export default function ProductQuickSearch() {
       </div>
 
       {isOpen && results.length > 0 && (
-        <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden py-1 max-h-80 overflow-y-auto">
-          {results.map((p) => (
+        <div role="listbox" className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden py-1 max-h-80 overflow-y-auto">
+          {results.map((p, idx) => (
             <button
               key={p._id}
+              type="button"
+              role="option"
+              aria-selected={highlightIdx === idx}
               onClick={() => {
                 setSelectedProduct(p);
                 setIsOpen(false);
+                setHighlightIdx(-1);
                 setQuery('');
               }}
-              className="w-full flex items-start gap-3 p-3 hover:bg-slate-50 transition text-left border-b border-slate-50 last:border-0"
+              className={`w-full flex items-start gap-3 p-3 transition text-left border-b border-slate-50 last:border-0 ${highlightIdx === idx ? 'bg-indigo-50' : 'hover:bg-slate-50'}`}
             >
               <div className="w-10 h-10 rounded bg-slate-100 flex items-center justify-center shrink-0">
                 <Tag className="w-5 h-5 text-slate-400" />
@@ -86,9 +111,11 @@ export default function ProductQuickSearch() {
       )}
 
       {selectedProduct && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl relative animate-in fade-in zoom-in-95 duration-200">
-            <button 
+            <button
+              type="button"
+              aria-label="Close"
               onClick={() => setSelectedProduct(null)}
               className="absolute top-3 right-3 p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition"
             >

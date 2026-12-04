@@ -422,13 +422,28 @@
   border-radius: 6px;
 }
 
-/* 2. Table row keyboard focus (used with data-nav-row attribute) */
+/* 2. Table row keyboard focus (used with data-nav-row attribute or keyboard-navigable rows) */
 [data-nav-row]:focus-visible,
-[data-nav-row][aria-selected="true"]:focus {
+[data-nav-row][aria-selected="true"]:focus,
+tbody tr[data-kbd-row]:focus-visible,
+tbody tr[data-kbd-row][aria-selected="true"]:focus {
   outline: none;
   background-color: var(--primary-light, #eef2ff) !important;
   box-shadow: inset 3px 0 0 var(--primary, #4f46e5);
   position: relative;
+}
+
+/* 2b. Keyboard-highlighted dropdown option */
+[data-kbd-dd-active="true"] {
+  background-color: var(--primary-light, #eef2ff) !important;
+  color: var(--primary, #4f46e5) !important;
+  font-weight: 600;
+}
+
+/* Smooth scroll margin when keyboard focus moves */
+input, select, textarea, button, a, tr, [tabindex="0"] {
+  scroll-margin-top: 72px;
+  scroll-margin-bottom: 24px;
 }
 
 /* 3. Sidebar nav link keyboard focus — matches hover exactly */
