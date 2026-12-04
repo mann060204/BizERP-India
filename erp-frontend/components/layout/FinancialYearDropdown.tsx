@@ -46,20 +46,6 @@ export default function FinancialYearDropdown() {
     }
   };
 
-  if (loading || years.length <= 1) return null; // Don't show dropdown if only 1 year exists
-
-  const activeBusinessId = (() => {
-    try {
-      // Decode JWT to get businessId
-      const token = localStorage.getItem('erp_token');
-      if (!token) return null;
-      const payload = JSON.parse(atob(token.split('.')[1]));
-      return payload.businessId;
-    } catch { return null; }
-  })();
-
-  const activeYear = years.find(y => y._id === activeBusinessId) || years[0];
-
   useEffect(() => {
     if (!isOpen) return;
     const timer = setTimeout(() => {
@@ -79,6 +65,20 @@ export default function FinancialYearDropdown() {
       document.removeEventListener('keydown', onKey);
     };
   }, [isOpen]);
+
+  if (loading || years.length <= 1) return null; // Don't show dropdown if only 1 year exists
+
+  const activeBusinessId = (() => {
+    try {
+      // Decode JWT to get businessId
+      const token = localStorage.getItem('erp_token');
+      if (!token) return null;
+      const payload = JSON.parse(atob(token.split('.')[1]));
+      return payload.businessId;
+    } catch { return null; }
+  })();
+
+  const activeYear = years.find(y => y._id === activeBusinessId) || years[0];
 
   return (
     <div className="relative">
