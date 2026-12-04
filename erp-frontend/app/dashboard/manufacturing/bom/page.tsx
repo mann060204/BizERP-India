@@ -1,6 +1,7 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
-import { Plus, Trash2, Save, ChevronRight, Package, Layers, RefreshCw, Info, Pencil, RotateCcw } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { Plus, Trash2, Save, ChevronRight, ChevronDown, Search, X, Package, Layers, RefreshCw, Info, Pencil, RotateCcw } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { bomApi, productsApi } from '../../../../lib/erp-api';
 import Topbar from '../../../../components/layout/Topbar';
@@ -47,6 +48,161 @@ const TYPE_LABEL: Record<string, string> = {
   'WIP Component': 'SFG',
   'General': 'GEN',
 };
+
+function SearchableProductSelect({
+  options,
+  value,
+  onChange,
+  disabledId,
+  placeholder = '— Select Material —',
+  searchPlaceholder = 'Search material...',
+}: {
+  options: Product[];
+  value: string;
+  onChange: (productId: string) => void;
+  disabledId?: string;
+  placeholder?: string;
+  searchPlaceholder?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [menuStyle, setMenuStyle] = useState<{ top: number; left: number; width: number }>({ top: 0, left: 0, width: 280 });
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const selected = options.find(p => p._id === value);
+  const filtered = options.filter(p =>
+    p.name.toLowerCase().includes(query.trim().toLowerCase())
+  );
+
+  const updatePosition = useCallback(() => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const menuHeight = 290;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < menuHeight && rect.top > menuHeight;
+    setMenuStyle({
+      top: openUp ? Math.max(8, rect.top - menuHeight - 4) : rect.bottom + 4,
+      left: Math.min(rect.left, window.innerWidth - Math.max(rect.width, 280) - 8),
+      width: Math.max(rect.width, 280),
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    updatePosition();
+    const timer = setTimeout(() => searchInputRef.current?.focus(), 0);
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (!triggerRef.current?.contains(target) && !menuRef.current?.contains(target)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    const handleReposition = () => updatePosition();
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleReposition, true);
+    window.addEventListener('resize', handleReposition);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleReposition, true);
+      window.removeEventListener('resize', handleReposition);
+    };
+  }, [open, updatePosition]);
+
+  return (
+    <div className="relative w-full min-w-[200px]">
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setOpen(o => !o)}
+        className="w-full px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg bg-white hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary/30 flex items-center justify-between gap-2 text-left transition"
+      >
+        <span className={`truncate ${selected ? 'text-slate-900 font-medium' : 'text-slate-400'}`}>
+          {selected
+            ? `${selected.name} (${TYPE_LABEL[selected.productType] || 'RM'})`
+            : placeholder}
+        </span>
+        <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      {open && typeof document !== 'undefined' && createPortal(
+        <div
+          ref={menuRef}
+          style={{ position: 'fixed', top: menuStyle.top, left: menuStyle.left, width: menuStyle.width, zIndex: 9999 }}
+          className="bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden flex flex-col"
+        >
+          <div className="p-2 border-b border-slate-100 bg-slate-50 flex items-center gap-1.5">
+            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              placeholder={searchPlaceholder}
+              className="w-full text-xs bg-transparent text-slate-800 placeholder-slate-400 focus:outline-none"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="text-slate-400 hover:text-slate-600 p-0.5"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <div className="max-h-56 overflow-y-auto divide-y divide-slate-50">
+            {filtered.length === 0 ? (
+              <div className="px-3 py-4 text-center text-xs text-slate-400">
+                No matching materials found
+              </div>
+            ) : filtered.map(p => {
+              const isDisabled = p._id === disabledId;
+              const isSelected = p._id === value;
+              return (
+                <button
+                  key={p._id}
+                  type="button"
+                  disabled={isDisabled}
+                  onClick={() => {
+                    onChange(p._id);
+                    setOpen(false);
+                    setQuery('');
+                  }}
+                  className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs transition ${
+                    isDisabled
+                      ? 'opacity-40 cursor-not-allowed bg-slate-50'
+                      : isSelected
+                        ? 'bg-primary/10 text-primary font-semibold'
+                        : 'hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">{p.name}</p>
+                    <p className="text-[10px] text-slate-400">
+                      Stock: {p.currentStock ?? 0} {p.unit} • ₹{p.purchasePrice ?? 0}
+                    </p>
+                  </div>
+                  <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${TYPE_BADGE[p.productType] || TYPE_BADGE.General}`}>
+                    {TYPE_LABEL[p.productType] || 'RM'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+}
 
 export default function BOMPage() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -539,15 +695,14 @@ export default function BOMPage() {
                               <td className="px-4 py-2 text-slate-400 text-xs">{idx + 1}</td>
                               <td className="px-4 py-2">
                                 <div className="flex items-center gap-2">
-                                  <select value={comp.productId} onChange={e => updateLine(idx, 'productId', e.target.value)}
-                                    className="w-full min-w-[200px] px-2 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30 bg-white">
-                                    <option value="">— Select Material —</option>
-                                    {rmProducts.map(p => (
-                                      <option key={p._id} value={p._id} disabled={p._id === selectedFG._id}>
-                                        {p.name} ({p.productType === 'WIP Component' ? 'SFG' : 'RM'})
-                                      </option>
-                                    ))}
-                                  </select>
+                                  <SearchableProductSelect
+                                    options={rmProducts}
+                                    value={comp.productId}
+                                    onChange={(productId) => updateLine(idx, 'productId', productId)}
+                                    disabledId={selectedFG._id}
+                                    placeholder="— Select Material —"
+                                    searchPlaceholder="Search material..."
+                                  />
                                   {comp.productType === 'WIP Component' && (
                                     <span className="text-[9px] bg-amber-100 text-amber-700 border border-amber-200 px-1.5 py-0.5 rounded font-bold whitespace-nowrap flex items-center gap-0.5">
                                       <Info className="w-2.5 h-2.5" /> SFG nested
