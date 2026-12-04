@@ -72,6 +72,47 @@ export default function ExpensesPage() {
 
   const paymentModeNames = modes.length > 0 ? modes.filter(m => m.isActive).map(m => m.name) : ['Cash', 'UPI', 'NEFT', 'RTGS', 'Cheque', 'Credit Card', 'Bank Transfer'];
 
+  const isBankMode = modeResolution
+    ? modeResolution.ledgerType === 'BANK'
+    : ['UPI', 'NEFT', 'RTGS', 'Cheque', 'Bank Transfer', 'Card', 'Credit Card'].includes(form.paymentMode);
+  const showBankSelect = isBankMode && bankAccounts.length > 0;
+  const selectedBank = isBankMode && form.bankAccountId
+    ? bankAccounts.find(b => b._id === form.bankAccountId) || null
+    : null;
+  const effectiveAccount = selectedBank || modeResolution?.account || null;
+  const isEffectivelyResolved = modeResolution
+    ? (modeResolution.ledgerType === 'CASH' || !!effectiveAccount)
+    : !!selectedBank;
+
+  const renderPostsToPreview = (className = '') => {
+    if (resolving) {
+      return (
+        <div className={`px-2.5 py-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center gap-1.5 text-[11px] text-slate-400 ${className}`}>
+          <Loader2 className="w-3 h-3 animate-spin shrink-0" /> Resolving account...
+        </div>
+      );
+    }
+    if (!modeResolution && !selectedBank) return null;
+    const isCashTarget = modeResolution?.ledgerType === 'CASH' && !selectedBank;
+    return (
+      <div className={`text-[11px] font-semibold px-2.5 py-2 rounded-lg flex items-center gap-1.5 ${
+        isEffectivelyResolved
+          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+          : 'bg-red-50 text-red-600 border border-red-200'
+      } ${className}`}>
+        {isEffectivelyResolved ? (
+          <span className="leading-snug">
+            ✅ Posts to: <strong>{isCashTarget ? 'Cash in Hand' : effectiveAccount?.name}</strong>
+            {!isCashTarget && effectiveAccount?.bankName && <span className="text-slate-500"> — {effectiveAccount.bankName}</span>}
+            {!isCashTarget && effectiveAccount?.accountNumber && <span className="text-slate-500"> ({effectiveAccount.accountNumber})</span>}
+          </span>
+        ) : (
+          <><AlertTriangle className="w-3 h-3 shrink-0" /> <span className="leading-snug">{modeResolution?.warning || 'Select a bank account or configure a linked account'}</span></>
+        )}
+      </div>
+    );
+  };
+
   const openCreate = () => { setEditingId(null); setForm({ category: categories[0] || 'Miscellaneous', amount: 0, date: new Date().toISOString().split('T')[0], paymentMode: 'Cash', vendorName: '', notes: '', gstRate: 0, isInterState: false, bankAccountId: '' }); setShowModal(true); };
 
   const openEdit = (e: any) => {
@@ -92,18 +133,22 @@ export default function ExpensesPage() {
 
   const handleSave = async () => {
     if (!form.amount || form.amount <= 0) { toast.error('Amount is required'); return; }
-    // Block save if mode has no linked account
-    if (modeResolution && !modeResolution.resolved) {
+    // Block save if mode has no linked account and no bank account was explicitly selected
+    if (modeResolution && !isEffectivelyResolved) {
       toast.error(modeResolution.warning || 'Configure a linked account for this payment mode first');
       return;
     }
     setSaving(true);
+    const payload = {
+      ...form,
+      bankAccountId: isBankMode ? form.bankAccountId : '',
+    };
     try {
       if (editingId) {
-        await expensesApi.update(editingId, form);
+        await expensesApi.update(editingId, payload);
         toast.success('Expense updated');
       } else {
-        await expensesApi.create(form);
+        await expensesApi.create(payload);
         toast.success('Expense recorded');
       }
       setShowModal(false); fetchExpenses();
@@ -232,34 +277,20 @@ export default function ExpensesPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1.5">Payment Mode</label>
-                   <select value={form.paymentMode} onChange={e => setForm({ ...form, paymentMode: e.target.value })}
+                  <select value={form.paymentMode} onChange={e => {
+                    const nextMode = e.target.value;
+                    const matched = modes.find(m => m.name.toLowerCase() === nextMode.toLowerCase());
+                    const isNextCash = matched ? matched.ledgerType === 'CASH' : nextMode.toLowerCase() === 'cash';
+                    setForm({ ...form, paymentMode: nextMode, bankAccountId: isNextCash ? '' : form.bankAccountId });
+                  }}
                     className="w-full px-3 py-2.5 rounded-lg bg-[#F1F5F9] border border-slate-200 text-slate-900 focus:outline-none focus:border-[#D4D4D4] text-sm transition">
                     {paymentModeNames.map(m => <option key={m} value={m}>{m}</option>)}
                   </select>
-                  {/* ── Posts-to Preview ── */}
-                  {resolving && (
-                    <p className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
-                      <Loader2 className="w-3 h-3 animate-spin" /> Resolving account...
-                    </p>
-                  )}
-                  {!resolving && modeResolution && (
-                    <div className={`mt-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 ${
-                      modeResolution.resolved
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        : 'bg-red-50 text-red-600 border border-red-200'
-                    }`}>
-                      {modeResolution.resolved ? (
-                        <>
-                          ✅ Posts to: <strong>{modeResolution.ledgerType === 'CASH' ? 'Cash in Hand' : modeResolution.account?.name}</strong>
-                          {modeResolution.account?.bankName && <span className="text-slate-500"> — {modeResolution.account.bankName}</span>}
-                        </>
-                      ) : (
-                        <><AlertTriangle className="w-3 h-3" /> {modeResolution.warning}</>
-                      )}
-                    </div>
-                  )}
+                  {!showBankSelect && renderPostsToPreview('mt-1.5')}
                 </div>
-                {['UPI', 'NEFT', 'RTGS', 'Cheque'].includes(form.paymentMode) && bankAccounts.length > 0 && (
+              </div>
+              {showBankSelect && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1.5">Bank Account</label>
                     <select value={form.bankAccountId} onChange={e => setForm({ ...form, bankAccountId: e.target.value })}
@@ -268,8 +299,11 @@ export default function ExpensesPage() {
                       {bankAccounts.map(b => <option key={b._id} value={b._id}>{b.name} {b.accountNumber ? `(${b.accountNumber})` : ''}</option>)}
                     </select>
                   </div>
-                )}
-              </div>
+                  <div>
+                    {renderPostsToPreview('min-h-[42px]')}
+                  </div>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1.5">Vendor / Payee Name</label>
                 <input value={form.vendorName} onChange={e => setForm({ ...form, vendorName: e.target.value })} placeholder="e.g. BSNL, Reliance, John Doe"

@@ -1318,18 +1318,24 @@ export default function NewInvoicePage() {
                     {PAYMENT_MODES.map(m => <option key={m}>{m}</option>)}
                   </select>
                   {/* Posts-to preview */}
-                  {modeResolution1 && (
-                    <div className={`text-[9px] font-semibold px-1.5 py-0.5 rounded mb-1 flex items-center gap-1 ${
-                      modeResolution1.resolved
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        : 'bg-red-50 text-red-600 border border-red-200'
-                    }`}>
-                      {modeResolution1.resolved
-                        ? `✅ Posts to: ${modeResolution1.ledgerType === 'CASH' ? 'Cash in Hand' : (modeResolution1.account?.name || 'Bank')}`
-                        : `⚠ ${modeResolution1.warning || 'No account configured'}`
-                      }
-                    </div>
-                  )}
+                  {modeResolution1 && (() => {
+                    const isBank1 = modeResolution1.ledgerType === 'BANK' || ['Bank Transfer', 'UPI', 'Cheque', 'NEFT', 'RTGS'].includes(paymentMode1);
+                    const selectedBank1 = isBank1 && bankId1 ? banks.find(b => b._id === bankId1) : null;
+                    const effectiveAcct1 = selectedBank1 || modeResolution1.account;
+                    const resolved1 = modeResolution1.ledgerType === 'CASH' || !!effectiveAcct1;
+                    return (
+                      <div className={`text-[9px] font-semibold px-1.5 py-0.5 rounded mb-1 flex items-center gap-1 ${
+                        resolved1
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-red-50 text-red-600 border border-red-200'
+                      }`}>
+                        {resolved1
+                          ? `✅ Posts to: ${modeResolution1.ledgerType === 'CASH' ? 'Cash in Hand' : (effectiveAcct1?.name || 'Bank')}`
+                          : `⚠ ${modeResolution1.warning || 'No account configured'}`
+                        }
+                      </div>
+                    );
+                  })()}
                   {['Bank Transfer', 'UPI', 'Cheque', 'NEFT', 'RTGS'].includes(paymentMode1) && (
                     <>
                       <select value={bankId1} onChange={e => setBankId1(e.target.value)} className="erp-input w-full text-xs p-1 h-7 mb-1">
