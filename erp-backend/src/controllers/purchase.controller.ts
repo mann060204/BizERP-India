@@ -392,16 +392,18 @@ export const updatePurchaseStatus = async (req: AuthRequest, res: Response): Pro
       else if (purchase.amountPaid > 0) purchase.status = 'partial';
       
       // Record the specific payment in the ledger
-      await AccountingService.recordSupplierPayment(
-        purchase.businessId.toString(),
-        purchase.supplierId!.toString(),
-        pAmt,
-        paymentMode || 'Cash',
-        paymentDate ? new Date(paymentDate) : new Date(),
-        purchase.billNumber,
-        `Payment against Bill #${purchase.billNumber}`,
-        paymentBankId
-      );
+      if (purchase.supplierId) {
+        await AccountingService.recordSupplierPayment(
+          purchase.businessId.toString(),
+          purchase.supplierId.toString(),
+          pAmt,
+          paymentMode || 'Cash',
+          paymentDate ? new Date(paymentDate) : new Date(),
+          purchase.billNumber,
+          `Payment against Bill #${purchase.billNumber}`,
+          paymentBankId
+        );
+      }
     } else if (amountPaid !== undefined) {
       // Fallback for simple status updates without specific payment details
       purchase.amountPaid = Math.round(Number(amountPaid) * 100) / 100;
@@ -415,7 +417,9 @@ export const updatePurchaseStatus = async (req: AuthRequest, res: Response): Pro
     
     // We do NOT reverse and recreate the whole purchase ledger here if it's just a payment
     // But we need to ensure the supplier balance is synced
-    await AccountingService.updateSupplierBalance(purchase.supplierId!, purchase.businessId.toString());
+    if (purchase.supplierId) {
+      await AccountingService.updateSupplierBalance(purchase.supplierId, purchase.businessId.toString());
+    }
 
     res.json({ message: 'Purchase updated', purchase });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
@@ -567,5 +571,75 @@ export const getLastPurchasePrices = async (req: AuthRequest, res: Response): Pr
     });
 
     res.json({ prices: history });
+  } catch (e: any) { res.status(500).json({ message: e.message }); }
+};
+
+// GET /api/v1/purchases/due-alerts
+// Returns persistent due alerts for unpaid/partial purchase bills whose dueDate <= today,
+// plus all pending bills with daysLeft calculation. Alerts never clear until paid or cancelled.
+export const getPurchaseDueAlerts = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const businessId = req.user!.businessId;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const bills = await PurchaseBill.find({
+      businessId,
+      status: { $nin: ['paid', 'cancelled', 'draft'] },
+      balance: { $gt: 0.05 },
+    })
+      .populate('supplierId', 'name mobile currentBalance')
+      .sort({ dueDate: 1, billDate: 1 })
+      .lean();
+
+    const mapped = bills.map((b: any) => {
+      const effectiveDue = b.dueDate ? new Date(b.dueDate) : new Date(b.billDate);
+      const dueMid = new Date(effectiveDue);
+      dueMid.setHours(0, 0, 0, 0);
+      const daysLeft = Math.round((dueMid.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      const dueStatus = daysLeft < 0 ? 'overdue' : daysLeft === 0 ? 'due_today' : 'upcoming';
+      const dueLabel =
+        daysLeft < 0
+          ? `Overdue by ${Math.abs(daysLeft)} day${Math.abs(daysLeft) === 1 ? '' : 's'}`
+          : daysLeft === 0
+            ? 'Due Today'
+            : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`;
+
+      return {
+        _id: b._id,
+        billNumber: b.billNumber,
+        billDate: b.billDate,
+        dueDate: effectiveDue,
+        supplierId: b.supplierId?._id || b.supplierId || null,
+        supplier: b.supplierId && typeof b.supplierId === 'object' ? b.supplierId : null,
+        supplierName: b.supplierId?.name || b.supplierSnapshot?.name || 'Unknown Supplier',
+        grandTotal: b.grandTotal || 0,
+        amountPaid: b.amountPaid || 0,
+        balance: b.balance || 0,
+        status: b.status,
+        daysLeft,
+        dueStatus,
+        dueLabel,
+      };
+    });
+
+    const dueAlerts = mapped.filter(b => b.daysLeft <= 0);
+    const dueTodayBills = dueAlerts.filter(b => b.daysLeft === 0);
+    const overdueBills = dueAlerts.filter(b => b.daysLeft < 0);
+
+    res.json({
+      dueAlerts,
+      allPendingBills: mapped,
+      summary: {
+        dueTodayCount: dueTodayBills.length,
+        overdueCount: overdueBills.length,
+        dueTodayAmount: dueTodayBills.reduce((s, b) => s + b.balance, 0),
+        overdueAmount: overdueBills.reduce((s, b) => s + b.balance, 0),
+        totalAlertCount: dueAlerts.length,
+        totalAlertAmount: dueAlerts.reduce((s, b) => s + b.balance, 0),
+        totalPendingCount: mapped.length,
+        totalPendingAmount: mapped.reduce((s, b) => s + b.balance, 0),
+      },
+    });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
 };

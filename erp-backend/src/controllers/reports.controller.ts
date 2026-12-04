@@ -1993,7 +1993,8 @@ export const getPurchaseAging = async (req: AuthRequest, res: Response) => {
       due.setHours(0,0,0,0);
 
       const diffTime = today.getTime() - due.getTime();
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
+      const daysLeft = -diffDays;
       
       let daysOutstanding = 0;
       let bucketName = 'Current';
@@ -2012,6 +2013,13 @@ export const getPurchaseAging = async (req: AuthRequest, res: Response) => {
         else bucketName = '90+ Days';
       }
 
+      const dueStatusLabel =
+        daysLeft < 0
+          ? `Overdue by ${Math.abs(daysLeft)} day${Math.abs(daysLeft) === 1 ? '' : 's'}`
+          : daysLeft === 0
+            ? 'Due Today'
+            : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`;
+
       return {
         billNumber: bill.billNumber,
         supplier: bill.supplierSnapshot?.name || 'Unknown',
@@ -2021,6 +2029,8 @@ export const getPurchaseAging = async (req: AuthRequest, res: Response) => {
         paidAmount: bill.amountPaid,
         outstandingAmount: balance,
         daysOutstanding,
+        daysLeft,
+        dueStatusLabel,
         agingCategory: bucketName
       };
     });
@@ -2067,6 +2077,9 @@ export const getPurchasesBillwise = async (req: AuthRequest, res: Response) => {
     let paidBills = 0;
     let unpaidBills = 0;
 
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
     const transformed = bills.map((b: any) => {
       const grandTotal = b.grandTotal || 0;
       const amountPaid = b.amountPaid || 0;
@@ -2078,11 +2091,26 @@ export const getPurchasesBillwise = async (req: AuthRequest, res: Response) => {
       if (b.status === 'paid') paidBills++;
       else unpaidBills++;
 
+      const effectiveDue = b.dueDate ? new Date(b.dueDate) : new Date(b.billDate);
+      const dueMid = new Date(effectiveDue);
+      dueMid.setHours(0, 0, 0, 0);
+      const isSettled = b.status === 'paid' || balance <= 0.05;
+      const daysLeft = isSettled ? null : Math.round((dueMid.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      const dueStatusLabel = isSettled
+        ? 'Paid'
+        : daysLeft! < 0
+          ? `Overdue by ${Math.abs(daysLeft!)} day${Math.abs(daysLeft!) === 1 ? '' : 's'}`
+          : daysLeft === 0
+            ? 'Due Today'
+            : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`;
+
       return {
         // ── Canonical fields (used by Supplier 360, Purchase History, Aging) ──
         billNumber: b.billNumber,
         billDate: b.billDate,
         dueDate: b.dueDate || null,
+        daysLeft,
+        dueStatusLabel,
         supplierId: b.supplierId,
         supplier: b.supplierSnapshot?.name || 'Unknown',
         status: b.status,

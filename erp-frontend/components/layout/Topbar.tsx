@@ -1,17 +1,61 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { LogOut, Sparkles, Loader2, CalendarDays } from 'lucide-react';
+import { useEffect, useState, useCallback, useRef } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { LogOut, Loader2, CalendarDays, Bell, AlertTriangle, Clock } from 'lucide-react';
 import { useAppSelector, useAppDispatch } from '../../hooks/useRedux';
 import { logout } from '../../store/slices/authSlice';
-import { businessApi, financialYearApi } from '../../lib/erp-api';
+import { businessApi, financialYearApi, purchasesApi } from '../../lib/erp-api';
 import toast from 'react-hot-toast';
 import FinancialYearDropdown from './FinancialYearDropdown';
+import QuickPaymentModal from '../../app/dashboard/components/QuickPaymentModal';
 
 export default function Topbar({ title }: { title?: string }) {
   const { user } = useAppSelector((s) => s.auth);
   const dispatch = useAppDispatch();
+  const pathname = usePathname();
+  const router = useRouter();
   const [businessName, setBusinessName] = useState('My Business');
   const [currentTime, setCurrentTime] = useState<Date | null>(null);
+
+  // Persistent purchase payment due notifications (cannot be dismissed until paid)
+  const [dueAlerts, setDueAlerts] = useState<any[]>([]);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [payTarget, setPayTarget] = useState<any>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
+
+  const fetchDueAlerts = useCallback(() => {
+    purchasesApi.dueAlerts()
+      .then(res => setDueAlerts(res.data?.dueAlerts || []))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    fetchDueAlerts();
+    const interval = setInterval(fetchDueAlerts, 60000);
+    const onRefresh = () => fetchDueAlerts();
+    window.addEventListener('erp:refresh-due-alerts', onRefresh);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('erp:refresh-due-alerts', onRefresh);
+    };
+  }, [fetchDueAlerts, pathname]);
+
+  useEffect(() => {
+    const onClickOutside = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNotifOpen(false);
+    };
+    document.addEventListener('mousedown', onClickOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onClickOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, []);
 
   useEffect(() => {
     setCurrentTime(new Date());
@@ -72,6 +116,93 @@ export default function Topbar({ title }: { title?: string }) {
 
       {/* Right */}
       <div className="flex items-center gap-3">
+        {/* Persistent Purchase Due Notifications Bell */}
+        <div className="relative" ref={notifRef}>
+          <button
+            type="button"
+            onClick={() => setNotifOpen(o => !o)}
+            aria-label={`Purchase payment due notifications (${dueAlerts.length})`}
+            aria-expanded={notifOpen}
+            className={`relative p-2 rounded-xl border transition ${
+              dueAlerts.length > 0
+                ? 'bg-red-50 border-red-200 text-red-600 hover:bg-red-100'
+                : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'
+            }`}
+            title={dueAlerts.length > 0 ? `${dueAlerts.length} purchase payment(s) due` : 'No purchase payments due today'}
+          >
+            <Bell className="w-4 h-4" />
+            {dueAlerts.length > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center shadow">
+                {dueAlerts.length}
+              </span>
+            )}
+          </button>
+
+          {notifOpen && (
+            <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl z-50 overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-bold text-slate-900">Purchase Payment Due Alerts</p>
+                  <p className="text-[10px] text-slate-500">Persistent until paid in full (cannot be dismissed)</p>
+                </div>
+                {dueAlerts.length > 0 && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700">
+                    {dueAlerts.length} Due
+                  </span>
+                )}
+              </div>
+
+              <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                {dueAlerts.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-500">
+                    No purchase payments due today or overdue.
+                  </div>
+                ) : dueAlerts.map((b: any) => (
+                  <div key={b._id} className="p-3.5 hover:bg-slate-50 transition flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        {b.daysLeft < 0
+                          ? <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                          : <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
+                        <p className="text-xs font-bold text-slate-900 truncate">{b.supplierName}</p>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Bill <span className="font-mono font-semibold text-slate-700">{b.billNumber}</span> • Due {new Date(b.dueDate).toLocaleDateString('en-IN')}
+                      </p>
+                      <div className="flex items-center gap-2 mt-1.5">
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          b.daysLeft < 0
+                            ? 'bg-red-100 text-red-700'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}>
+                          {b.dueLabel}
+                        </span>
+                        <span className="text-xs font-bold text-slate-900">
+                          ₹{Number(b.balance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotifOpen(false);
+                        if (b.supplier) {
+                          setPayTarget(b);
+                        } else {
+                          router.push(`/dashboard/purchases/${b._id}/edit`);
+                        }
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold shrink-0 transition"
+                    >
+                      Pay Now
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
         <FinancialYearDropdown />
 
         <div className="flex items-center gap-2 pl-3 border-l" style={{ borderColor: 'var(--border)' }}>
@@ -146,6 +277,15 @@ export default function Topbar({ title }: { title?: string }) {
             </div>
           </div>
         </div>
+      )}
+      {payTarget && (
+        <QuickPaymentModal
+          mode="OUT"
+          initialEntity={payTarget.supplier}
+          initialBill={payTarget}
+          onSuccess={fetchDueAlerts}
+          onClose={() => setPayTarget(null)}
+        />
       )}
     </header>
   );

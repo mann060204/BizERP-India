@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import {
   getPurchases, getPurchase, createPurchase, updatePurchase,
-  updatePurchaseStatus, cancelPurchase, hardDeletePurchase, getPurchaseSummary, getLastPurchasePrices
+  updatePurchaseStatus, cancelPurchase, hardDeletePurchase,
+  getPurchaseSummary, getLastPurchasePrices, getPurchaseDueAlerts
 } from '../controllers/purchase.controller';
 import { protect, checkLockedFY } from '../middlewares/auth.middleware';
 
@@ -10,6 +11,7 @@ router.use(protect);
 router.use(checkLockedFY);
 
 router.get('/analytics/summary', getPurchaseSummary);
+router.get('/due-alerts', getPurchaseDueAlerts);
 router.get('/last-prices', getLastPurchasePrices);
 router.get('/', getPurchases);
 router.get('/:id', getPurchase);

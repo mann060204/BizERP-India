@@ -13,24 +13,27 @@ type ModalMode = 'IN' | 'OUT';
 interface QuickPaymentModalProps {
   mode: ModalMode;
   onClose: () => void;
+  initialEntity?: any;
+  initialBill?: any;
+  onSuccess?: () => void;
 }
 
-export default function QuickPaymentModal({ mode, onClose }: QuickPaymentModalProps) {
+export default function QuickPaymentModal({ mode, onClose, initialEntity, initialBill, onSuccess }: QuickPaymentModalProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [entities, setEntities] = useState<any[]>([]);
   const [loadingSearch, setLoadingSearch] = useState(false);
   
-  const [selectedEntity, setSelectedEntity] = useState<any>(null);
+  const [selectedEntity, setSelectedEntity] = useState<any>(initialEntity || null);
   const [pendingBills, setPendingBills] = useState<any[]>([]);
   const [loadingBills, setLoadingBills] = useState(false);
 
-  const [paymentView, setPaymentView] = useState<'LIST' | 'FORM'>('LIST');
-  const [selectedBill, setSelectedBill] = useState<any>(null);
+  const [paymentView, setPaymentView] = useState<'LIST' | 'FORM'>(initialBill ? 'FORM' : 'LIST');
+  const [selectedBill, setSelectedBill] = useState<any>(initialBill || null);
   
   const [banks, setBanks] = useState<any[]>([]);
   const [loadingBanks, setLoadingBanks] = useState(false);
   
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(initialBill?.balance ? String(initialBill.balance) : '');
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [bankId, setBankId] = useState('');
   const [referenceNo, setReferenceNo] = useState('');
@@ -141,7 +144,7 @@ export default function QuickPaymentModal({ mode, onClose }: QuickPaymentModalPr
           
         await billApi.updateStatus(selectedBill._id, payload);
         toast.success(`Payment mapped to ${isCustomer ? 'Invoice' : 'Bill'} successfully!`);
-      } else {
+      } else if (selectedEntity?._id) {
         // Generic payment
         await api.recordPayment(selectedEntity._id, {
           amount: Number(amount),
@@ -153,6 +156,10 @@ export default function QuickPaymentModal({ mode, onClose }: QuickPaymentModalPr
         });
         toast.success('Payment recorded successfully!');
       }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('erp:refresh-due-alerts'));
+      }
+      onSuccess?.();
       onClose();
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Failed to process payment');

@@ -7,7 +7,7 @@ import { Plus, Search, FileText, Loader2, CheckCircle, Clock, AlertCircle, XCirc
 import toast from 'react-hot-toast';
 import ExportDropdown from '../../../components/shared/ExportDropdown';
 
-interface Purchase { _id: string; billNumber: string; billDate: string; supplierSnapshot: { name: string }; grandTotal: number; amountPaid: number; balance: number; status: string; paymentMode: string; }
+interface Purchase { _id: string; billNumber: string; billDate: string; dueDate?: string; supplierSnapshot: { name: string }; grandTotal: number; amountPaid: number; balance: number; status: string; paymentMode: string; }
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: any }> = {
   draft:     { label: 'Draft',    color: 'text-slate-800 bg-slate-200 font-bold border border-slate-300 shadow-sm', icon: FileText },
@@ -144,7 +144,7 @@ export default function PurchasesPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-slate-200">
-                    {['Bill #', 'Date', 'Supplier', 'Amount', 'Paid', 'Balance', 'Mode', 'Status', 'Actions'].map(h => (
+                    {['Bill #', 'Date', 'Supplier', 'Amount', 'Paid', 'Balance', 'Due / Days Left', 'Mode', 'Status', 'Actions'].map(h => (
                       <th key={h} className="text-left px-5 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider">{h}</th>
                     ))}
                   </tr>
@@ -161,6 +161,18 @@ export default function PurchasesPage() {
                         <td className="px-5 py-4 text-slate-900 font-semibold">₹{(pur.grandTotal || 0).toFixed(2)}</td>
                         <td className="px-5 py-4 text-green-400">₹{(pur.amountPaid || 0).toFixed(2)}</td>
                         <td className="px-5 py-4"><span className={(pur.balance || 0) > 0 ? 'text-red-400 font-medium' : 'text-slate-600'}>₹{(pur.balance || 0).toFixed(2)}</span></td>
+                        <td className="px-5 py-4">
+                          {pur.status === 'paid' || pur.status === 'cancelled' || (pur.balance || 0) <= 0.05 ? (
+                            <span className="text-xs text-slate-400">—</span>
+                          ) : (() => {
+                            const today = new Date(); today.setHours(0, 0, 0, 0);
+                            const due = new Date(pur.dueDate || pur.billDate); due.setHours(0, 0, 0, 0);
+                            const d = Math.round((due.getTime() - today.getTime()) / 86400000);
+                            const cls = d < 0 ? 'bg-red-100 text-red-700' : d === 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700';
+                            const label = d < 0 ? `Overdue ${Math.abs(d)}d` : d === 0 ? 'Due Today' : `${d}d left`;
+                            return <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-bold ${cls}`}>{label}</span>;
+                          })()}
+                        </td>
                         <td className="px-5 py-4 text-slate-600">{pur.paymentMode}</td>
                         <td className="px-5 py-4">
                           <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${sc.color}`}>

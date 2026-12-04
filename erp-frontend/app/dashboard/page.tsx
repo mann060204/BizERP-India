@@ -14,7 +14,7 @@ import {
   ArrowUpRight, ShoppingCart, Loader2, FilePlus, PackagePlus,
   UserPlus, SlidersHorizontal, BarChart2, Package, Users,
   AlertCircle, Receipt, FileText, Wrench, ChevronRight, IndianRupee, Eye, EyeOff, X,
-  RefreshCw, Activity
+  RefreshCw, Activity, Bell, Clock
 } from 'lucide-react';
 import { banksApi, accountsApi, reportsApi } from '../../lib/erp-api';
 import {
@@ -142,6 +142,7 @@ export default function DashboardPage() {
   const dragOverItem = useRef<number | null>(null);
   const [actions, setActions] = useState(QUICK_ACTIONS);
   const [paymentModalMode, setPaymentModalMode] = useState<'IN' | 'OUT' | null>(null);
+  const [payBillTarget, setPayBillTarget] = useState<any>(null);
 
   const dragKpiItem = useRef<number | null>(null);
   const dragOverKpiItem = useRef<number | null>(null);
@@ -206,6 +207,35 @@ export default function DashboardPage() {
   const [pendingCustomers, setPendingCustomers] = useState<any[]>([]);
   const [pendingSuppliers, setPendingSuppliers] = useState<any[]>([]);
   const [pendingLoading, setPendingLoading] = useState(true);
+  const [dueAlerts, setDueAlerts] = useState<any[]>([]);
+  const [allPendingBills, setAllPendingBills] = useState<any[]>([]);
+  const [dueSummary, setDueSummary] = useState<any>(null);
+  const [dueLoading, setDueLoading] = useState(true);
+
+  const loadPendingAndDue = useCallback(() => {
+    setPendingLoading(true);
+    setDueLoading(true);
+    Promise.all([
+      dashboardApi.customerPending().catch(() => ({ data: [] })),
+      dashboardApi.supplierPending().catch(() => ({ data: [] })),
+      purchasesApi.dueAlerts().catch(() => ({ data: { dueAlerts: [], allPendingBills: [], summary: null } })),
+    ]).then(([cust, supp, dueRes]) => {
+      setPendingCustomers(cust.data || []);
+      setPendingSuppliers(supp.data || []);
+      setDueAlerts(dueRes.data?.dueAlerts || []);
+      setAllPendingBills(dueRes.data?.allPendingBills || []);
+      setDueSummary(dueRes.data?.summary || null);
+    }).finally(() => {
+      setPendingLoading(false);
+      setDueLoading(false);
+    });
+  }, []);
+
+  useEffect(() => {
+    const onRefresh = () => loadPendingAndDue();
+    window.addEventListener('erp:refresh-due-alerts', onRefresh);
+    return () => window.removeEventListener('erp:refresh-due-alerts', onRefresh);
+  }, [loadPendingAndDue]);
 
   // Today's Activity — auto-refresh state
   const [todayActivity, setTodayActivity] = useState<any>(null);
@@ -257,14 +287,8 @@ export default function DashboardPage() {
       }
     }).catch(console.error);
 
-    Promise.all([
-      dashboardApi.customerPending().catch(() => ({ data: [] })),
-      dashboardApi.supplierPending().catch(() => ({ data: [] }))
-    ]).then(([cust, supp]) => {
-      setPendingCustomers(cust.data || []);
-      setPendingSuppliers(supp.data || []);
-    }).finally(() => setPendingLoading(false));
-  }, []);
+    loadPendingAndDue();
+  }, [loadPendingAndDue]);
 
   useEffect(() => {
     setKpiLoading(true);
@@ -369,6 +393,58 @@ export default function DashboardPage() {
 
           {/* LEFT: KPIs + Charts (main area) */}
           <div className="flex-1 min-w-0 space-y-4">
+
+            {/* Persistent Purchase Payment Due Banner (cannot be dismissed until paid) */}
+            {dueAlerts.length > 0 && (
+              <div className="rounded-2xl p-4 bg-gradient-to-r from-red-50 via-amber-50 to-red-50 border border-red-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-red-100 text-red-700 flex items-center justify-center shrink-0">
+                    <Bell className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-sm font-bold text-red-900">
+                        Purchase Payment Due Alert ({dueAlerts.length} {dueAlerts.length === 1 ? 'Bill' : 'Bills'})
+                      </h3>
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-red-600 text-white">
+                        Active Until Paid
+                      </span>
+                    </div>
+                    <p className="text-xs text-red-800 mt-0.5">
+                      {dueSummary?.dueTodayCount > 0 && <strong>{dueSummary.dueTodayCount} due today</strong>}
+                      {dueSummary?.dueTodayCount > 0 && dueSummary?.overdueCount > 0 && ' • '}
+                      {dueSummary?.overdueCount > 0 && <strong>{dueSummary.overdueCount} overdue</strong>}
+                      {' — '}Total unpaid alert balance: <strong>{renderAmount(dueSummary?.totalAlertAmount || 0)}</strong>
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Link
+                    href="/dashboard/reports/financial/outstanding-payables"
+                    className="px-3 py-2 rounded-xl bg-white border border-red-200 text-red-800 hover:bg-red-100 text-xs font-semibold transition"
+                  >
+                    View Payables Report
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const first = dueAlerts[0];
+                      if (first?.supplier) {
+                        setPayBillTarget(first);
+                        setPaymentModalMode('OUT');
+                      } else if (first?._id) {
+                        router.push(`/dashboard/purchases/${first._id}/edit`);
+                      } else {
+                        setPaymentModalMode('OUT');
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition shadow-sm"
+                  >
+                    Pay Due Bill
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* KPI Strip */}
             {kpiLoading
@@ -682,6 +758,67 @@ export default function DashboardPage() {
                   )}
               </ChartCard>
 
+              {/* Purchase Payment Due Schedule (with Days Left) */}
+              <ChartCard span={2} title="Purchase Payment Due Dates & Days Left" icon={<Clock className="w-5 h-5 text-rose-500" />} filter={null} loading={dueLoading}>
+                {allPendingBills.length === 0 ? (
+                  <div className="flex items-center gap-2 p-3 rounded-lg" style={{ background: 'var(--success-light)', border: '0.5px solid var(--success)' }}>
+                    <span className="text-xs font-medium" style={{ color: 'var(--success)' }}>✓ No unpaid purchase bills with pending dues!</span>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto overflow-y-auto max-h-80">
+                    <table className="w-full text-xs">
+                      <thead className="sticky top-0 bg-white shadow-sm z-10">
+                        <tr className="border-b border-slate-100">
+                          <th className="text-left py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Bill #</th>
+                          <th className="text-left py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Supplier</th>
+                          <th className="text-left py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Due Date</th>
+                          <th className="text-center py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Days Left</th>
+                          <th className="text-right py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Balance</th>
+                          <th className="text-right py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {allPendingBills.map((b: any) => (
+                          <tr key={b._id} className={`border-b border-slate-50 transition ${b.daysLeft <= 0 ? 'bg-red-50/40 hover:bg-red-50/70' : 'hover:bg-slate-50'}`}>
+                            <td className="py-2 px-2 font-mono font-semibold text-slate-800">{b.billNumber}</td>
+                            <td className="py-2 px-2 font-semibold text-slate-700">{b.supplierName}</td>
+                            <td className="py-2 px-2 text-slate-600">{new Date(b.dueDate).toLocaleDateString('en-IN')}</td>
+                            <td className="py-2 px-2 text-center">
+                              <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                b.daysLeft < 0
+                                  ? 'bg-red-100 text-red-700 border border-red-200'
+                                  : b.daysLeft === 0
+                                    ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              }`}>
+                                {b.dueLabel}
+                              </span>
+                            </td>
+                            <td className="py-2 px-2 text-right font-bold text-rose-700">{renderAmount(b.balance)}</td>
+                            <td className="py-2 px-2 text-right">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (b.supplier) {
+                                    setPayBillTarget(b);
+                                    setPaymentModalMode('OUT');
+                                  } else {
+                                    router.push(`/dashboard/purchases/${b._id}/edit`);
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition"
+                              >
+                                Pay
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </ChartCard>
+
             </div>
           </div>
 
@@ -822,7 +959,15 @@ export default function DashboardPage() {
         </div>
       </main>
       {selectedKpi && <KpiModal kpi={selectedKpi} onClose={() => setSelectedKpi(null)} />}
-      {paymentModalMode && <QuickPaymentModal mode={paymentModalMode} onClose={() => setPaymentModalMode(null)} />}
+      {paymentModalMode && (
+        <QuickPaymentModal
+          mode={paymentModalMode}
+          initialEntity={payBillTarget?.supplier}
+          initialBill={payBillTarget}
+          onSuccess={loadPendingAndDue}
+          onClose={() => { setPaymentModalMode(null); setPayBillTarget(null); }}
+        />
+      )}
     </div>
   );
 }

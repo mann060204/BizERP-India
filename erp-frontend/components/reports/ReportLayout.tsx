@@ -11,6 +11,7 @@ interface Column {
   key: string;
   label: string;
   format?: (val: any, row?: any) => any;
+  renderCell?: (val: any, row?: any) => any;
   align?: 'left' | 'center' | 'right';
   disableTotal?: boolean;
 }
@@ -281,7 +282,11 @@ export default function ReportLayout({ title, subtitle, columns, fetchData, cate
                     <tr key={i} className="hover:bg-slate-50/50 transition">
                       {columns.map((col, j) => (
                         <td key={j} className={`px-4 py-3 ${col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : ''}`}>
-                          {col.format ? col.format(row[col.key], row) : (row[col.key] ?? '—')}
+                          {col.renderCell
+                            ? col.renderCell(row[col.key], row)
+                            : col.format
+                              ? col.format(row[col.key], row)
+                              : (row[col.key] ?? '—')}
                         </td>
                       ))}
                     </tr>

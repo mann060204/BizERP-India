@@ -90,6 +90,7 @@ export const purchasesApi = {
   cancel: (id: string) => api.delete(`/purchases/${id}`),
   hardDelete: (id: string) => api.delete(`/purchases/${id}/hard`),
   summary: (params?: any) => api.get('/purchases/analytics/summary', { params }),
+  dueAlerts: () => api.get('/purchases/due-alerts'),
 };
 
 export const purchaseOrdersApi = {

@@ -360,23 +360,38 @@ export const getOutstandingPayables = async (req: AuthRequest, res: Response) =>
 
     let totalPayables = 0;
     let overduePayables = 0;
-    const now = new Date();
+    let dueTodayPayables = 0;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
 
     const data = bills.map((bill: any) => {
       totalPayables += bill.balance;
       const dueDate = bill.dueDate || bill.billDate;
-      const diff = Math.floor((now.getTime() - new Date(dueDate).getTime()) / (1000 * 60 * 60 * 24));
-      
-      if (diff > 0) overduePayables += bill.balance;
+      const dueMid = new Date(dueDate);
+      dueMid.setHours(0, 0, 0, 0);
+      const daysLeft = Math.round((dueMid.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      const overdueDays = Math.max(0, -daysLeft);
+
+      if (daysLeft < 0) overduePayables += bill.balance;
+      else if (daysLeft === 0) dueTodayPayables += bill.balance;
+
+      const dueStatusLabel =
+        daysLeft < 0
+          ? `Overdue by ${Math.abs(daysLeft)} day${Math.abs(daysLeft) === 1 ? '' : 's'}`
+          : daysLeft === 0
+            ? 'Due Today'
+            : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`;
 
       return {
-        supplier: bill.supplierSnapshot?.name || 'Cash',
+        supplier: bill.supplierId?.name || bill.supplierSnapshot?.name || 'Cash',
         billNumber: bill.billNumber,
         dueDate,
         outstandingAmount: bill.balance,
-        agingDays: Math.max(0, diff)
+        agingDays: overdueDays,
+        daysLeft,
+        dueStatusLabel,
       };
-    }).sort((a, b) => b.outstandingAmount - a.outstandingAmount);
+    }).sort((a, b) => a.daysLeft - b.daysLeft || b.outstandingAmount - a.outstandingAmount);
 
     res.status(200).json({
       success: true,
@@ -384,6 +399,7 @@ export const getOutstandingPayables = async (req: AuthRequest, res: Response) =>
         summary: {
           totalPayables,
           overduePayables,
+          dueTodayPayables,
           currentPayables: totalPayables - overduePayables,
           averagePaymentDays: data.length ? data.reduce((acc, b) => acc + b.agingDays, 0) / data.length : 0
         },
