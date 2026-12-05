@@ -366,13 +366,6 @@ export default function EditInvoicePage() {
     let initialRate = defaultUnit === p.secondaryUnit && p.secSalePrice ? p.secSalePrice : primaryRate;
     let initialMrp = p.mrp || p.sellingPrice;
     let initialBatchNo = '';
-    
-    if (p.batches && p.batches.length > 0) {
-      const b = p.batches[0];
-      initialBatchNo = b.batchNo;
-      initialRate = b.salePrice;
-      initialMrp = b.mrp;
-    }
 
     setItemInput(prev => ({
       ...prev,
@@ -382,6 +375,7 @@ export default function EditInvoicePage() {
       description: p.description || '',
       hsnCode: p.hsnCode || '',
       batchNo: initialBatchNo,
+      batches: [],
       rate: initialRate,
       mrp: initialMrp,
       gstRate: p.gstRate,
@@ -440,7 +434,7 @@ export default function EditInvoicePage() {
 
     const newItem = calculateItem({
       ...itemInput,
-      batches: (itemInput.batches && itemInput.batches.length > 0)
+      batches: (itemInput.batches && itemInput.batches.length > 1)
         ? itemInput.batches
         : (itemInput.batchNo ? [{ batchNo: itemInput.batchNo, quantity: itemInput.quantity }] : []),
     });
@@ -849,14 +843,9 @@ export default function EditInvoicePage() {
           <div className="erp-header py-1 text-xs">Particulars</div>
           <div className="p-2 bg-slate-50 border-b border-slate-200">
             {/* Row 1 */}
-            <div className="grid grid-cols-12 gap-3 items-end mb-3">
-              <div className="col-span-2">
-                <label className="erp-label truncate">Batch No.</label>
-                <input value={itemInput.batchNo} onChange={e => setItemInput({...itemInput, batchNo: e.target.value})} className="erp-input w-full px-1" placeholder="Optional" />
-              </div>
-              
-              <div className="col-span-3 flex flex-col justify-end">
-                <div className="flex justify-between items-end mb-1">
+            <div className="grid grid-cols-12 gap-3 items-start mb-3">
+              <div className="col-span-5 flex flex-col justify-end">
+                <div className="flex justify-between items-center mb-1 min-h-[18px]">
                   <label className="erp-label !mb-0 flex items-center gap-1.5">
                     Item Name <span className="text-red-500">*</span>
                     <button onClick={() => setShowAdvancedSearch(true)} className="text-primary hover:text-blue-400 bg-primary/10 p-0.5 rounded transition" title="Advanced Search">
@@ -906,6 +895,23 @@ export default function EditInvoicePage() {
                       ))}
                     </div>
                   )}
+                  {itemInput.productId && (() => {
+                    const prod = products.find(p => p._id === itemInput.productId);
+                    const avail = prod?.availableBatches || prod?.batches || [];
+                    return (
+                      <InlineBatchSelect
+                        availableBatches={avail}
+                        selectedBatchNo={itemInput.batchNo}
+                        selectedBatches={itemInput.batches}
+                        onChange={handleInputBatchChange}
+                        onOpenMultiBatch={prod && avail.length > 1 ? () => {
+                          setPendingBatchItem({ product: prod, quantity: itemInput.quantity, itemInputData: { ...itemInput } });
+                          setPendingBatchRowIdx(-1);
+                          setShowBatchModal(true);
+                        } : undefined}
+                      />
+                    );
+                  })()}
                   {itemInput.productId && lastPrices.length > 0 && (
                     <div className="relative group/lastsold mt-1 inline-block">
                       <div className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 cursor-pointer flex items-center gap-1">
@@ -1051,34 +1057,9 @@ export default function EditInvoicePage() {
                 <input value={itemInput.tag} onChange={e => setItemInput({...itemInput, tag: e.target.value})} className="erp-input w-full px-1" placeholder="Tag..." />
               </div>
 
-              <div className="col-span-3">
+              <div className="col-span-6">
                 <label className="erp-label truncate">Item Description</label>
                 <input value={itemInput.description} onChange={e => setItemInput({...itemInput, description: e.target.value})} className="erp-input w-full px-1" placeholder="Optional" />
-              </div>
-
-              <div className="col-span-3">
-                {itemInput.productId ? (() => {
-                  const prod = products.find(p => p._id === itemInput.productId);
-                  const avail = prod?.availableBatches || prod?.batches || [];
-                  return (
-                    <InlineBatchSelect
-                      availableBatches={avail}
-                      selectedBatchNo={itemInput.batchNo}
-                      selectedBatches={itemInput.batches}
-                      onChange={handleInputBatchChange}
-                      onOpenMultiBatch={prod && avail.length > 1 ? () => {
-                        setPendingBatchItem({ product: prod, quantity: itemInput.quantity, itemInputData: { ...itemInput } });
-                        setPendingBatchRowIdx(-1);
-                        setShowBatchModal(true);
-                      } : undefined}
-                    />
-                  );
-                })() : (
-                  <div>
-                    <label className="erp-label truncate">Batch No (Optional)</label>
-                    <div className="erp-input w-full bg-slate-50 text-slate-400 text-[11px] px-2 truncate">Select an item first</div>
-                  </div>
-                )}
               </div>
 
               <div className="col-span-1">
