@@ -1,5 +1,6 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
+import { useSearchParams, useRouter } from 'next/navigation';
 import Topbar from '../../../components/layout/Topbar';
 import { expensesApi, businessApi, accountsApi, paymentModesApi } from '../../../lib/erp-api';
 import { Plus, Search, Receipt, Trash2, Loader2, X, Edit, AlertTriangle } from 'lucide-react';
@@ -11,7 +12,10 @@ interface PaymentModeDoc { _id: string; name: string; ledgerType: 'CASH' | 'BANK
 const DEFAULT_CATEGORIES = ['Rent', 'Salaries', 'Electricity', 'Internet', 'Marketing', 'Travel', 'Office Supplies', 'Maintenance', 'Legal & Professional', 'Miscellaneous'];
 
 
-export default function ExpensesPage() {
+function ExpensesContent() {
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const autoOpenedRef = useRef(false);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -43,6 +47,40 @@ export default function ExpensesPage() {
       }
     }).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const action = searchParams.get('action');
+    const shouldAutoOpen =
+      action === 'add-expense' ||
+      action === 'add' ||
+      searchParams.get('add') === '1' ||
+      searchParams.get('new') === '1';
+
+    if (shouldAutoOpen && !autoOpenedRef.current) {
+      autoOpenedRef.current = true;
+      setEditingId(null);
+      setForm(f => ({
+        ...f,
+        category: categories[0] || 'Miscellaneous',
+        amount: 0,
+        date: new Date().toISOString().split('T')[0],
+        paymentMode: 'Cash',
+        vendorName: '',
+        notes: '',
+        gstRate: 0,
+        isInterState: false,
+        bankAccountId: '',
+      }));
+      setShowModal(true);
+    }
+  }, [searchParams, categories]);
+
+  const closeModal = () => {
+    setShowModal(false);
+    if (searchParams.get('action') || searchParams.get('add') || searchParams.get('new')) {
+      router.replace('/dashboard/expenses', { scroll: false });
+    }
+  };
 
   const fetchExpenses = useCallback(async () => {
     setLoading(true);
@@ -151,7 +189,7 @@ export default function ExpensesPage() {
         await expensesApi.create(payload);
         toast.success('Expense recorded');
       }
-      setShowModal(false); fetchExpenses();
+      closeModal(); fetchExpenses();
     } catch (e: any) { toast.error(e.response?.data?.message || 'Failed to save'); }
     finally { setSaving(false); }
   };
@@ -252,7 +290,7 @@ export default function ExpensesPage() {
           <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg shadow-2xl">
             <div className="flex items-center justify-between p-6 border-b border-slate-200">
               <h3 className="text-slate-900 font-bold text-lg">{editingId ? 'Edit Expense' : 'Record Expense'}</h3>
-              <button onClick={() => setShowModal(false)} className="text-slate-600 hover:text-slate-900 transition"><X className="w-5 h-5" /></button>
+              <button onClick={closeModal} className="text-slate-600 hover:text-slate-900 transition"><X className="w-5 h-5" /></button>
             </div>
             <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -341,7 +379,7 @@ export default function ExpensesPage() {
               </div>
             </div>
             <div className="flex gap-3 p-6 border-t border-slate-200">
-              <button onClick={() => setShowModal(false)} className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-[#D4D4D4] font-medium text-sm transition">Cancel</button>
+              <button onClick={closeModal} className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-[#D4D4D4] font-medium text-sm transition">Cancel</button>
               <button onClick={handleSave} disabled={saving} className="flex-1 py-2.5 rounded-xl bg-primary text-white hover:bg-primary-hover font-semibold text-sm hover:opacity-90 disabled:opacity-60 transition flex items-center justify-center gap-2">
                 {saving && <Loader2 className="w-4 h-4 animate-spin" />} {editingId ? 'Update' : 'Record'} Expense
               </button>
@@ -350,5 +388,13 @@ export default function ExpensesPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function ExpensesPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen flex items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-slate-400" /></div>}>
+      <ExpensesContent />
+    </Suspense>
   );
 }

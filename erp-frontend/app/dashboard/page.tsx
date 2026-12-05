@@ -28,7 +28,7 @@ const QUICK_ACTIONS = [
   { label: 'Add Customer',     href: '/dashboard/customers/new',  icon: UserPlus,       color: 'text-emerald-700', bg: 'bg-emerald-50', desc: 'Add new customer' },
   { label: 'Add Product',      href: '/dashboard/masters/items?action=add-product', icon: Package, color: 'text-purple-700', bg: 'bg-purple-50', desc: 'Add new product or service' },
   { label: 'Stock Adjust',     href: '/dashboard/inventory',      icon: SlidersHorizontal, color: 'text-orange-700', bg: 'bg-orange-50', desc: 'Manage inventory' },
-  { label: 'New Expense',      href: '/dashboard/expenses',       icon: Receipt,        color: 'text-rose-700',    bg: 'bg-rose-50',    desc: 'Record an expense' },
+  { label: 'New Expense',      href: '/dashboard/expenses?action=add-expense', icon: Receipt, color: 'text-rose-700', bg: 'bg-rose-50', desc: 'Record an expense' },
 ];
 
 const DONUT_COLORS = ['var(--primary)', 'var(--accent)'];
