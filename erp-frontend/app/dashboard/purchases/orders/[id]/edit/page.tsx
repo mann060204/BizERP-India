@@ -209,7 +209,7 @@ export default function EditPurchaseOrderPage() {
       mrp: p.mrp || p.purchasePrice,
       gstRate: p.gstRate,
       unit: p.unit,
-      description: p.printDescription ? (p.description || '') : ''
+      description: p.description || ''
     }));
     setItemSearch(p.name);
     setShowItemDD(false);
@@ -442,7 +442,7 @@ export default function EditPurchaseOrderPage() {
             <span>Particulars</span>
           </div>
           <div className="p-1.5 space-y-1">
-            <div className="grid grid-cols-[1fr_2fr_0.8fr_0.8fr_1fr_0.8fr_0.8fr_0.8fr_1fr_auto] gap-2 items-end">
+            <div className={`grid ${purchaseType !== 'Non-GST' ? 'grid-cols-[1fr_2fr_0.8fr_0.8fr_1fr_0.8fr_0.8fr_0.8fr_1fr]' : 'grid-cols-[1fr_2fr_0.8fr_0.8fr_1fr_0.8fr_1fr]'} gap-2 items-end`}>
               <div>
                 <label className="erp-label block mb-1">Batch No.</label>
                 <input value={itemInput.batchNo} onChange={e => setItemInput({...itemInput, batchNo: e.target.value})} className="erp-input w-full bg-[#1a1a00] text-yellow-100 placeholder-yellow-900/50" placeholder="||||||" />
@@ -531,7 +531,7 @@ export default function EditPurchaseOrderPage() {
                    <div className="erp-input w-full rounded-none bg-white flex items-center">{calculateItem(itemInput).totalAmount > 0 ? calculateItem(itemInput).totalAmount.toFixed(2) : ''}</div>
                 </div>
               </div>
-              <div className="flex items-center justify-center pb-[2px]">
+              <div className="hidden">
                  <button onClick={addItem} className="bg-green-600 hover:bg-green-700 text-slate-900 p-1 rounded-sm w-7 h-7 flex items-center justify-center transition">
                    <Plus className="w-5 h-5" />
                  </button>
@@ -548,14 +548,14 @@ export default function EditPurchaseOrderPage() {
                   </label>
                </div>
                <div>
-                 <input value={itemInput.description} onChange={e => setItemInput({...itemInput, description: e.target.value})} className="erp-input w-full" placeholder="Item Description" />
+                 <div className="flex items-center gap-2"><input value={itemInput.description} onChange={e => setItemInput({...itemInput, description: e.target.value})} className="erp-input flex-1" placeholder="Item Description" /><button onClick={addItem} className="bg-slate-900 hover:bg-slate-800 text-white p-1 rounded-sm w-7 h-7 flex items-center justify-center transition shrink-0" title="Add Item"><Plus className="w-5 h-5" /></button></div>
                </div>
             </div>
           </div>
         </div>
 
         <div className="erp-container flex-1 overflow-hidden flex flex-col min-h-[150px]">
-           <div className={`grid ${ purchaseType !== 'Non-GST' ? 'grid-cols-13' : 'grid-cols-10' } bg-[#F1F5F9] text-slate-600 text-[10px] font-bold uppercase tracking-wider sticky top-0 z-10 border-b border-slate-200`}>
+           <div className="grid bg-[#F1F5F9] text-slate-600 text-[10px] font-bold uppercase tracking-wider sticky top-0 z-10 border-b border-slate-200" style={{ gridTemplateColumns: purchaseType !== 'Non-GST' ? '0.6fr 2.4fr 0.7fr 0.7fr 0.9fr 0.8fr 0.7fr 0.8fr 0.8fr 0.8fr 0.7fr 1.3fr' : '0.6fr 2.8fr 0.8fr 0.8fr 1fr 0.9fr 1.3fr' }}>
              <div className="border-r border-slate-200 px-2 py-1.5 text-center">S. No.</div>
              <div className="border-r border-slate-200 px-2 py-1.5 text-center">Item Name</div>
              <div className="border-r border-slate-200 px-2 py-1.5 text-center">Quantity</div>
@@ -579,19 +579,20 @@ export default function EditPurchaseOrderPage() {
                 <div className="p-10 text-center text-slate-600 italic text-sm"></div>
               ) : (
                 lineItems.map((item, idx) => (
-                  <div key={idx} className="grid grid-cols-10 erp-grid-row group text-[11px]">
+                  <div key={idx} className="grid erp-grid-row group text-[11px]" style={{ gridTemplateColumns: purchaseType !== 'Non-GST' ? '0.6fr 2.4fr 0.7fr 0.7fr 0.9fr 0.8fr 0.7fr 0.8fr 0.8fr 0.8fr 0.7fr 1.3fr' : '0.6fr 2.8fr 0.8fr 0.8fr 1fr 0.9fr 1.3fr' }}>
                     <div className="border-r border-slate-200 px-2 py-1.5 text-center text-slate-600">{idx + 1}</div>
                     <div className="border-r border-slate-200 px-2 py-1.5 font-medium">
                       {item.productName}
                       {item.tag && <span className="ml-2 text-[9px] bg-[#E2E8F0] px-1 rounded text-slate-600">{item.tag}</span>}
+                      {item.description && <div className="text-[10px] text-slate-500 font-normal truncate mt-0.5" title={item.description}>{item.description}</div>}
                     </div>
                     <div className="border-r border-slate-200 px-2 py-1.5 text-center">{item.quantity}</div>
                     <div className="border-r border-slate-200 px-2 py-1.5 text-center">{item.unit}</div>
                     <div className="border-r border-slate-200 px-2 py-1.5 text-right">₹{(item.rate || 0).toFixed(3)}</div>
                     <div className="border-r border-slate-200 px-2 py-1.5 text-center">{item.discount || ''}</div>
-                    <div className="border-r border-slate-200 px-2 py-1.5 text-center">{item.gstRate}</div>
-                    <div className="border-r border-slate-200 px-2 py-1.5 text-center">{item.cess || ''}</div>
-                    <div className="col-span-3 px-2 py-1.5 text-right font-medium flex justify-between items-center">
+                    {purchaseType !== 'Non-GST' && (<><div className="border-r border-slate-200 px-2 py-1.5 text-center">{item.gstRate}</div><div className="border-r border-slate-200 px-2 py-1.5 text-right">{item.cgst > 0 ? item.cgst.toFixed(2) : '-'}</div><div className="border-r border-slate-200 px-2 py-1.5 text-right">{item.sgst > 0 ? item.sgst.toFixed(2) : '-'}</div><div className="border-r border-slate-200 px-2 py-1.5 text-right">{item.igst > 0 ? item.igst.toFixed(2) : '-'}</div>
+                    <div className="border-r border-slate-200 px-2 py-1.5 text-center">{item.cess || ''}</div></>)}
+                    <div className="px-2 py-1.5 text-right font-medium flex justify-between items-center">
                       <span>₹{item.totalAmount.toFixed(2)}</span>
                       <button onClick={() => editItem(idx)} className="opacity-0 group-hover:opacity-100 p-0.5 text-blue-400 hover:text-blue-500 transition">
                         <Pencil className="w-3.5 h-3.5" />

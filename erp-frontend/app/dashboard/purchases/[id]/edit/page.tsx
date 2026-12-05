@@ -270,7 +270,7 @@ export default function EditPurchasePage() {
       mrp: p.mrp || p.purchasePrice,
       gstRate: p.gstRate,
       unit: p.unit,
-      description: p.printDescription ? (p.description || '') : ''
+      description: p.description || ''
     }));
     setItemSearch(p.name);
     setShowItemDD(false);

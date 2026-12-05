@@ -159,7 +159,7 @@ export default function NewPurchaseOrderPage() {
       mrp: p.mrp || p.purchasePrice,
       gstRate: p.gstRate,
       unit: p.unit,
-      description: p.printDescription ? (p.description || '') : ''
+      description: p.description || ''
     }));
     setItemSearch(p.name);
     setShowItemDD(false);
@@ -396,7 +396,7 @@ export default function NewPurchaseOrderPage() {
             <span>Particulars</span>
           </div>
           <div className="p-1.5 space-y-1">
-            <div className="grid grid-cols-[1fr_2fr_0.8fr_0.8fr_1fr_0.8fr_0.8fr_0.8fr_1fr_auto] gap-2 items-end">
+            <div className={`grid ${purchaseType !== 'Non-GST' ? 'grid-cols-[1fr_2fr_0.8fr_0.8fr_1fr_0.8fr_0.8fr_0.8fr_1fr]' : 'grid-cols-[1fr_2fr_0.8fr_0.8fr_1fr_0.8fr_1fr]'} gap-2 items-end`}>
               <div>
                 <label className="erp-label block mb-1">Batch No.</label>
                 <input value={itemInput.batchNo} onChange={e => setItemInput({...itemInput, batchNo: e.target.value})} className="erp-input w-full" placeholder="||||||" />
@@ -486,7 +486,7 @@ export default function NewPurchaseOrderPage() {
                    <div className="erp-input w-full rounded-none bg-white flex items-center">{calculateItem(itemInput).totalAmount > 0 ? calculateItem(itemInput).totalAmount.toFixed(2) : ''}</div>
                 </div>
               </div>
-              <div className="flex items-center justify-center pb-[2px]">
+              <div className="hidden">
                  <button onClick={addItem} className="bg-slate-900 hover:bg-slate-800 text-white p-1 rounded-sm w-7 h-7 flex items-center justify-center transition">
                    <Plus className="w-5 h-5" />
                  </button>
@@ -503,14 +503,14 @@ export default function NewPurchaseOrderPage() {
                   </label>
                </div>
                <div>
-                 <input value={itemInput.description} onChange={e => setItemInput({...itemInput, description: e.target.value})} className="erp-input w-full" placeholder="Item Description" />
+                 <div className="flex items-center gap-2"><input value={itemInput.description} onChange={e => setItemInput({...itemInput, description: e.target.value})} className="erp-input flex-1" placeholder="Item Description" /><button onClick={addItem} className="bg-slate-900 hover:bg-slate-800 text-white p-1 rounded-sm w-7 h-7 flex items-center justify-center transition shrink-0" title="Add Item"><Plus className="w-5 h-5" /></button></div>
                </div>
             </div>
           </div>
         </div>
 
         <div className="erp-container flex-1 overflow-hidden flex flex-col min-h-[150px]">
-           <div className={`grid ${ purchaseType !== 'Non-GST' ? 'grid-cols-13' : 'grid-cols-10' } bg-[#F1F5F9] text-slate-600 text-[10px] font-bold uppercase tracking-wider sticky top-0 z-10 border-b border-slate-200`}>
+           <div className="grid bg-[#F1F5F9] text-slate-600 text-[10px] font-bold uppercase tracking-wider sticky top-0 z-10 border-b border-slate-200" style={{ gridTemplateColumns: purchaseType !== 'Non-GST' ? '0.6fr 2.4fr 0.7fr 0.7fr 0.9fr 0.8fr 0.7fr 0.8fr 0.8fr 0.8fr 0.7fr 1.3fr' : '0.6fr 2.8fr 0.8fr 0.8fr 1fr 0.9fr 1.3fr' }}>
              <div className="border-r border-slate-200 px-2 py-1.5 text-center">S. No.</div>
              <div className="border-r border-slate-200 px-2 py-1.5 text-center">Item Name</div>
              <div className="border-r border-slate-200 px-2 py-1.5 text-center">Quantity</div>
@@ -534,11 +534,12 @@ export default function NewPurchaseOrderPage() {
                 <div className="p-10 text-center text-slate-400 italic text-sm">No items added yet.</div>
               ) : (
                 lineItems.map((item, idx) => (
-                  <div key={idx} className={`grid ${ purchaseType !== 'Non-GST' ? 'grid-cols-13' : 'grid-cols-10' } hover:bg-slate-50 border-b border-slate-100 text-[11px] group`}>
+                  <div key={idx} className="grid hover:bg-slate-50 border-b border-slate-100 text-[11px] group" style={{ gridTemplateColumns: purchaseType !== 'Non-GST' ? '0.6fr 2.4fr 0.7fr 0.7fr 0.9fr 0.8fr 0.7fr 0.8fr 0.8fr 0.8fr 0.7fr 1.3fr' : '0.6fr 2.8fr 0.8fr 0.8fr 1fr 0.9fr 1.3fr' }}>
                     <div className="border-r border-slate-100 px-2 py-1.5 text-center text-slate-600">{idx + 1}</div>
                     <div className="border-r border-slate-100 px-2 py-1.5 font-medium text-slate-900">
                       {item.productName}
                       {item.tag && <span className="ml-2 text-[9px] bg-slate-200 px-1 rounded text-slate-600">{item.tag}</span>}
+                      {item.description && <div className="text-[10px] text-slate-500 font-normal truncate mt-0.5" title={item.description}>{item.description}</div>}
                     </div>
                     <div className="border-r border-slate-100 px-2 py-1.5 text-center">{item.quantity}</div>
                     <div className="border-r border-slate-100 px-2 py-1.5 text-center">{item.unit}</div>
