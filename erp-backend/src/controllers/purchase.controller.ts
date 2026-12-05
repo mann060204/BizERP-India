@@ -8,6 +8,69 @@ import BatchLog from '../models/BatchLog.model';
 import { calculateInvoiceTotals } from '../services/gst.service';
 import Supplier from '../models/Supplier.model';
 
+/**
+ * Upserts purchase batch records into the Batch collection with Price 1/2/3,
+ * shade/lot details, purchase rate, rack location, and supplier metadata.
+ */
+async function syncPurchaseBatches(params: {
+  businessId: any;
+  userId: any;
+  billNumber: string;
+  purchaseBillId?: any;
+  supplierId?: any;
+  supplierName?: string;
+  batchesArray: any[];
+  lineItems: any[];
+}) {
+  const { businessId, userId, billNumber, purchaseBillId, supplierId, supplierName, batchesArray, lineItems } = params;
+  for (const batch of batchesArray) {
+    if (!batch.productId || !batch.batchNo) continue;
+    const batchQty = Number(batch.quantity ?? batch.originalQty) || 0;
+    const matchedItem = lineItems.find((l: any) => String(l.productId) === String(batch.productId));
+    const purchaseRate = batch.purchaseRate !== undefined && batch.purchaseRate !== '' ? Number(batch.purchaseRate) : (matchedItem?.rate || 0);
+
+    const setFields: any = {
+      mrp: Number(batch.mrp) || 0,
+      salePrice: Number(batch.salePrice) || 0,
+      salePrice2: Number(batch.salePrice2) || 0,
+      salePrice3: Number(batch.salePrice3) || 0,
+      minSalePrice: Number(batch.minSalePrice) || 0,
+      purchaseRate,
+    };
+    if (batch.shadeNo !== undefined) setFields.shadeNo = String(batch.shadeNo).trim();
+    if (batch.location !== undefined) setFields.location = String(batch.location).trim();
+    if (batch.supplierName || supplierName) setFields.supplierName = (batch.supplierName || supplierName || '').trim();
+    if (supplierId) setFields.supplierId = supplierId;
+    if (purchaseBillId) setFields.purchaseBillId = purchaseBillId;
+    if (batchQty > 0) setFields.originalQty = batchQty;
+    if (batch.expiryDate) setFields.expiryDate = new Date(batch.expiryDate);
+    if (batch.manufacturingDate) setFields.manufacturingDate = new Date(batch.manufacturingDate);
+
+    const updateDoc: any = { $set: setFields };
+    if (batchQty > 0) updateDoc.$inc = { currentStock: batchQty };
+
+    const updatedBatch = await Batch.findOneAndUpdate(
+      { businessId, productId: batch.productId, batchNo: String(batch.batchNo).trim() },
+      updateDoc,
+      { upsert: true, new: true }
+    );
+
+    if (updatedBatch && batchQty > 0) {
+      await BatchLog.create({
+        businessId,
+        batchId: updatedBatch._id,
+        productId: batch.productId,
+        action: 'STOCK_IN',
+        quantityChanged: batchQty,
+        currentStock: updatedBatch.currentStock,
+        documentType: 'PurchaseBill',
+        documentNumber: billNumber,
+        userId,
+      });
+    }
+  }
+}
+
 // GET /api/v1/purchases
 export const getPurchases = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -110,43 +173,15 @@ export const createPurchase = async (req: AuthRequest, res: Response): Promise<v
     }
 
     // Process ALL batches from the batches array for stock increment and upsert
-    for (const batch of batchesArray) {
-      if (batch.productId && batch.batchNo) {
-        const batchQty = Number(batch.quantity) || 0;
-        
-        const updateDoc: any = {
-           $set: {
-             mrp: batch.mrp || 0,
-             salePrice: batch.salePrice || 0,
-             minSalePrice: batch.minSalePrice || 0,
-           }
-        };
-        
-        if (batch.expiryDate) updateDoc.$set.expiryDate = new Date(batch.expiryDate);
-        if (batch.manufacturingDate) updateDoc.$set.manufacturingDate = new Date(batch.manufacturingDate);
-        if (batchQty > 0) updateDoc.$inc = { currentStock: batchQty };
-
-        const updatedBatch = await Batch.findOneAndUpdate(
-          { businessId, productId: batch.productId, batchNo: batch.batchNo },
-          updateDoc,
-          { upsert: true, new: true }
-        );
-
-        if (updatedBatch && batchQty > 0) {
-          await BatchLog.create({
-            businessId,
-            batchId: updatedBatch._id,
-            productId: batch.productId,
-            action: 'STOCK_IN',
-            quantityChanged: batchQty,
-            currentStock: updatedBatch.currentStock,
-            documentType: 'PurchaseBill',
-            documentNumber: billNumber,
-            userId: req.user!.userId,
-          });
-        }
-      }
-    }
+    await syncPurchaseBatches({
+      businessId,
+      userId: req.user!.userId,
+      billNumber,
+      supplierId,
+      supplierName: supplierSnapshot?.name,
+      batchesArray,
+      lineItems,
+    });
 
     const purchase = await PurchaseBill.create({
       businessId,
@@ -283,43 +318,16 @@ export const updatePurchase = async (req: AuthRequest, res: Response): Promise<v
     }
 
     // Process ALL batches from the batches array for stock increment and upsert
-    for (const batch of newBatchesArray) {
-      if (batch.productId && batch.batchNo) {
-        const batchQty = Number(batch.quantity) || 0;
-        
-        const updateDoc: any = {
-           $set: {
-             mrp: batch.mrp || 0,
-             salePrice: batch.salePrice || 0,
-             minSalePrice: batch.minSalePrice || 0,
-           }
-        };
-        
-        if (batch.expiryDate) updateDoc.$set.expiryDate = new Date(batch.expiryDate);
-        if (batch.manufacturingDate) updateDoc.$set.manufacturingDate = new Date(batch.manufacturingDate);
-        if (batchQty > 0) updateDoc.$inc = { currentStock: batchQty };
-
-        const updatedBatch = await Batch.findOneAndUpdate(
-          { businessId, productId: batch.productId, batchNo: batch.batchNo },
-          updateDoc,
-          { upsert: true, new: true }
-        );
-
-        if (updatedBatch && batchQty > 0) {
-          await BatchLog.create({
-            businessId,
-            batchId: updatedBatch._id,
-            productId: batch.productId,
-            action: 'STOCK_IN',
-            quantityChanged: batchQty,
-            currentStock: updatedBatch.currentStock,
-            documentType: 'PurchaseBill',
-            documentNumber: billNumber,
-            userId: req.user!.userId,
-          });
-        }
-      }
-    }
+    await syncPurchaseBatches({
+      businessId,
+      userId: req.user!.userId,
+      billNumber,
+      purchaseBillId: purchaseId,
+      supplierId,
+      supplierName: supplierSnapshot?.name,
+      batchesArray: newBatchesArray,
+      lineItems,
+    });
 
     let updatedBillDate = existingPurchase.billDate;
     if (billDate) {

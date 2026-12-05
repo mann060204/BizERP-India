@@ -12,6 +12,10 @@ export interface IBatch extends Document {
   minSalePrice?: number;
   box?: string;
   location?: string;
+  shadeNo?: string;
+  purchaseRate?: number;
+  originalQty?: number;
+  supplierName?: string;
   expiryDate?: Date;
   manufacturingDate?: Date;
   supplierId?: mongoose.Types.ObjectId;
@@ -41,6 +45,10 @@ const BatchSchema = new Schema<IBatch>(
     minSalePrice: { type: Number },
     box: { type: String, trim: true },
     location: { type: String, trim: true },
+    shadeNo: { type: String, trim: true },
+    purchaseRate: { type: Number },
+    originalQty: { type: Number },
+    supplierName: { type: String, trim: true },
     expiryDate: { type: Date },
     manufacturingDate: { type: Date },
     supplierId: { type: Schema.Types.ObjectId, ref: 'Supplier' },

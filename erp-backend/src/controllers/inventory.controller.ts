@@ -161,6 +161,10 @@ export const autoSequenceBatches = async (req: AuthRequest, res: Response): Prom
           allocatedQuantity: allocQty,
           mrp: batch.mrp,
           salePrice: batch.salePrice,
+          salePrice2: batch.salePrice2 || 0,
+          salePrice3: batch.salePrice3 || 0,
+          shadeNo: batch.shadeNo || '',
+          location: batch.location || '',
           qualityStatus: batch.qualityStatus
         });
         remainingQty -= allocQty;

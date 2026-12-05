@@ -465,9 +465,24 @@ export default function EditInvoicePage() {
     if (!pendingBatchItem) return;
     
     const totalQty = selectedBatches.reduce((acc, curr) => acc + curr.quantity, 0);
+    const totalVal = selectedBatches.reduce((acc, curr) => acc + ((curr.salePrice || 0) * curr.quantity), 0);
+    const baseData = pendingBatchItem.itemInputData;
+    const firstBatch = selectedBatches[0];
+    let updatedRate = baseData.rate;
+    if (totalQty > 0 && totalVal > 0) {
+      const avgBatchBasePrice = totalVal / totalQty;
+      updatedRate = (baseData.unit === baseData.secondaryUnit && baseData.conversionRate)
+        ? avgBatchBasePrice / baseData.conversionRate
+        : avgBatchBasePrice;
+    }
 
     const newItem = calculateItem({
-      ...pendingBatchItem.itemInputData,
+      ...baseData,
+      rate: updatedRate,
+      mrp: firstBatch?.mrp || baseData.mrp,
+      primaryRate: firstBatch?.salePrice || baseData.primaryRate,
+      sellingPrice2: firstBatch?.salePrice2 || baseData.sellingPrice2,
+      sellingPrice3: firstBatch?.salePrice3 || baseData.sellingPrice3,
       actualQty: totalQty,
       batches: selectedBatches
     });
@@ -1374,6 +1389,7 @@ export default function EditInvoicePage() {
           unit={pendingBatchItem.itemInputData.unit}
           availableBatches={pendingBatchItem.product.availableBatches || pendingBatchItem.product.batches || []}
           item={pendingBatchItem.product}
+          defaultPriceTier={selectedCustomer?.priceCategory === 'Wholesale' ? '2' : '1'}
           onClose={() => {
             setShowBatchModal(false);
             setPendingBatchItem(null);

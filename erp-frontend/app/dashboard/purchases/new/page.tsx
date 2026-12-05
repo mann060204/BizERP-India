@@ -9,6 +9,7 @@ import { ChevronDown, Loader2, Plus, ArrowRight, X, Edit, Trash2, Search, Save, 
 import toast from 'react-hot-toast';
 import QuickAddItemModal from '../../../../components/modals/QuickAddItemModal';
 import QuickAddSupplierModal from '../../../../components/modals/QuickAddSupplierModal';
+import PurchaseBatchPanel, { type PurchaseBatchRow } from '../../../../components/purchases/PurchaseBatchPanel';
 import { banksApi, accountsApi } from '../../../../lib/erp-api';
 
 interface Supplier { _id: string; name: string; mobile?: string; gstin?: string; address?: string; currentBalance?: number; openingBalance?: number; }
@@ -47,10 +48,7 @@ export default function NewPurchasePage() {
   const [units, setUnits] = useState<string[]>(['Nos', 'Kg', 'Ltr', 'Box', 'Pcs', 'Mtr']);
 
   const [activeTab, setActiveTab] = useState<'bill' | 'batches'>('bill');
-  const [batches, setBatches] = useState<BatchConfig[]>([]);
-  const [batchInput, setBatchInput] = useState<BatchConfig>({
-    productId: '', productName: '', batchNo: '', mrp: 0, salePrice: 0, minSalePrice: 0, quantity: 1, expiryDate: '', manufacturingDate: ''
-  });
+  const [batches, setBatches] = useState<PurchaseBatchRow[]>([]);
 
   // Header State
   const [purchaseType, setPurchaseType] = useState('GST');
@@ -359,13 +357,28 @@ export default function NewPurchasePage() {
        }
     }
 
+    const activeBatches = batches.filter(b => b.productId || b.batchNo?.trim());
+    for (const b of activeBatches) {
+      if (!b.productId || !b.batchNo?.trim()) {
+        toast.error('Each batch row must have both an Item and Batch/Lot No selected');
+        setActiveTab('batches');
+        return;
+      }
+      if (!b.quantity || b.quantity <= 0) {
+        toast.error(`Enter a valid Original Qty for batch ${b.batchNo}`);
+        setActiveTab('batches');
+        return;
+      }
+    }
+
     for (const productId of Object.keys(productRequiredQty)) {
-       const itemBatches = batches.filter(b => b.productId === productId);
+       const itemBatches = activeBatches.filter(b => b.productId === productId);
        if (itemBatches.length > 0) {
           const totalBatchQty = itemBatches.reduce((sum, b) => sum + (b.quantity || 0), 0);
           const requiredQty = productRequiredQty[productId].qty;
-          if (totalBatchQty !== requiredQty) {
+          if (Math.abs(totalBatchQty - requiredQty) > 0.001) {
              toast.error(`Batch quantities for ${productRequiredQty[productId].name} must equal ${requiredQty}. Currently allocated: ${totalBatchQty}`);
+             setActiveTab('batches');
              return;
           }
        }
@@ -392,7 +405,7 @@ export default function NewPurchasePage() {
         } : { name: supplierSearch || 'Cash Supplier' },
         isInterState,
         lineItems,
-        batches: batches,
+        batches: activeBatches,
         subtotal,
         totalDiscount,
         totalTaxableAmount,
@@ -491,7 +504,36 @@ export default function NewPurchasePage() {
       {/* Tabs */}
       <div className="flex px-4 pt-2 border-b border-slate-200 bg-[#F1F5F9] gap-1">
          <div onClick={() => setActiveTab('bill')} className={`px-4 py-2 text-xs font-semibold cursor-pointer ${activeTab === 'bill' ? 'bg-[#F1F5F9] border border-b-0 border-slate-200 rounded-t text-slate-900' : 'text-slate-600 hover:text-slate-900 border border-transparent'}`}>Purchase Bill</div>
-         <div onClick={() => setActiveTab('batches')} className={`px-4 py-2 text-xs font-semibold cursor-pointer ${activeTab === 'batches' ? 'bg-white border-t-2 border-t-red-500 border-l border-r border-slate-200 rounded-t text-slate-900' : 'text-slate-600 hover:text-slate-900 border border-transparent'}`}>Batch Numbers</div>
+         <div onClick={() => {
+           setActiveTab('batches');
+           if (batches.length === 0 && lineItems.some(l => !!l.productId)) {
+             const seeded: PurchaseBatchRow[] = lineItems
+               .filter(l => !!l.productId)
+               .map(l => {
+                 const prod = products.find(p => p._id === l.productId);
+                 return {
+                   productId: String(l.productId),
+                   productName: l.productName,
+                   unit: l.unit || prod?.unit || 'Nos',
+                   batchNo: l.batchNo || '',
+                   shadeNo: '',
+                   manufacturingDate: billDate || new Date().toISOString().split('T')[0],
+                   expiryDate: '',
+                   supplierName: supplierSnapshot?.name || supplierSearch || '',
+                   quantity: l.quantity || 0,
+                   originalQty: l.quantity || 0,
+                   purchaseRate: l.rate || prod?.purchasePrice || 0,
+                   salePrice: (prod as any)?.sellingPrice || 0,
+                   salePrice2: (prod as any)?.sellingPrice2 || 0,
+                   salePrice3: (prod as any)?.sellingPrice3 || 0,
+                   minSalePrice: (prod as any)?.minSalePrice || 0,
+                   mrp: l.mrp || prod?.mrp || 0,
+                   location: (prod as any)?.location || '',
+                 };
+               });
+             setBatches(seeded);
+           }
+         }} className={`px-4 py-2 text-xs font-semibold cursor-pointer ${activeTab === 'batches' ? 'bg-white border-t-2 border-t-amber-500 border-l border-r border-slate-200 rounded-t text-slate-900' : 'text-slate-600 hover:text-slate-900 border border-transparent'}`}>Batch Numbers ({batches.length})</div>
       </div>
 
       <main className="flex-1 overflow-y-auto p-1 space-y-1 pb-14 bg-slate-50">
@@ -949,124 +991,14 @@ export default function NewPurchasePage() {
         </div>
           </>
         ) : (
-          <div className="erp-container h-full flex flex-col">
-            <div className="erp-header py-1 text-xs">Add batch number</div>
-            <div className="p-2 grid grid-cols-8 gap-2 items-end border-b border-slate-200 bg-white">
-              <div className="col-span-2">
-                 <label className="erp-label block mb-1">Item Name</label>
-                 <select 
-                    value={batchInput.productId} 
-                    onChange={e => {
-                       const pName = e.target.options[e.target.selectedIndex].text;
-                       const existingBatch = lineItems.find(l => l.productId === e.target.value)?.batchNo || '';
-                       const totalQty = lineItems.filter(l => l.productId === e.target.value).reduce((s, l) => s + l.quantity, 0);
-                       const assignedQty = batches.filter(b => b.productId === e.target.value).reduce((s, b) => s + b.quantity, 0);
-                       const remQty = Math.max(0, totalQty - assignedQty);
-                       setBatchInput({...batchInput, productId: e.target.value, productName: pName, batchNo: existingBatch, quantity: remQty});
-                    }} 
-                    className="erp-input w-full"
-                 >
-                   <option value="">Select</option>
-                   {Array.from(new Set(lineItems.filter(l => !!l.productId).map(l => l.productId))).map(pid => {
-                      const item = lineItems.find(l => l.productId === pid);
-                      return item && <option key={pid} value={pid}>{item.productName}</option>;
-                   })}
-                 </select>
-              </div>
-              <div className="col-span-1">
-                 <label className="erp-label block mb-1">Batch No.</label>
-                 <input value={batchInput.batchNo} onChange={e => setBatchInput({...batchInput, batchNo: e.target.value})} className="erp-input w-full" placeholder="||||||" />
-              </div>
-              <div className="col-span-1">
-                 <label className="erp-label block mb-1">
-                   Quantity 
-                   {batchInput.productId && (
-                     <span className="text-[10px] text-orange-600 font-bold ml-1">
-                       (Rem: {Math.max(0, lineItems.filter(l => l.productId === batchInput.productId).reduce((s, l) => s + l.quantity, 0) - batches.filter(b => b.productId === batchInput.productId && b !== batchInput).reduce((s, b) => s + b.quantity, 0))})
-                     </span>
-                   )}
-                 </label>
-                 <input type="number" value={batchInput.quantity === 0 ? '' : batchInput.quantity} step="0.001" onChange={e => setBatchInput({...batchInput, quantity: parseFloat(e.target.value) || 0})} className="erp-input w-full" />
-              </div>
-              <div className="col-span-1">
-                 <label className="erp-label block mb-1">Sale Price</label>
-                 <div className="flex">
-                    <span className="bg-slate-100 px-2 py-1 text-xs border border-slate-200 border-r-0 flex items-center">₹</span>
-                    <input type="number" value={batchInput.salePrice || ''} onChange={e => setBatchInput({...batchInput, salePrice: parseFloat(e.target.value) || 0})} className="erp-input w-full rounded-none" />
-                 </div>
-              </div>
-              <div className="col-span-2">
-                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                   <div>
-                     <label className="erp-label block mb-1">Mfg Date</label>
-                     <input type="date" value={batchInput.manufacturingDate || ''} onChange={e => setBatchInput({...batchInput, manufacturingDate: e.target.value})} className="erp-input w-full text-[10px] p-0.5 h-[30px]" />
-                   </div>
-                   <div>
-                     <label className="erp-label block mb-1">Expiry Date</label>
-                     <input type="date" value={batchInput.expiryDate || ''} onChange={e => setBatchInput({...batchInput, expiryDate: e.target.value})} className="erp-input w-full text-[10px] p-0.5 h-[30px]" />
-                   </div>
-                 </div>
-              </div>
-              <div className="col-span-1 flex gap-2 mb-[2px]">
-                 <button onClick={() => {
-                    if(!batchInput.productId || !batchInput.batchNo) { toast.error("Select item and enter Batch No"); return; }
-                    if(!batchInput.quantity || batchInput.quantity <= 0) { toast.error("Enter a valid quantity"); return; }
-                    
-                    const totalLineItemQty = lineItems.filter(l => l.productId === batchInput.productId).reduce((sum, l) => sum + l.quantity, 0);
-                    const existingBatchQty = batches.filter(b => b.productId === batchInput.productId && !(b.productId === batchInput.productId && b.batchNo === batchInput.batchNo)).reduce((sum, b) => sum + (b.quantity || 0), 0);
-                    if (existingBatchQty + batchInput.quantity > totalLineItemQty) {
-                      toast.error(`Cannot add more. Max allowed for this item: ${totalLineItemQty}, Currently allocated: ${existingBatchQty}`);
-                      return;
-                    }
-
-                    setBatches([...batches.filter(b => !(b.productId === batchInput.productId && b.batchNo === batchInput.batchNo)), batchInput]);
-                    setBatchInput({productId: '', productName: '', batchNo: '', mrp: 0, salePrice: 0, minSalePrice: 0, quantity: 1, expiryDate: '', manufacturingDate: ''});
-                 }} className="bg-slate-900 hover:bg-slate-800 text-white px-3 py-1 rounded text-xs flex items-center gap-1 transition h-[30px]"><Save className="w-3.5 h-3.5" /> Save</button>
-              </div>
-            </div>
-
-            <div className="erp-header py-1 text-xs border-t-0 bg-transparent text-slate-500 font-medium ml-1 mt-1">Existing batch number(s)</div>
-            <div className="flex-1 overflow-y-auto bg-slate-50 p-2">
-               {batches.length === 0 ? (
-                 <div className="flex flex-col items-center justify-center h-[200px] text-slate-400 opacity-50">
-                    <Search className="w-16 h-16 mb-2 text-slate-400 opacity-80" />
-                    <span className="text-sm">No batches added yet</span>
-                 </div>
-               ) : (
-                 <div className="overflow-x-auto w-full">
-                 <table className="w-full text-left border-collapse bg-white shadow-sm border border-slate-200">
-                   <thead>
-                     <tr className="bg-[#F1F5F9] text-slate-700 text-[10px] uppercase">
-                       <th className="p-2 border border-slate-200">Item Name</th>
-                       <th className="p-2 border border-slate-200">Batch No</th>
-                       <th className="p-2 border border-slate-200 text-center">Qty</th>
-                       <th className="p-2 border border-slate-200">Sale Price</th>
-                       <th className="p-2 border border-slate-200 text-slate-500">Mfg Date</th>
-                       <th className="p-2 border border-slate-200">Expiry</th>
-                       <th className="p-2 border border-slate-200 w-10"></th>
-                     </tr>
-                   </thead>
-                   <tbody>
-                     {batches.map((b, i) => (
-                       <tr key={i} className="text-xs hover:bg-slate-50">
-                         <td className="p-2 border border-slate-200 text-slate-800">{b.productName}</td>
-                         <td className="p-2 border border-slate-200 font-medium text-slate-900">{b.batchNo}</td>
-                         <td className="p-2 border border-slate-200 text-center font-bold text-slate-700">{b.quantity}</td>
-                         <td className="p-2 border border-slate-200">₹{(b.salePrice || 0).toFixed(2)}</td>
-                         <td className="p-2 border border-slate-200 text-slate-500">{b.manufacturingDate || '-'}</td>
-                         <td className="p-2 border border-slate-200 text-slate-600">{b.expiryDate || '-'}</td>
-                         <td className="p-2 border border-slate-200 text-center flex justify-center gap-2">
-                            <button onClick={() => setBatchInput(batches[i])} className="text-blue-500 hover:text-blue-700 p-1 bg-blue-50 rounded"><Pencil className="w-3.5 h-3.5" /></button>
-                            <button onClick={() => setBatches(batches.filter((_, idx) => idx !== i))} className="text-red-500 hover:text-red-700 p-1 bg-red-50 rounded"><Trash2 className="w-3.5 h-3.5" /></button>
-                         </td>
-                       </tr>
-                     ))}
-                   </tbody>
-                 </table>
-                 </div>
-               )}
-            </div>
-          </div>
+          <PurchaseBatchPanel
+            lineItems={lineItems}
+            products={products}
+            batches={batches}
+            setBatches={setBatches}
+            supplierName={supplierSnapshot?.name || supplierSearch || ''}
+            billDate={billDate}
+          />
         )}
       </main>
 

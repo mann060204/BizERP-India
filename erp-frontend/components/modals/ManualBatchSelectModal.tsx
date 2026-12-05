@@ -8,6 +8,10 @@ interface BatchInfo {
   batchNo: string;
   mrp: number;
   salePrice: number;
+  salePrice2?: number;
+  salePrice3?: number;
+  shadeNo?: string;
+  location?: string;
   currentStock: number; // In stock unit
   manufacturingDate?: string;
   expiryDate?: string;
@@ -19,6 +23,9 @@ interface SelectedBatch {
   quantity: number; // In selected unit
   mrp: number;
   salePrice: number;
+  salePrice2?: number;
+  salePrice3?: number;
+  selectedPriceTier?: '1' | '2' | '3';
 }
 
 interface ManualBatchSelectModalProps {
@@ -27,6 +34,7 @@ interface ManualBatchSelectModalProps {
   unit: string;
   availableBatches: BatchInfo[];
   item?: any;
+  defaultPriceTier?: '1' | '2' | '3';
   onClose: () => void;
   onConfirm: (selectedBatches: SelectedBatch[]) => void;
 }
@@ -37,14 +45,17 @@ export default function ManualBatchSelectModal({
   unit,
   availableBatches,
   item,
+  defaultPriceTier = '1',
   onClose,
   onConfirm
 }: ManualBatchSelectModalProps) {
   const [selections, setSelections] = useState<{ [batchNo: string]: number }>({});
+  const [tierSelections, setTierSelections] = useState<{ [batchNo: string]: '1' | '2' | '3' }>({});
 
   // Reset selections whenever the product/batches change (prevents stale values carrying over)
   useEffect(() => {
     setSelections({});
+    setTierSelections({});
   }, [availableBatches]);
 
   // Close on Escape key
@@ -80,6 +91,12 @@ export default function ManualBatchSelectModal({
   // Confirm is allowed as long as at least 1 unit allocated and no overflows
   const canConfirm = totalSelected > 0 && !hasOverflow;
 
+  const getEffectiveBatchPrice = (batch: BatchInfo, tier: '1' | '2' | '3') => {
+    if (tier === '2' && batch.salePrice2 && batch.salePrice2 > 0) return batch.salePrice2;
+    if (tier === '3' && batch.salePrice3 && batch.salePrice3 > 0) return batch.salePrice3;
+    return batch.salePrice;
+  };
+
   const handleSave = () => {
     if (totalSelected <= 0) {
       toast.error('Please allocate at least 1 unit before confirming.');
@@ -95,11 +112,15 @@ export default function ManualBatchSelectModal({
           toast.error(`Batch ${batch.batchNo}: allocated ${qty} exceeds stock of ${maxStockInSelectedUnit}`);
           return;
         }
+        const tier = tierSelections[batch.batchNo] || defaultPriceTier;
         result.push({
           batchNo: batch.batchNo,
           quantity: qty,
           mrp: batch.mrp,
-          salePrice: batch.salePrice
+          salePrice: getEffectiveBatchPrice(batch, tier),
+          salePrice2: batch.salePrice2,
+          salePrice3: batch.salePrice3,
+          selectedPriceTier: tier,
         });
       }
     }
@@ -144,12 +165,11 @@ export default function ManualBatchSelectModal({
             <table className="w-full text-left border-collapse border border-slate-200">
               <thead>
                 <tr className="bg-slate-100 text-xs uppercase text-slate-600">
-                  <th className="p-2 border border-slate-200">Batch No</th>
+                  <th className="p-2 border border-slate-200">Batch / Lot No</th>
                   <th className="p-2 border border-slate-200 text-center">In Stock ({unit})</th>
-                  <th className="p-2 border border-slate-200 text-center">Mfg Date</th>
-                  <th className="p-2 border border-slate-200 text-center">Expiry</th>
+                  <th className="p-2 border border-slate-200 text-center">Mfg / Expiry</th>
                   <th className="p-2 border border-slate-200 text-right">M.R.P.</th>
-                  <th className="p-2 border border-slate-200 text-right">Sale Price</th>
+                  <th className="p-2 border border-slate-200 text-left">Price 1 / 2 / 3</th>
                   <th className="p-2 border border-slate-200 text-center bg-blue-50">Allocated Qty ({unit})</th>
                 </tr>
               </thead>
@@ -158,18 +178,52 @@ export default function ManualBatchSelectModal({
                   const entered = selections[b.batchNo] || 0;
                   const maxStockInSelectedUnit = getAvailableStockInSelectedUnit(b);
                   const isOver = entered > maxStockInSelectedUnit;
+                  const activeTier = tierSelections[b.batchNo] || defaultPriceTier;
                   return (
                     <tr key={b.batchNo} className="text-sm hover:bg-slate-50">
-                      <td className="p-2 border border-slate-200 font-medium">{b.batchNo}</td>
+                      <td className="p-2 border border-slate-200 font-medium">
+                        <div>{b.batchNo}</div>
+                        {(b.shadeNo || b.location) && (
+                          <div className="text-[10px] text-slate-500 font-normal">
+                            {[b.shadeNo, b.location].filter(Boolean).join(' • ')}
+                          </div>
+                        )}
+                      </td>
                       <td className="p-2 border border-slate-200 text-center font-bold text-slate-700">{maxStockInSelectedUnit}</td>
-                      <td className="p-2 border border-slate-200 text-center text-slate-500">
-                        {b.manufacturingDate ? new Date(b.manufacturingDate).toLocaleDateString() : '-'}
+                      <td className="p-2 border border-slate-200 text-center text-xs text-slate-500">
+                        <div>{b.manufacturingDate ? new Date(b.manufacturingDate).toLocaleDateString('en-IN') : '-'}</div>
+                        <div className="text-[10px] text-amber-700">{b.expiryDate ? `Exp: ${new Date(b.expiryDate).toLocaleDateString('en-IN')}` : ''}</div>
                       </td>
-                      <td className="p-2 border border-slate-200 text-center text-slate-500">
-                        {b.expiryDate ? new Date(b.expiryDate).toLocaleDateString() : '-'}
+                      <td className="p-2 border border-slate-200 text-right">₹{(b.mrp || 0).toFixed(2)}</td>
+                      <td className="p-2 border border-slate-200">
+                        <div className="flex flex-wrap gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setTierSelections(prev => ({ ...prev, [b.batchNo]: '1' }))}
+                            className={`px-1.5 py-0.5 rounded text-[11px] font-semibold border transition ${activeTier === '1' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'}`}
+                          >
+                            P1: ₹{(b.salePrice || 0).toFixed(2)}
+                          </button>
+                          {!!b.salePrice2 && b.salePrice2 > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setTierSelections(prev => ({ ...prev, [b.batchNo]: '2' }))}
+                              className={`px-1.5 py-0.5 rounded text-[11px] font-semibold border transition ${activeTier === '2' ? 'bg-purple-600 text-white border-purple-600' : 'bg-white text-purple-700 border-purple-200 hover:bg-purple-50'}`}
+                            >
+                              P2: ₹{b.salePrice2.toFixed(2)}
+                            </button>
+                          )}
+                          {!!b.salePrice3 && b.salePrice3 > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setTierSelections(prev => ({ ...prev, [b.batchNo]: '3' }))}
+                              className={`px-1.5 py-0.5 rounded text-[11px] font-semibold border transition ${activeTier === '3' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'}`}
+                            >
+                              P3: ₹{b.salePrice3.toFixed(2)}
+                            </button>
+                          )}
+                        </div>
                       </td>
-                      <td className="p-2 border border-slate-200 text-right">₹{b.mrp?.toFixed(2)}</td>
-                      <td className="p-2 border border-slate-200 text-right">₹{b.salePrice?.toFixed(2)}</td>
                       <td className="p-2 border border-slate-200 bg-blue-50/30">
                         <input
                           type="number"

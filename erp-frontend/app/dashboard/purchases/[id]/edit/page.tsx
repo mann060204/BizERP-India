@@ -9,6 +9,7 @@ import { ChevronDown, Loader2, Plus, ArrowRight, X, Edit, Trash2, Search, Save, 
 import toast from 'react-hot-toast';
 import QuickAddItemModal from '../../../../../components/modals/QuickAddItemModal';
 import QuickAddSupplierModal from '../../../../../components/modals/QuickAddSupplierModal';
+import PurchaseBatchPanel, { type PurchaseBatchRow } from '../../../../../components/purchases/PurchaseBatchPanel';
 import { banksApi, accountsApi } from '../../../../../lib/erp-api';
 
 interface Supplier { _id: string; name: string; mobile?: string; gstin?: string; address?: string; currentBalance?: number; openingBalance?: number; }
@@ -48,8 +49,8 @@ export default function EditPurchasePage() {
   const [units, setUnits] = useState<string[]>(['Nos', 'Kg', 'Ltr', 'Box', 'Pcs', 'Mtr']);
 
   const [activeTab, setActiveTab] = useState<'bill' | 'batches'>('bill');
-  const [batches, setBatches] = useState<BatchConfig[]>([]);
-  const [batchInput, setBatchInput] = useState<BatchConfig>({
+  const [batches, setBatches] = useState<PurchaseBatchRow[]>([]);
+  const [batchInput, setBatchInput] = useState<any>({
     productId: '', productName: '', batchNo: '', mrp: 0, salePrice: 0, minSalePrice: 0, quantity: 1, expiryDate: '', manufacturingDate: ''
   });
 
@@ -372,6 +373,19 @@ export default function EditPurchasePage() {
     if (lineItems.length === 0) { toast.error('Add at least one item'); return; }
     
     // Strict batch validation
+    const activeBatches = batches.filter(b => b.productId || b.batchNo?.trim());
+    for (const b of activeBatches) {
+      if (!b.productId || !b.batchNo?.trim()) {
+        toast.error('Each batch row must have both an Item and Batch/Lot No selected');
+        setActiveTab('batches');
+        return;
+      }
+      if (!b.quantity || b.quantity <= 0) {
+        toast.error(`Enter a valid Original Qty for batch ${b.batchNo}`);
+        setActiveTab('batches');
+        return;
+      }
+    }
     const productRequiredQty: Record<string, { name: string, qty: number }> = {};
     for (const item of lineItems) {
        if (item.productId) {
@@ -383,11 +397,11 @@ export default function EditPurchasePage() {
     }
 
     for (const productId of Object.keys(productRequiredQty)) {
-       const itemBatches = batches.filter(b => b.productId === productId);
+       const itemBatches = activeBatches.filter(b => b.productId === productId);
        if (itemBatches.length > 0) {
           const totalBatchQty = itemBatches.reduce((sum, b) => sum + (b.quantity || 0), 0);
           const requiredQty = productRequiredQty[productId].qty;
-          if (totalBatchQty !== requiredQty) {
+          if (Math.abs(totalBatchQty - requiredQty) > 0.001) {
              toast.error(`Batch quantities for ${productRequiredQty[productId].name} must equal ${requiredQty}. Currently allocated: ${totalBatchQty}`);
              return;
           }
@@ -415,7 +429,7 @@ export default function EditPurchasePage() {
         } : { name: supplierSearch || 'Cash Supplier' },
         isInterState,
         lineItems,
-        batches: batches,
+        batches: activeBatches,
         subtotal,
         totalDiscount,
         totalTaxableAmount,
@@ -458,11 +472,43 @@ export default function EditPurchasePage() {
       {/* Tabs */}
       <div className="flex px-4 pt-2 border-b border-slate-200 bg-[#F1F5F9] gap-1">
          <div onClick={() => setActiveTab('bill')} className={`px-4 py-2 text-xs font-semibold cursor-pointer ${activeTab === 'bill' ? 'bg-[#F1F5F9] border border-b-0 border-slate-200 rounded-t text-slate-900' : 'text-slate-600 hover:text-slate-900 border border-transparent'}`}>Purchase Bill</div>
-         <div onClick={() => setActiveTab('batches')} className={`px-4 py-2 text-xs font-semibold cursor-pointer ${activeTab === 'batches' ? 'bg-white border-t-2 border-t-red-500 border-l border-r border-slate-200 rounded-t text-slate-900' : 'text-slate-600 hover:text-slate-900 border border-transparent'}`}>Batch Numbers</div>
+         <div onClick={() => {
+           setActiveTab('batches');
+           if (batches.length === 0 && lineItems.some(l => !!l.productId)) {
+             const seeded: PurchaseBatchRow[] = lineItems
+               .filter(l => !!l.productId)
+               .map(l => {
+                 const prod = products.find(p => p._id === l.productId);
+                 return {
+                   productId: String(l.productId),
+                   productName: l.productName,
+                   unit: l.unit || prod?.unit || 'Nos',
+                   batchNo: l.batchNo || '',
+                   shadeNo: '',
+                   manufacturingDate: billDate || new Date().toISOString().split('T')[0],
+                   expiryDate: '',
+                   supplierName: supplierSnapshot?.name || supplierSearch || '',
+                   quantity: l.quantity || 0,
+                   originalQty: l.quantity || 0,
+                   purchaseRate: l.rate || prod?.purchasePrice || 0,
+                   salePrice: (prod as any)?.sellingPrice || 0,
+                   salePrice2: (prod as any)?.sellingPrice2 || 0,
+                   salePrice3: (prod as any)?.sellingPrice3 || 0,
+                   minSalePrice: (prod as any)?.minSalePrice || 0,
+                   mrp: l.mrp || prod?.mrp || 0,
+                   location: (prod as any)?.location || '',
+                 };
+               });
+             setBatches(seeded);
+           }
+         }} className={`px-4 py-2 text-xs font-semibold cursor-pointer ${activeTab === 'batches' ? 'bg-white border-t-2 border-t-amber-500 border-l border-r border-slate-200 rounded-t text-slate-900' : 'text-slate-600 hover:text-slate-900 border border-transparent'}`}>Batch Numbers ({batches.length})</div>
       </div>
 
       <main className="flex-1 overflow-y-auto p-1 space-y-1 pb-14 bg-slate-50">
         
+        {activeTab === 'batches' && (
+          <PurchaseBatchPanel lineItems={lineItems} products={products} batches={batches} setBatches={setBatches} supplierName={supplierSnapshot?.name || supplierSearch || ''} billDate={billDate} />
+        )}
         {activeTab === 'bill' ? (
           <>
         <div className="erp-container">
@@ -916,7 +962,8 @@ export default function EditPurchasePage() {
         </div>
           </>
         ) : (
-          <div className="erp-container h-full flex flex-col">
+
+          <div className="hidden erp-container h-full flex-col">
             <div className="erp-header py-1 text-xs">Add batch number</div>
             <div className="p-2 grid grid-cols-8 gap-2 items-end border-b border-slate-200 bg-white">
               <div className="col-span-2">
