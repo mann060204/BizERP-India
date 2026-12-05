@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Topbar from '../../../components/layout/Topbar';
 import { invoicesApi } from '../../../lib/erp-api';
-import { Plus, Filter, Search, FileText, TrendingUp, Loader2, CheckCircle, Clock, AlertCircle, XCircle, Printer, MessageCircle, Mail, Edit3, Trash2, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
+import { Plus, Filter, Search, FileText, TrendingUp, Loader2, CheckCircle, Clock, AlertCircle, XCircle, Printer, MessageCircle, Mail, Edit3, Trash2, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ExportDropdown from '../../../components/shared/ExportDropdown';
 
@@ -24,17 +24,32 @@ export default function SalesPage() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [summary, setSummary] = useState<any>({});
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalInvoices, setTotalInvoices] = useState(0);
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+      setCurrentPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
     const fetchData = async () => {
       setLoading(true);
       try {
+        const activeSearch = debouncedSearch.trim();
         const [invRes, sumRes] = await Promise.all([
-          invoicesApi.list({ status: (activeTab !== 'All' ? activeTab.toLowerCase() : undefined), limit: ITEMS_PER_PAGE, page: currentPage }),
+          invoicesApi.list({
+            status: activeTab !== 'All' ? activeTab.toLowerCase() : undefined,
+            search: activeSearch || undefined,
+            limit: activeSearch ? 500 : ITEMS_PER_PAGE,
+            page: activeSearch ? 1 : currentPage,
+          }),
           invoicesApi.summary(),
         ]);
         setInvoices(invRes.data.invoices);
@@ -45,7 +60,7 @@ export default function SalesPage() {
       finally { setLoading(false); }
     };
     fetchData();
-  }, [activeTab, currentPage]);
+  }, [activeTab, currentPage, debouncedSearch]);
 
   const handleCancel = async (id: string, num: string) => {
     if (!confirm(`Cancel invoice ${num}?`)) return;
@@ -70,16 +85,7 @@ Thank you for your business!`;
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank');
   };
 
-  const filteredInvoices = invoices.filter(inv => {
-    if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase();
-    return (
-      inv.invoiceNumber?.toLowerCase().includes(q) ||
-      inv.customerSnapshot?.name?.toLowerCase().includes(q) ||
-      inv.customerSnapshot?.mobile?.toLowerCase().includes(q) ||
-      inv.grandTotal?.toString().includes(q)
-    );
-  });
+  const filteredInvoices = invoices;
 
   const handleEmail = (inv: Invoice) => {
     const subject = `Invoice ${inv.invoiceNumber} from our business`;
@@ -128,11 +134,21 @@ Thank you for your business!`;
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input 
                 type="text" 
-                placeholder="Search by Bill No, Name, Mobile..."
+                placeholder="Search Bill No, Name, Phone, Item..."
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                className="pl-9 pr-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary w-72 text-slate-900"
+                className="pl-9 pr-8 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary w-72 text-slate-900"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  title="Clear search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
             <Link href="/dashboard/sales/new" className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-white hover:bg-primary-hover font-semibold text-sm hover:opacity-90 transition shadow-lg shadow-white/10/30 whitespace-nowrap">
               <Plus className="w-4 h-4" /> New Invoice
@@ -260,7 +276,12 @@ Thank you for your business!`;
               </table>
             </div>
             {/* Pagination */}
-            {totalPages > 1 && (
+            {debouncedSearch.trim() ? (
+              <div className="px-5 py-3 border-t border-slate-200 text-xs text-slate-500">
+                Showing all <span className="font-semibold text-slate-800">{filteredInvoices.length}</span> matching invoice{filteredInvoices.length === 1 ? '' : 's'} across all records
+                {totalInvoices > filteredInvoices.length ? ` (of ${totalInvoices} total)` : ''}
+              </div>
+            ) : totalPages > 1 && (
               <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-4 border-t border-slate-200">
                 <p className="text-xs text-slate-500">
                   Showing <span className="font-semibold text-slate-700">{((currentPage - 1) * ITEMS_PER_PAGE) + 1}</span>–<span className="font-semibold text-slate-700">{Math.min(currentPage * ITEMS_PER_PAGE, totalInvoices)}</span> of <span className="font-semibold text-slate-700">{totalInvoices}</span> invoices

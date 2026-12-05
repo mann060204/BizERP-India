@@ -80,28 +80,69 @@ export const getPurchases = async (req: AuthRequest, res: Response): Promise<voi
     if (status) query.status = status;
     if (supplierId) query.supplierId = supplierId;
     if (billNumber) query.billNumber = billNumber;
-    if (search) {
-      query.$or = [
-        { 'supplierSnapshot.name': { $regex: search, $options: 'i' } },
-        { 'supplierSnapshot.address': { $regex: search, $options: 'i' } },
-        { billNumber: { $regex: search, $options: 'i' } }
+    const term = String(search || '').trim();
+    if (term) {
+      const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = { $regex: escaped, $options: 'i' };
+      const matchingSuppliers = await Supplier.find({
+        businessId,
+        $or: [
+          { name: regex },
+          { mobile: regex },
+          { phoneNo: regex },
+          { contactPersonNumber: regex },
+          { tradeName: regex },
+          { gstin: regex },
+          { 'address.city': regex },
+          { 'address.state': regex },
+          { 'address.street': regex },
+        ],
+      })
+        .select('_id')
+        .lean();
+
+      const orConditions: any[] = [
+        { billNumber: regex },
+        { 'supplierSnapshot.name': regex },
+        { 'supplierSnapshot.mobile': regex },
+        { 'supplierSnapshot.address': regex },
+        { 'supplierSnapshot.gstin': regex },
+        { contactNo: regex },
+        { placeOfSupply: regex },
+        { purchaseOrderNo: regex },
+        { ewayBillNo: regex },
+        { paymentMode: regex },
+        { notes: regex },
+        { remarks: regex },
+        { 'lineItems.productName': regex },
+        { 'lineItems.batchNo': regex },
       ];
+      if (matchingSuppliers.length > 0) {
+        orConditions.push({ supplierId: { $in: matchingSuppliers.map((s: any) => s._id) } });
+      }
+      const numVal = Number(term);
+      if (!isNaN(numVal) && isFinite(numVal)) {
+        orConditions.push({ grandTotal: numVal }, { balance: numVal });
+      }
+      query.$or = orConditions;
     }
     if (from || to) {
       query.billDate = {};
       if (from) query.billDate.$gte = new Date(from);
       if (to) query.billDate.$lte = new Date(to);
     }
-    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const pageNum = Math.max(1, parseInt(page) || 1);
+    const limitNum = Math.max(1, Math.min(1000, parseInt(limit) || 20));
+    const skip = (pageNum - 1) * limitNum;
     const [purchases, total] = await Promise.all([
       PurchaseBill.find(query)
-        .populate('supplierId', 'name mobile')
-        .sort({ billDate: -1 })
+        .populate('supplierId', 'name mobile phoneNo')
+        .sort({ billDate: -1, createdAt: -1 })
         .skip(skip)
-        .limit(parseInt(limit)),
+        .limit(limitNum),
       PurchaseBill.countDocuments(query),
     ]);
-    res.json({ purchases, total, page: parseInt(page), pages: Math.ceil(total / parseInt(limit)) });
+    res.json({ purchases, total, page: pageNum, pages: Math.max(1, Math.ceil(total / limitNum)) });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
 };
 

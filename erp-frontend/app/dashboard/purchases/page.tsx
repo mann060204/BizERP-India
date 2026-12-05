@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Topbar from '../../../components/layout/Topbar';
 import { purchasesApi } from '../../../lib/erp-api';
-import { Plus, Search, FileText, Loader2, CheckCircle, Clock, AlertCircle, XCircle, Printer } from 'lucide-react';
+import { Plus, Search, FileText, Loader2, CheckCircle, Clock, AlertCircle, XCircle, Printer, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ExportDropdown from '../../../components/shared/ExportDropdown';
 
@@ -18,6 +18,8 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; icon: any }>
   cancelled: { label: 'Cancelled',color: 'text-white bg-slate-500 font-bold shadow-sm border border-slate-600', icon: XCircle },
 };
 
+const ITEMS_PER_PAGE = 20;
+
 export default function PurchasesPage() {
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [loading, setLoading] = useState(true);
@@ -25,9 +27,15 @@ export default function PurchasesPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [summary, setSummary] = useState<any>({});
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalPurchases, setTotalPurchases] = useState(0);
 
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(searchQuery), 500);
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+      setCurrentPage(1);
+    }, 350);
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
@@ -35,17 +43,25 @@ export default function PurchasesPage() {
     const fetchData = async () => {
       setLoading(true);
       try {
+        const activeSearch = debouncedSearch.trim();
         const [purRes, sumRes] = await Promise.all([
-          purchasesApi.list({ status: statusFilter || undefined, search: debouncedSearch || undefined, limit: 50 }),
+          purchasesApi.list({
+            status: statusFilter || undefined,
+            search: activeSearch || undefined,
+            limit: activeSearch ? 500 : ITEMS_PER_PAGE,
+            page: activeSearch ? 1 : currentPage,
+          }),
           purchasesApi.summary(),
         ]);
         setPurchases(purRes.data.purchases);
+        setTotalPages(purRes.data.pages || 1);
+        setTotalPurchases(purRes.data.total || 0);
         setSummary(sumRes.data);
       } catch { toast.error('Failed to load purchases'); }
       finally { setLoading(false); }
     };
     fetchData();
-  }, [statusFilter, debouncedSearch]);
+  }, [statusFilter, debouncedSearch, currentPage]);
 
   const handleCancel = async (id: string, num: string) => {
     if (!confirm(`Cancel purchase bill ${num}?`)) return;
@@ -108,21 +124,31 @@ export default function PurchasesPage() {
         <div className="flex flex-col sm:flex-row justify-between gap-4">
           <div className="flex gap-2 flex-wrap">
             {[['', 'All'], ...Object.entries(STATUS_CONFIG).map(([k, v]) => [k, v.label])].map(([val, label]) => (
-              <button key={val} onClick={() => setStatusFilter(val)}
+              <button key={val} onClick={() => { setStatusFilter(val); setCurrentPage(1); }}
                 className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${statusFilter === val ? 'bg-primary text-white hover:bg-primary-hover border-transparent' : 'border-slate-200 text-slate-600 hover:text-slate-900 hover:border-[#D4D4D4]'}`}>
                 {label}
               </button>
             ))}
           </div>
-          <div className="relative w-full sm:w-72">
+          <div className="relative w-full sm:w-80">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input 
               type="text" 
-              placeholder="Search Supplier, Address, Bill No..." 
+              placeholder="Search Bill No, Supplier, Phone, Item..." 
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm"
+              className="w-full pl-9 pr-8 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                title="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -215,6 +241,55 @@ export default function PurchasesPage() {
                 </tbody>
               </table>
             </div>
+            {/* Pagination / Search Count */}
+            {debouncedSearch.trim() ? (
+              <div className="px-5 py-3 border-t border-slate-200 text-xs text-slate-500">
+                Showing all <span className="font-semibold text-slate-800">{purchases.length}</span> matching purchase bill{purchases.length === 1 ? '' : 's'} across all records
+                {totalPurchases > purchases.length ? ` (of ${totalPurchases} total)` : ''}
+              </div>
+            ) : totalPages > 1 && (
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-4 border-t border-slate-200">
+                <p className="text-xs text-slate-500">
+                  Showing <span className="font-semibold text-slate-700">{((currentPage - 1) * ITEMS_PER_PAGE) + 1}</span>–<span className="font-semibold text-slate-700">{Math.min(currentPage * ITEMS_PER_PAGE, totalPurchases)}</span> of <span className="font-semibold text-slate-700">{totalPurchases}</span> bills
+                </p>
+                <div className="flex items-center gap-1">
+                  <button onClick={() => setCurrentPage(1)} disabled={currentPage === 1} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 disabled:cursor-not-allowed transition" title="First page">
+                    <ChevronsLeft className="w-4 h-4" />
+                  </button>
+                  <button onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 disabled:cursor-not-allowed transition" title="Previous page">
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  {Array.from({ length: totalPages }, (_, i) => i + 1)
+                    .filter(p => p === 1 || p === totalPages || Math.abs(p - currentPage) <= 2)
+                    .reduce<(number | string)[]>((acc, p, i, arr) => {
+                      if (i > 0 && p - (arr[i - 1] as number) > 1) acc.push('...');
+                      acc.push(p);
+                      return acc;
+                    }, [])
+                    .map((p, i) =>
+                      typeof p === 'string' ? (
+                        <span key={`ellipsis-${i}`} className="px-1 text-slate-400 text-xs">...</span>
+                      ) : (
+                        <button
+                          key={p}
+                          onClick={() => setCurrentPage(p)}
+                          className={`min-w-[32px] h-8 rounded-lg text-xs font-medium transition ${
+                            currentPage === p ? 'bg-primary text-white shadow-md' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      )
+                    )}
+                  <button onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 disabled:cursor-not-allowed transition" title="Next page">
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                  <button onClick={() => setCurrentPage(totalPages)} disabled={currentPage === totalPages} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 disabled:cursor-not-allowed transition" title="Last page">
+                    <ChevronsRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </main>

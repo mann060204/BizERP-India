@@ -102,7 +102,7 @@ export const getCustomerLastPrice = async (req: AuthRequest, res: Response): Pro
 // GET /api/v1/invoices
 export const getInvoices = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { from, to, status, customerId, invoiceNumber, page = '1', limit = '20' } = req.query as any;
+    const { from, to, status, customerId, invoiceNumber, search, page = '1', limit = '20' } = req.query as any;
     const businessId = req.user!.businessId;
     const query: any = { businessId };
     if (status) query.status = status;
@@ -113,16 +113,61 @@ export const getInvoices = async (req: AuthRequest, res: Response): Promise<void
       if (from) query.invoiceDate.$gte = new Date(from);
       if (to) query.invoiceDate.$lte = new Date(to);
     }
-    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const term = String(search || '').trim();
+    if (term) {
+      const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = { $regex: escaped, $options: 'i' };
+      const matchingCustomers = await Customer.find({
+        businessId,
+        $or: [
+          { name: regex },
+          { mobile: regex },
+          { phoneNo: regex },
+          { contactPersonNumber: regex },
+          { tradeName: regex },
+          { gstin: regex },
+        ],
+      })
+        .select('_id')
+        .lean();
+
+      const orConditions: any[] = [
+        { invoiceNumber: regex },
+        { 'customerSnapshot.name': regex },
+        { 'customerSnapshot.mobile': regex },
+        { 'customerSnapshot.contactPersonNumber': regex },
+        { 'customerSnapshot.address': regex },
+        { 'customerSnapshot.gstin': regex },
+        { contactNo: regex },
+        { placeOfSupply: regex },
+        { soldBy: regex },
+        { paymentMode: regex },
+        { notes: regex },
+        { remarks: regex },
+        { 'lineItems.productName': regex },
+        { 'lineItems.batchNo': regex },
+      ];
+      if (matchingCustomers.length > 0) {
+        orConditions.push({ customerId: { $in: matchingCustomers.map((c: any) => c._id) } });
+      }
+      const numVal = Number(term);
+      if (!isNaN(numVal) && isFinite(numVal)) {
+        orConditions.push({ grandTotal: numVal }, { balance: numVal });
+      }
+      query.$or = orConditions;
+    }
+    const pageNum = Math.max(1, parseInt(page) || 1);
+    const limitNum = Math.max(1, Math.min(1000, parseInt(limit) || 20));
+    const skip = (pageNum - 1) * limitNum;
     const [invoices, total] = await Promise.all([
       Invoice.find(query)
-        .populate('customerId', 'name mobile')
+        .populate('customerId', 'name mobile phoneNo')
         .sort({ invoiceDate: -1, createdAt: -1 })
         .skip(skip)
-        .limit(parseInt(limit)),
+        .limit(limitNum),
       Invoice.countDocuments(query),
     ]);
-    res.json({ invoices, total, page: parseInt(page), pages: Math.ceil(total / parseInt(limit)) });
+    res.json({ invoices, total, page: pageNum, pages: Math.max(1, Math.ceil(total / limitNum)) });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
 };
 
