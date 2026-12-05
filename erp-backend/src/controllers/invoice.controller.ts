@@ -156,7 +156,7 @@ export const createInvoice = async (req: AuthRequest, res: Response): Promise<vo
     const {
       customerId, customerSnapshot, placeOfSupply, isInterState,
       lineItems, paymentMode, amountReceived, shippingCharge, dueDate, notes,
-      termsAndConditions, isReverseCharge, status, invoiceType, shippingAddress,
+      termsAndConditions, isReverseCharge, printDescription, status, invoiceType, shippingAddress,
       txnId, deliveryTerms, deliveryRemarks, paymentHistory,
       discountAmount, roundOff, invoiceDate, appliedSchemes
     } = req.body;
@@ -319,6 +319,7 @@ export const createInvoice = async (req: AuthRequest, res: Response): Promise<vo
       notes,
       termsAndConditions,
       isReverseCharge: !!isReverseCharge,
+      printDescription: !!printDescription,
       createdBy: req.user!.userId,
     });
 
@@ -359,7 +360,7 @@ export const updateInvoice = async (req: AuthRequest, res: Response): Promise<vo
     const {
       customerId, customerSnapshot, placeOfSupply, isInterState,
       lineItems, paymentMode, amountReceived, shippingCharge, dueDate, notes,
-      termsAndConditions, isReverseCharge, status, invoiceDate, invoiceType,
+      termsAndConditions, isReverseCharge, printDescription, status, invoiceDate, invoiceType,
       txnId, deliveryTerms, deliveryRemarks, paymentHistory,
       discountAmount, roundOff, appliedSchemes
     } = req.body;
@@ -471,6 +472,7 @@ export const updateInvoice = async (req: AuthRequest, res: Response): Promise<vo
         notes,
         termsAndConditions,
         isReverseCharge: !!isReverseCharge,
+        printDescription: printDescription !== undefined ? !!printDescription : existingInvoice.printDescription,
       },
       { new: true }
     );

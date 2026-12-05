@@ -3,6 +3,7 @@ import mongoose, { Document, Schema } from 'mongoose';
 export interface ILineItem {
   productId?: mongoose.Types.ObjectId;
   productName: string;
+  printName?: string;
   hsnCode?: string;
   batchNo?: string;
   batches?: { batchNo: string; quantity: number }[];
@@ -69,6 +70,7 @@ export interface IInvoice extends Document {
   soldBy?: string;
   txnId?: string;
   isReverseCharge: boolean;
+  printDescription?: boolean;
   irn?: string;
   irnDate?: Date;
   ewbNumber?: string;
@@ -88,6 +90,7 @@ export interface IInvoice extends Document {
 const LineItemSchema = new Schema<ILineItem>({
   productId: { type: Schema.Types.ObjectId, ref: 'Product' },
   productName: { type: String, required: true },
+  printName: String,
   hsnCode: String,
   batchNo: String,
   batches: [{
@@ -168,6 +171,7 @@ const InvoiceSchema = new Schema<IInvoice>(
     soldBy: String,
     txnId: String,
     isReverseCharge: { type: Boolean, default: false },
+    printDescription: { type: Boolean, default: false },
     irn: { type: String, trim: true },
     irnDate: { type: Date },
     ewbNumber: { type: String, trim: true },

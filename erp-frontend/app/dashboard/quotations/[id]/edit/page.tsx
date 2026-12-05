@@ -15,9 +15,9 @@ import QuickAddItemModal from '../../../../../components/modals/QuickAddItemModa
 import QuickAddCustomerModal from '../../../../../components/modals/QuickAddCustomerModal';
 
 interface Customer { _id: string; name: string; mobile?: string; gstin?: string; billingAddress?: string; priceCategory?: string; openingBalance?: number; currentBalance?: number; }
-interface Product { _id: string; name: string; sellingPrice: number; sellingPrice2?: number; sellingPrice3?: number; gstRate: number; hsnCode?: string; unit: string; secondaryUnit?: string; secSalePrice?: number; conversionRate?: number; isDefaultSecondaryUnit?: boolean; mrp?: number; location?: string; currentStock?: number; group?: string; brand?: string;  description?: string; printDescription?: boolean; }
+interface Product { _id: string; name: string; printName?: string; sellingPrice: number; sellingPrice2?: number; sellingPrice3?: number; gstRate: number; hsnCode?: string; unit: string; secondaryUnit?: string; secSalePrice?: number; conversionRate?: number; isDefaultSecondaryUnit?: boolean; mrp?: number; location?: string; currentStock?: number; group?: string; brand?: string;  description?: string; printDescription?: boolean; }
 interface LineItem { 
-  productId?: string; productName: string; hsnCode: string; batchNo: string; tag: string; description: string;
+  productId?: string; productName: string; printName?: string; hsnCode: string; batchNo: string; tag: string; description: string;
   quantity: number; unit: string; rate: number; mrp: number; discount: number; gstRate: number; cess: number;
   taxableAmount: number; cgst: number; sgst: number; igst: number; totalAmount: number; 
   primaryUnit?: string; secondaryUnit?: string; primaryRate?: number; sellingPrice2?: number; sellingPrice3?: number; secSalePrice?: number; conversionRate?: number;
@@ -42,6 +42,7 @@ export default function NewQuotationPage() {
 
   // Header State
   const [quotationType, setQuotationType] = useState('GST');
+  const [printDescription, setPrintDescription] = useState(false);
   const [quotationNumber, setQuotationNumber] = useState('EST-001');
   const [quotationDate, setQuotationDate] = useState(new Date().toISOString().split('T')[0]);
   const [dueDate, setDueDate] = useState(new Date().toISOString().split('T')[0]);
@@ -123,6 +124,7 @@ export default function NewQuotationPage() {
         
         const inv = iRes.quotation;
         setQuotationNumber(inv.quotationNumber);
+        setPrintDescription(Boolean(inv.printDescription));
         if (inv.quotationType) setQuotationType(inv.quotationType);
         else if (inv.quotationNumber.startsWith('NON-GST')) setQuotationType('NON-GST');
         else if (inv.quotationNumber.startsWith('GST')) setQuotationType('GST');
@@ -255,6 +257,8 @@ export default function NewQuotationPage() {
       ...prev,
       productId: p._id,
       productName: p.name,
+      printName: p.printName || '',
+      description: p.description || '',
       hsnCode: p.hsnCode || '',
       rate: initialRate,
       mrp: p.mrp || p.sellingPrice,
@@ -397,6 +401,7 @@ export default function NewQuotationPage() {
         placeOfSupply,
         isInterState,
         quotationType,
+        printDescription,
         lineItems,
         paymentMode: combinedPaymentMode,
         amountReceived: totalAmountReceived,
@@ -755,7 +760,7 @@ export default function NewQuotationPage() {
                     <div className="col-span-1 erp-grid-cell text-slate-600">{idx + 1}</div>
                     <div className="col-span-3 erp-grid-cell font-medium flex flex-col justify-center">
                       <div>
-                        {item.productName}
+                        {item.productName}{item.printName?.trim() ? <span className="ml-1.5 text-[10px] font-semibold text-indigo-600">(Print: {item.printName})</span> : null}
                         {item.tag && <span className="ml-2 text-[9px] bg-[#E2E8F0] px-1 rounded text-slate-600">{item.tag}</span>}
                       </div>
                       {item.description && <div className="text-[10px] text-slate-600 font-normal leading-tight mt-0.5">{item.description}</div>}
@@ -1045,8 +1050,19 @@ export default function NewQuotationPage() {
       <footer className="fixed bottom-0 left-0 right-0 h-12 bg-[#F1F5F9] border-t border-slate-200 flex items-center justify-between px-4 z-50">
         <div className="flex gap-4"></div>
         
-        <div className="text-xs font-mono text-slate-600">
-          Balance : <span className={balance > 0 ? 'text-red-500' : 'text-emerald-500'}>₹{balance.toFixed(2)}</span>
+        <div className="flex items-center gap-4">
+          <div className="text-xs font-mono text-slate-600">
+            Balance : <span className={balance > 0 ? 'text-red-500' : 'text-emerald-500'}>₹{balance.toFixed(2)}</span>
+          </div>
+          <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer select-none bg-white px-2.5 py-1 rounded border border-slate-200 hover:border-indigo-300 transition" title="If checked, item descriptions will be included when printing this quotation">
+            <input
+              type="checkbox"
+              checked={printDescription}
+              onChange={(e) => setPrintDescription(e.target.checked)}
+              className="w-3.5 h-3.5 accent-indigo-600 rounded"
+            />
+            Print Description
+          </label>
         </div>
 
         <div className="flex gap-2">

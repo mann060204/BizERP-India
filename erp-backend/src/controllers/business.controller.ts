@@ -33,7 +33,13 @@ export const updateBusinessProfile = async (req: AuthRequest, res: Response): Pr
     if (body.businessType !== undefined) updateData.businessType = body.businessType;
     if (body.enableManufacturing !== undefined) updateData.enableManufacturing = body.enableManufacturing;
     if (body.enableActualQty !== undefined) updateData.enableActualQty = body.enableActualQty;
+    if (body.inventorySequencing !== undefined) updateData.inventorySequencing = body.inventorySequencing;
     if (body.defaultInvoiceTaxType !== undefined) updateData.defaultInvoiceTaxType = body.defaultInvoiceTaxType;
+    if (body.defaultQuotationTaxType !== undefined) updateData.defaultQuotationTaxType = body.defaultQuotationTaxType;
+    if (body.defaultPurchaseTaxType !== undefined) updateData.defaultPurchaseTaxType = body.defaultPurchaseTaxType;
+    if (body.defaultPrintInvoiceDescription !== undefined) updateData.defaultPrintInvoiceDescription = !!body.defaultPrintInvoiceDescription;
+    if (body.defaultPrintQuotationDescription !== undefined) updateData.defaultPrintQuotationDescription = !!body.defaultPrintQuotationDescription;
+    if (body.defaultPlaceOfSupply !== undefined) updateData.defaultPlaceOfSupply = body.defaultPlaceOfSupply;
 
     // Invoice numbering
     if (body.invoicePrefix) updateData.invoicePrefix = body.invoicePrefix;

@@ -48,6 +48,14 @@ export default function PrintableInvoicePage() {
   const [loading, setLoading] = useState(true);
   const [copyType, setCopyType] = useState('Original Copy');
   const [printFormat, setPrintFormat] = useState('');
+  const [showDescription, setShowDescription] = useState(false);
+
+  const getPrintedName = (item: any) => {
+    const pName = typeof item?.printName === 'string' && item.printName.trim()
+      ? item.printName.trim()
+      : (typeof item?.productId?.printName === 'string' && item.productId.printName.trim() ? item.productId.printName.trim() : '');
+    return pName || item?.productName || '';
+  };
 
   useEffect(() => {
     const fetchData = async () => {
@@ -64,6 +72,7 @@ export default function PrintableInvoicePage() {
         const data = await res.json();
         setInvoice(data.invoice);
         setBusiness(data.business);
+        setShowDescription(Boolean(data.invoice?.printDescription));
         
         // Auto print after a short delay for rendering
         setTimeout(() => {
@@ -153,6 +162,10 @@ export default function PrintableInvoicePage() {
             <option value="A4">A4</option>
             <option value="POS">Thermal Receipt (POS)</option>
           </select>
+          <label className="flex items-center gap-1.5 text-xs bg-slate-700 px-2.5 py-1 rounded cursor-pointer select-none">
+            <input type="checkbox" checked={showDescription} onChange={e => setShowDescription(e.target.checked)} className="accent-blue-500" />
+            Print Description
+          </label>
           <button onClick={() => window.print()} className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-bold shadow transition">Print</button>
      <button onClick={() => handleSharePdf()} className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-sm font-bold shadow transition">Share PDF</button>
      
@@ -202,8 +215,8 @@ export default function PrintableInvoicePage() {
               {invoice.lineItems.map((item: any, idx: number) => (
                 <tr key={idx}>
                   <td className="py-1 pr-1">
-                    <span className="font-bold">{item.productName}</span>
-                    {item.description && <span className="block text-[10px] text-gray-700">{item.description}</span>}
+                    <span className="font-bold">{getPrintedName(item)}</span>
+                    {showDescription && item.description && <span className="block text-[10px] text-gray-700">{item.description}</span>}
                   </td>
                   <td className="py-1 text-right whitespace-nowrap">{item.quantity} x {item.rate}</td>
                   <td className="py-1 text-right font-bold">{(item.taxableAmount + item.cgst + item.sgst + item.igst).toFixed(2)}</td>
@@ -266,6 +279,10 @@ export default function PrintableInvoicePage() {
             <option value="A4">A4</option>
             <option value="POS">Thermal Receipt (POS)</option>
           </select>
+          <label className="flex items-center gap-1.5 text-xs bg-slate-700 px-2.5 py-1 rounded cursor-pointer select-none">
+            <input type="checkbox" checked={showDescription} onChange={e => setShowDescription(e.target.checked)} className="accent-blue-500" />
+            Print Description
+          </label>
           <button onClick={() => window.print()} className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-bold shadow transition">Print</button>
      <button onClick={() => handleSharePdf()} className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-sm font-bold shadow transition">Share PDF</button>
      
@@ -370,8 +387,8 @@ export default function PrintableInvoicePage() {
                     <tr key={idx} className="align-top border-b border-gray-200">
                       <td className="border-r-2 border-gray-800 px-1 py-1">{idx + 1}</td>
                       <td className="border-r-2 border-gray-800 px-1 py-1 text-left">
-                        <span className="font-bold text-gray-900">{item.productName?.toUpperCase()}</span>
-                        {item.description && <span className="block text-[8px] text-gray-500">{item.description.toUpperCase()}</span>}
+                        <span className="font-bold text-gray-900">{getPrintedName(item).toUpperCase()}</span>
+                        {showDescription && item.description && <span className="block text-[8px] text-gray-500">{item.description.toUpperCase()}</span>}
                       </td>
                       {!isNonGst && <td className="border-r-2 border-gray-800 px-1 py-1">{item.hsnCode || '-'}</td>}
                       <td className="border-r-2 border-gray-800 px-1 py-1">{item.quantity} {item.unit}</td>

@@ -19,6 +19,7 @@ router.get('/invoice/:id', async (req, res) => {
 
     const invoice = await Invoice.findById(id)
       .populate('customerId', 'name mobile email gstin billingAddress')
+      .populate('lineItems.productId', 'name printName description')
       .populate('createdBy', 'name');
       
     if (!invoice) {
@@ -53,6 +54,7 @@ router.get('/quotation/:id', async (req, res) => {
 
     const quotation = await Quotation.findById(id)
       .populate('customerId', 'name mobile email gstin billingAddress')
+      .populate('lineItems.productId', 'name printName description')
       .populate('createdBy', 'name');
       
     if (!quotation) {

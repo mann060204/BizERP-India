@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import Topbar from '../../../components/layout/Topbar';
 import { businessApi, dataApi, financialYearApi } from '../../../lib/erp-api';
-import { Loader2, Save, Building2, ShieldCheck, FileText, Package, X, Download, Upload, Trash2, AlertTriangle, CalendarDays, Palette, Check } from 'lucide-react';
+import { Loader2, Save, Building2, ShieldCheck, FileText, Package, X, Download, Upload, Trash2, AlertTriangle, CalendarDays, Palette, Check, SlidersHorizontal, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
 import DocumentSequencesTab from './components/DocumentSequencesTab';
 import { applyTheme, getStoredTheme, THEMES, type Theme } from '../../../components/ThemeProvider';
@@ -19,11 +19,13 @@ const THEME_CONFIG = [
 
 
 
+const INDIAN_STATES = ['Andhra Pradesh','Assam','Bihar','Chhattisgarh','Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jharkhand','Karnataka','Kerala','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal'];
+
 export default function SettingsPage() {
   const [form, setForm] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState<'business' | 'sequences' | 'application'>('business');
+  const [activeTab, setActiveTab] = useState<'business' | 'preferences' | 'sequences' | 'application'>('business');
   const [currentTheme, setCurrentTheme] = useState<Theme>('indigo');
   const [currentDateFormat, setCurrentDateFormat] = useState<DateFormat>('DD/MM/YYYY');
   
@@ -96,6 +98,11 @@ export default function SettingsPage() {
         productBrands: form.productBrands || [],
         inventorySequencing: form.inventorySequencing || 'FIFO',
         defaultInvoiceTaxType: form.defaultInvoiceTaxType || 'ASK',
+        defaultQuotationTaxType: form.defaultQuotationTaxType || 'GST',
+        defaultPurchaseTaxType: form.defaultPurchaseTaxType || 'GST',
+        defaultPrintInvoiceDescription: !!form.defaultPrintInvoiceDescription,
+        defaultPrintQuotationDescription: !!form.defaultPrintQuotationDescription,
+        defaultPlaceOfSupply: form.defaultPlaceOfSupply || 'Gujarat',
         enableManufacturing: form.enableManufacturing || false,
         enableActualQty: form.enableActualQty || false
       });
@@ -216,7 +223,7 @@ export default function SettingsPage() {
             <h2 className="text-xl font-bold text-slate-900">Settings</h2>
             <p className="text-slate-600 text-sm mt-0.5">Manage your business and application preferences</p>
           </div>
-          {activeTab === 'business' && (
+          {(activeTab === 'business' || activeTab === 'preferences') && (
             <button onClick={handleSave} disabled={saving} className="px-5 py-2.5 rounded-xl bg-primary text-white hover:bg-primary-hover font-semibold text-sm hover:opacity-90 transition flex items-center gap-2 shadow-lg shadow-white/10/30 disabled:opacity-60">
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Save Changes
             </button>
@@ -225,6 +232,7 @@ export default function SettingsPage() {
 
         <div className="flex gap-6 border-b border-slate-200 overflow-x-auto whitespace-nowrap hide-scrollbar">
           <button onClick={() => setActiveTab('business')} className={`pb-3 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'business' ? 'border-primary text-primary-hover' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>Business Profile</button>
+          <button onClick={() => setActiveTab('preferences')} className={`pb-3 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'preferences' ? 'border-primary text-primary-hover' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>Preferences</button>
           <button onClick={() => setActiveTab('sequences')} className={`pb-3 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'sequences' ? 'border-primary text-primary-hover' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>Document Sequences</button>
           <button onClick={() => setActiveTab('application')} className={`pb-3 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'application' ? 'border-primary text-primary-hover' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>Application Settings</button>
         </div>
@@ -446,6 +454,192 @@ export default function SettingsPage() {
             </div>
               
 
+          </div>
+        ) : activeTab === 'preferences' ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            {/* Default Document Tax Types */}
+            <div className="glass rounded-2xl p-6 border border-slate-200 space-y-5 shadow-sm">
+              <div className="flex items-center gap-2.5 border-b border-slate-200 pb-3">
+                <SlidersHorizontal className="w-5 h-5 text-primary" />
+                <div>
+                  <h3 className="font-semibold text-slate-900">Default Tax Type Preferences</h3>
+                  <p className="text-[11px] text-slate-500">Choose whether each document opens as GST, Non-GST, or asks every time</p>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Default Sales Invoice Type</label>
+                  <select
+                    value={form.defaultInvoiceTaxType || 'ASK'}
+                    onChange={e => setForm({ ...form, defaultInvoiceTaxType: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-primary text-sm font-medium transition"
+                  >
+                    <option value="ASK">Ask Every Time</option>
+                    <option value="GST">GST Invoice (Default)</option>
+                    <option value="NON-GST">Non-GST Invoice (Bill of Supply)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Default Quotation Type</label>
+                  <select
+                    value={form.defaultQuotationTaxType || 'GST'}
+                    onChange={e => setForm({ ...form, defaultQuotationTaxType: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-primary text-sm font-medium transition"
+                  >
+                    <option value="GST">GST Quotation (Default)</option>
+                    <option value="NON-GST">Non-GST Quotation</option>
+                    <option value="ASK">Ask Every Time</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Default Purchase Bill Type</label>
+                  <select
+                    value={form.defaultPurchaseTaxType || 'GST'}
+                    onChange={e => setForm({ ...form, defaultPurchaseTaxType: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-primary text-sm font-medium transition"
+                  >
+                    <option value="GST">GST Purchase Bill (Default)</option>
+                    <option value="Non-GST">Non-GST Purchase Bill</option>
+                    <option value="ASK">Ask Every Time</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Default Place of Supply (State)</label>
+                  <select
+                    value={form.defaultPlaceOfSupply || 'Gujarat'}
+                    onChange={e => setForm({ ...form, defaultPlaceOfSupply: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-primary text-sm font-medium transition"
+                  >
+                    {INDIAN_STATES.map(s => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Print & Item Display Preferences */}
+            <div className="glass rounded-2xl p-6 border border-slate-200 space-y-5 shadow-sm">
+              <div className="flex items-center gap-2.5 border-b border-slate-200 pb-3">
+                <Printer className="w-5 h-5 text-indigo-600" />
+                <div>
+                  <h3 className="font-semibold text-slate-900">Print &amp; Description Preferences</h3>
+                  <p className="text-[11px] text-slate-500">Control item description printing &amp; print template defaults</p>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Default Invoice Print Template</label>
+                  <select
+                    value={form.invoiceTemplate || 'A4'}
+                    onChange={e => setForm({ ...form, invoiceTemplate: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-primary text-sm font-medium transition"
+                  >
+                    <option value="A4">A4 Standard Format</option>
+                    <option value="POS">Thermal Receipt (POS)</option>
+                  </select>
+                </div>
+
+                <label className="flex items-center justify-between p-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
+                  <div>
+                    <span className="text-sm font-semibold text-slate-800 block">Print Description in Invoices (Default)</span>
+                    <span className="text-[11px] text-slate-500">Pre-check &quot;Print Description&quot; on new invoices; can still be toggled per invoice</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, defaultPrintInvoiceDescription: !form.defaultPrintInvoiceDescription })}
+                    className={`relative w-11 h-6 rounded-full transition-colors flex-shrink-0 ${form.defaultPrintInvoiceDescription ? 'bg-primary' : 'bg-slate-300'}`}
+                  >
+                    <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${form.defaultPrintInvoiceDescription ? 'translate-x-5' : 'translate-x-0'}`} />
+                  </button>
+                </label>
+
+                <label className="flex items-center justify-between p-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
+                  <div>
+                    <span className="text-sm font-semibold text-slate-800 block">Print Description in Quotations (Default)</span>
+                    <span className="text-[11px] text-slate-500">Pre-check &quot;Print Description&quot; on new quotations; can still be toggled per quotation</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, defaultPrintQuotationDescription: !form.defaultPrintQuotationDescription })}
+                    className={`relative w-11 h-6 rounded-full transition-colors flex-shrink-0 ${form.defaultPrintQuotationDescription ? 'bg-primary' : 'bg-slate-300'}`}
+                  >
+                    <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${form.defaultPrintQuotationDescription ? 'translate-x-5' : 'translate-x-0'}`} />
+                  </button>
+                </label>
+
+                <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-100 text-xs text-indigo-900">
+                  <p className="font-semibold">Item Print Name Rule</p>
+                  <p className="text-[11px] text-indigo-800/80 mt-0.5 leading-relaxed">
+                    When printing an Invoice or Quotation, if a Product has a <strong>Print Name</strong> saved, the Print Name will be printed automatically. If Print Name is blank, the original Product Name is shown.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Workflow & Inventory Preferences */}
+            <div className="glass rounded-2xl p-6 border border-slate-200 space-y-4 shadow-sm lg:col-span-2">
+              <div className="flex items-center gap-2.5 border-b border-slate-200 pb-3">
+                <Package className="w-5 h-5 text-emerald-600" />
+                <h3 className="font-semibold text-slate-900">Inventory, Manufacturing &amp; Terms Defaults</h3>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Default Batch Allocation Algorithm</label>
+                  <select
+                    value={form.inventorySequencing || 'FIFO'}
+                    onChange={e => setForm({ ...form, inventorySequencing: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-primary text-sm font-medium transition"
+                  >
+                    <option value="FIFO">FIFO (First In, First Out)</option>
+                    <option value="FEFO">FEFO (First Expiring, First Out)</option>
+                    <option value="LIFO">LIFO (Last In, First Out)</option>
+                  </select>
+                </div>
+
+                <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
+                  <div>
+                    <span className="text-sm font-semibold text-slate-800 block">Enable Actual &amp; Billed Qty</span>
+                    <span className="text-[11px] text-slate-500">Show separate Actual Qty and Billed Qty columns on sales invoices</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, enableActualQty: !form.enableActualQty })}
+                    className={`relative w-11 h-6 rounded-full transition-colors flex-shrink-0 ${form.enableActualQty ? 'bg-primary' : 'bg-slate-300'}`}
+                  >
+                    <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${form.enableActualQty ? 'translate-x-5' : 'translate-x-0'}`} />
+                  </button>
+                </label>
+
+                <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
+                  <div>
+                    <span className="text-sm font-semibold text-slate-800 block">Enable Manufacturing Module</span>
+                    <span className="text-[11px] text-slate-500">Enable BOM, Batch Manufacturing &amp; Production Orders</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, enableManufacturing: !form.enableManufacturing })}
+                    className={`relative w-11 h-6 rounded-full transition-colors flex-shrink-0 ${form.enableManufacturing ? 'bg-primary' : 'bg-slate-300'}`}
+                  >
+                    <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${form.enableManufacturing ? 'translate-x-5' : 'translate-x-0'}`} />
+                  </button>
+                </label>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Default Terms &amp; Conditions</label>
+                  <textarea
+                    value={form.termsAndConditions || ''}
+                    onChange={e => setForm({ ...form, termsAndConditions: e.target.value })}
+                    placeholder="Default terms printed on invoices and quotations..."
+                    className="w-full h-24 resize-none px-3 py-2 rounded-lg bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-primary text-sm transition"
+                  />
+                </div>
+              </div>
+            </div>
           </div>
         ) : activeTab === 'sequences' ? (
           <DocumentSequencesTab initialSequences={form.documentSequences} onUpdate={() => {}} />

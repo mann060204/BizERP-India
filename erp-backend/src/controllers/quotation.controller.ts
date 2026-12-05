@@ -173,6 +173,7 @@ export const convertToInvoice = async (req: Request, res: Response) => {
       lineItems: quotation.lineItems.map(item => ({
         productId: item.productId,
         productName: item.productName,
+        printName: item.printName,
         hsnCode: item.hsnCode,
         batchNo: item.batchNo,
         tag: item.tag,
@@ -209,6 +210,7 @@ export const convertToInvoice = async (req: Request, res: Response) => {
       soldBy: quotation.soldBy,
       txnId: quotation.txnId,
       isReverseCharge: quotation.isReverseCharge,
+      printDescription: !!quotation.printDescription,
       notes: quotation.notes,
       remarks: quotation.remarks,
       deliveryTerms: quotation.deliveryTerms,

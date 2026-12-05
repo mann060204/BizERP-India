@@ -16,9 +16,9 @@ import QuickAddCustomerModal from '../../../../../components/modals/QuickAddCust
 import ManualBatchSelectModal from '../../../../../components/modals/ManualBatchSelectModal';
 
 interface Customer { _id: string; name: string; mobile?: string; gstin?: string; billingAddress?: string; priceCategory?: string; openingBalance?: number; currentBalance?: number; }
-interface Product { _id: string; name: string; sellingPrice: number; sellingPrice2?: number; sellingPrice3?: number; gstRate: number; hsnCode?: string; unit: string; secondaryUnit?: string; secSalePrice?: number; conversionRate?: number; isDefaultSecondaryUnit?: boolean; mrp?: number; location?: string; currentStock?: number; group?: string; brand?: string; batches?: any[]; availableBatches?: any[];  description?: string; printDescription?: boolean; }
+interface Product { _id: string; name: string; printName?: string; sellingPrice: number; sellingPrice2?: number; sellingPrice3?: number; gstRate: number; hsnCode?: string; unit: string; secondaryUnit?: string; secSalePrice?: number; conversionRate?: number; isDefaultSecondaryUnit?: boolean; mrp?: number; location?: string; currentStock?: number; group?: string; brand?: string; batches?: any[]; availableBatches?: any[]; description?: string; printDescription?: boolean; }
 interface LineItem { 
-  productId?: string; productName: string; hsnCode: string; batchNo: string; tag: string; description: string;
+  productId?: string; productName: string; printName?: string; hsnCode: string; batchNo: string; tag: string; description: string;
   quantity: number; actualQty?: number; unit: string; rate: number; mrp: number; discount: number; gstRate: number; cess: number;
   taxableAmount: number; cgst: number; sgst: number; igst: number; totalAmount: number; 
   primaryUnit?: string; secondaryUnit?: string; primaryRate?: number; sellingPrice2?: number; sellingPrice3?: number; secSalePrice?: number; conversionRate?: number;
@@ -45,6 +45,7 @@ export default function EditInvoicePage() {
 
   // Header State
   const [invoiceType, setInvoiceType] = useState('GST');
+  const [printDescription, setPrintDescription] = useState(false);
   const [invoiceNumber, setInvoiceNumber] = useState('GST-001');
   // FY date range — clamped to selected financial year
   const [fyDateRange, setFyDateRange] = useState<{ min: string; max: string; default: string } | null>(null);
@@ -174,6 +175,7 @@ export default function EditInvoicePage() {
         
         const inv = iRes.data.invoice;
         setInvoiceNumber(inv.invoiceNumber);
+        setPrintDescription(Boolean(inv.printDescription));
         if (inv.invoiceType) setInvoiceType(inv.invoiceType);
         else if (inv.invoiceNumber.startsWith('NON-GST')) setInvoiceType('NON-GST');
         else if (inv.invoiceNumber.startsWith('GST')) setInvoiceType('GST');
@@ -374,6 +376,8 @@ export default function EditInvoicePage() {
       ...prev,
       productId: p._id,
       productName: p.name,
+      printName: p.printName || '',
+      description: p.description || '',
       hsnCode: p.hsnCode || '',
       batchNo: initialBatchNo,
       rate: initialRate,
@@ -598,6 +602,7 @@ export default function EditInvoicePage() {
         placeOfSupply,
         isInterState,
         invoiceType,
+        printDescription,
         discountAmount: globalDiscountAmount,
         lineItems,
         paymentMode: combinedPaymentMode,
@@ -1031,7 +1036,7 @@ export default function EditInvoicePage() {
                   <div key={idx} className="grid grid-cols-12 erp-grid-row group">
                     <div className="col-span-1 erp-grid-cell text-slate-600">{idx + 1}</div>
                     <div className="col-span-3 erp-grid-cell font-medium flex items-center overflow-hidden whitespace-nowrap">
-                      <span className="truncate" title={item.productName}>{item.productName}</span>
+                      <span className="truncate" title={item.productName}>{item.productName}{item.printName?.trim() ? <span className="ml-1.5 text-[10px] font-semibold text-indigo-600">(Print: {item.printName})</span> : null}</span>
                       {item.tag && <span className="ml-1 text-[9px] bg-[#E2E8F0] px-1 rounded text-slate-600 whitespace-nowrap">{item.tag}</span>}
                       {item.batches && item.batches.length > 0 ? (
                         <span className="ml-1 text-[9px] text-slate-500 border border-slate-200 rounded px-1 whitespace-nowrap" title={item.batches.map(b => `${b.batchNo} (${b.quantity})`).join(', ')}>
@@ -1381,8 +1386,19 @@ export default function EditInvoicePage() {
       <footer className="fixed bottom-0 left-0 right-0 h-12 bg-[#F1F5F9] border-t border-slate-200 flex items-center justify-between px-4 z-50">
         <div className="flex gap-4"></div>
         
-        <div className="text-xs font-mono text-slate-600">
-          Balance : <span className={balance > 0 ? 'text-red-500' : 'text-emerald-500'}>₹{balance.toFixed(2)}</span>
+        <div className="flex items-center gap-4">
+          <div className="text-xs font-mono text-slate-600">
+            Balance : <span className={balance > 0 ? 'text-red-500' : 'text-emerald-500'}>₹{balance.toFixed(2)}</span>
+          </div>
+          <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer select-none bg-white px-2.5 py-1 rounded border border-slate-200 hover:border-indigo-300 transition" title="If checked, item descriptions will be included when printing this invoice">
+            <input
+              type="checkbox"
+              checked={printDescription}
+              onChange={(e) => setPrintDescription(e.target.checked)}
+              className="w-3.5 h-3.5 accent-indigo-600 rounded"
+            />
+            Print Description
+          </label>
         </div>
 
         <div className="flex gap-2">

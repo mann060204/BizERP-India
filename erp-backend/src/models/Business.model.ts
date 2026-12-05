@@ -77,6 +77,11 @@ export interface IBusiness extends Document {
   enableActualQty: boolean;
   cashInHand: number;
   defaultInvoiceTaxType?: 'GST' | 'NON-GST' | 'ASK';
+  defaultQuotationTaxType?: 'GST' | 'NON-GST' | 'ASK';
+  defaultPurchaseTaxType?: 'GST' | 'Non-GST' | 'ASK';
+  defaultPrintInvoiceDescription?: boolean;
+  defaultPrintQuotationDescription?: boolean;
+  defaultPlaceOfSupply?: string;
   isLocked: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -184,6 +189,19 @@ const BusinessSchema = new Schema<IBusiness>(
       enum: ['GST', 'NON-GST', 'ASK'],
       default: 'ASK'
     },
+    defaultQuotationTaxType: {
+      type: String,
+      enum: ['GST', 'NON-GST', 'ASK'],
+      default: 'GST'
+    },
+    defaultPurchaseTaxType: {
+      type: String,
+      enum: ['GST', 'Non-GST', 'ASK'],
+      default: 'GST'
+    },
+    defaultPrintInvoiceDescription: { type: Boolean, default: false },
+    defaultPrintQuotationDescription: { type: Boolean, default: false },
+    defaultPlaceOfSupply: { type: String, default: 'Gujarat' },
     documentSequences: {
       type: Map,
       of: new Schema({

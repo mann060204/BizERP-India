@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import Topbar from '../../../../components/layout/Topbar';
 import { suppliersApi, productsApi, purchasesApi, businessApi, inventoryApi } from '../../../../lib/erp-api';
 import { formatAccountingBalance } from '@/lib/utils';
-import { ChevronDown, Loader2, Plus, ArrowRight, X, Edit, Trash2, Search, Save, Printer, RotateCcw, Calculator, Bell, Truck, Barcode, Pencil } from 'lucide-react';
+import { ChevronDown, Loader2, Plus, ArrowRight, X, Edit, Trash2, Search, Save, Printer, RotateCcw, Calculator, Bell, Truck, Barcode, Pencil, FileText } from 'lucide-react';
 import toast from 'react-hot-toast';
 import QuickAddItemModal from '../../../../components/modals/QuickAddItemModal';
 import QuickAddSupplierModal from '../../../../components/modals/QuickAddSupplierModal';
@@ -54,6 +54,7 @@ export default function NewPurchasePage() {
 
   // Header State
   const [purchaseType, setPurchaseType] = useState('GST');
+  const [showTaxTypeModal, setShowTaxTypeModal] = useState(false);
   const [billDate, setBillDate] = useState('');
   const [supplierId, setSupplierId] = useState('');
   const [supplierSearch, setSupplierSearch] = useState('');
@@ -158,6 +159,16 @@ export default function NewPurchasePage() {
         }
         setProducts(pRes.data.products);
         setBanks(banksRes.accounts || []);
+        if (bRes.data?.business?.defaultPlaceOfSupply) {
+          setPlaceOfSupply(bRes.data.business.defaultPlaceOfSupply);
+        }
+        const bizPurType = bRes.data?.business?.defaultPurchaseTaxType || 'GST';
+        if (bizPurType === 'ASK') {
+          setPurchaseType('');
+          setShowTaxTypeModal(true);
+        } else {
+          setPurchaseType(bizPurType);
+        }
         const bizUnits = bRes.data?.business?.units;
         if (bizUnits && bizUnits.length > 0) {
           setUnits(bizUnits);
@@ -329,6 +340,11 @@ export default function NewPurchasePage() {
   const balance = round2(grandTotal - amountPaid);
 
   const handleSave = async (saveStatus: 'draft' | 'received' | 'paid', printAfterSave: boolean = false) => {
+    if (!purchaseType) {
+      toast.error('Please select a Purchase Type (GST / Non-GST) first');
+      setShowTaxTypeModal(true);
+      return;
+    }
     if (!billNumber.trim()) { toast.error('Purchase Bill No. is required'); return; }
     if (lineItems.length === 0) { toast.error('Add at least one item'); return; }
     
@@ -415,6 +431,62 @@ export default function NewPurchasePage() {
   return (
     <div className="flex flex-col h-screen bg-slate-50 text-slate-900 font-sans overflow-hidden">
       <Topbar title="NEW PURCHASE BILL" />
+      {showTaxTypeModal && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden ring-1 ring-slate-200">
+            <div className="p-6 border-b border-slate-100 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+                <FileText className="w-5 h-5 text-primary" />
+              </div>
+              <div>
+                <h3 className="text-lg font-semibold text-slate-900">Select Purchase Bill Type</h3>
+                <p className="text-sm text-slate-500 mt-0.5">Choose how to record this purchase bill</p>
+              </div>
+            </div>
+            <div className="p-6 space-y-4">
+              <label
+                onClick={() => setPurchaseType('GST')}
+                className={`flex items-start gap-4 p-4 rounded-xl border-2 cursor-pointer transition-all ${purchaseType === 'GST' ? 'border-primary bg-primary/5 shadow-sm' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'}`}
+              >
+                <div className="mt-1 flex-shrink-0">
+                  <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${purchaseType === 'GST' ? 'border-primary' : 'border-slate-300'}`}>
+                    {purchaseType === 'GST' && <div className="w-2.5 h-2.5 rounded-full bg-primary" />}
+                  </div>
+                </div>
+                <div>
+                  <div className="font-semibold text-slate-900">GST Purchase Bill</div>
+                  <div className="text-xs text-slate-500 mt-1">Input tax credit enabled with CGST / SGST / IGST breakdown.</div>
+                </div>
+              </label>
+              <label
+                onClick={() => setPurchaseType('Non-GST')}
+                className={`flex items-start gap-4 p-4 rounded-xl border-2 cursor-pointer transition-all ${purchaseType === 'Non-GST' ? 'border-emerald-500 bg-emerald-50 shadow-sm' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'}`}
+              >
+                <div className="mt-1 flex-shrink-0">
+                  <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${purchaseType === 'Non-GST' ? 'border-emerald-500' : 'border-slate-300'}`}>
+                    {purchaseType === 'Non-GST' && <div className="w-2.5 h-2.5 rounded-full bg-emerald-500" />}
+                  </div>
+                </div>
+                <div>
+                  <div className="font-semibold text-slate-900">Non-GST Purchase Bill</div>
+                  <div className="text-xs text-slate-500 mt-1">No GST taxes applied on items.</div>
+                </div>
+              </label>
+            </div>
+            <div className="p-5 border-t border-slate-100 bg-slate-50 flex justify-end gap-3">
+              <button type="button" onClick={() => router.back()} className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-900">Cancel</button>
+              <button
+                type="button"
+                disabled={!purchaseType}
+                onClick={() => { if (purchaseType) setShowTaxTypeModal(false); }}
+                className="px-6 py-2 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary-hover disabled:opacity-50"
+              >
+                Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex px-4 pt-2 border-b border-slate-200 bg-[#F1F5F9] gap-1">

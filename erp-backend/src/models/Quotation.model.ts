@@ -3,6 +3,7 @@ import mongoose, { Document, Schema } from 'mongoose';
 export interface ILineItem {
   productId?: mongoose.Types.ObjectId;
   productName: string;
+  printName?: string;
   hsnCode?: string;
   batchNo?: string;
   tag?: string;
@@ -54,6 +55,7 @@ export interface IQuotation extends Document {
   soldBy?: string;
   txnId?: string;
   isReverseCharge: boolean;
+  printDescription?: boolean;
   createdBy: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -62,6 +64,7 @@ export interface IQuotation extends Document {
 const LineItemSchema = new Schema<ILineItem>({
   productId: { type: Schema.Types.ObjectId, ref: 'Product' },
   productName: { type: String, required: true },
+  printName: String,
   hsnCode: String,
   batchNo: String,
   tag: String,
@@ -123,6 +126,7 @@ const InvoiceSchema = new Schema<IQuotation>(
     soldBy: String,
     txnId: String,
     isReverseCharge: { type: Boolean, default: false },
+    printDescription: { type: Boolean, default: false },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   },
   { timestamps: true }

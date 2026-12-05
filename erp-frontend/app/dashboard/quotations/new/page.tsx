@@ -8,16 +8,16 @@ import { formatAccountingBalance } from '@/lib/utils';
 import { 
   Plus, Trash2, Search, Loader2, Save, CheckCircle, 
   Printer, RotateCcw, Calculator, Bell, Truck, Wallet, Hand, X, 
-  Calendar, ChevronDown, User, MapPin, CreditCard, Tag as TagIcon, Pencil, UserPlus
+  Calendar, ChevronDown, User, MapPin, CreditCard, Tag as TagIcon, Pencil, UserPlus, FileText
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import QuickAddItemModal from '../../../../components/modals/QuickAddItemModal';
 import QuickAddCustomerModal from '../../../../components/modals/QuickAddCustomerModal';
 
 interface Customer { _id: string; name: string; mobile?: string; gstin?: string; billingAddress?: string; priceCategory?: string; openingBalance?: number; currentBalance?: number; }
-interface Product { _id: string; name: string; sellingPrice: number; sellingPrice2?: number; sellingPrice3?: number; gstRate: number; hsnCode?: string; unit: string; secondaryUnit?: string; secSalePrice?: number; conversionRate?: number; isDefaultSecondaryUnit?: boolean; mrp?: number; location?: string; currentStock?: number; group?: string; brand?: string;  description?: string; printDescription?: boolean; }
+interface Product { _id: string; name: string; printName?: string; sellingPrice: number; sellingPrice2?: number; sellingPrice3?: number; gstRate: number; hsnCode?: string; unit: string; secondaryUnit?: string; secSalePrice?: number; conversionRate?: number; isDefaultSecondaryUnit?: boolean; mrp?: number; location?: string; currentStock?: number; group?: string; brand?: string;  description?: string; printDescription?: boolean; }
 interface LineItem { 
-  productId?: string; productName: string; hsnCode: string; batchNo: string; tag: string; description: string;
+  productId?: string; productName: string; printName?: string; hsnCode: string; batchNo: string; tag: string; description: string;
   quantity: number; unit: string; rate: number; mrp: number; discount: number; discountAmount?: number; discountType?: string; gstRate: number; cess: number;
   taxableAmount: number; cgst: number; sgst: number; igst: number; totalAmount: number; 
   primaryUnit?: string; secondaryUnit?: string; primaryRate?: number; sellingPrice2?: number; sellingPrice3?: number; secSalePrice?: number; conversionRate?: number;
@@ -41,6 +41,8 @@ export default function NewQuotationPage() {
 
   // Header State
   const [quotationType, setQuotationType] = useState('GST');
+  const [showTaxTypeModal, setShowTaxTypeModal] = useState(false);
+  const [printDescription, setPrintDescription] = useState(false);
   const [quotationNumber, setQuotationNumber] = useState('EST-001');
   const [quotationDate, setQuotationDate] = useState(new Date().toISOString().split('T')[0]);
   const [dueDate, setDueDate] = useState(new Date().toISOString().split('T')[0]);
@@ -142,6 +144,17 @@ export default function NewQuotationPage() {
         if (bizUnits && bizUnits.length > 0) setUnits(bizUnits);
         const bizDiscounts = bRes.data?.business?.discountSchemes || [];
         setDiscountSchemes(bizDiscounts.filter((d: any) => d.isActive));
+        setPrintDescription(Boolean(bRes.data?.business?.defaultPrintQuotationDescription));
+        if (bRes.data?.business?.defaultPlaceOfSupply) {
+          setPlaceOfSupply(bRes.data.business.defaultPlaceOfSupply);
+        }
+        const bizQtnType = bRes.data?.business?.defaultQuotationTaxType || 'GST';
+        if (bizQtnType === 'ASK') {
+          setQuotationType('');
+          setShowTaxTypeModal(true);
+        } else {
+          setQuotationType(bizQtnType);
+        }
       } catch (err) {
         toast.error('Failed to load data');
       } finally {
@@ -177,7 +190,10 @@ export default function NewQuotationPage() {
   };
 
   const filteredCustomers = customers.filter(c => c?.name?.toLowerCase().includes(customerSearch.toLowerCase()));
-  const filteredProducts = products.filter(p => p?.name?.toLowerCase().includes(itemSearch.toLowerCase()));
+  const filteredProducts = products.filter(p =>
+    p?.name?.toLowerCase().includes(itemSearch.toLowerCase()) ||
+    p?.printName?.toLowerCase().includes(itemSearch.toLowerCase())
+  );
 
   const uniqueGroups = Array.from(new Set(products.map(p => p.group).filter(Boolean))) as string[];
   const uniqueBrands = Array.from(new Set(products.map(p => p.brand).filter(Boolean))) as string[];
@@ -227,6 +243,8 @@ export default function NewQuotationPage() {
       ...prev,
       productId: p._id,
       productName: p.name,
+      printName: p.printName || '',
+      description: p.description || '',
       hsnCode: p.hsnCode || '',
       rate: initialRate,
       mrp: p.mrp || p.sellingPrice,
@@ -276,6 +294,7 @@ export default function NewQuotationPage() {
   };
 
   useEffect(() => {
+    if (!quotationType) return;
     setLineItems(prev => prev.map(item => calculateItem(item, quotationType, isInterState)));
     // Fetch next quotation number based on type
     quotationsApi.getNextNumber(quotationType as 'GST' | 'NON-GST')
@@ -363,6 +382,7 @@ export default function NewQuotationPage() {
         placeOfSupply,
         isInterState,
         quotationType,
+        printDescription,
         lineItems,
         txnId: combinedTxnId,
         shippingCharge,
@@ -403,6 +423,62 @@ export default function NewQuotationPage() {
   return (
     <div className="flex flex-col h-screen bg-slate-50 text-slate-900 font-sans overflow-hidden">
       <Topbar title="New Quotation" />
+      {showTaxTypeModal && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden ring-1 ring-slate-200">
+            <div className="p-6 border-b border-slate-100 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+                <FileText className="w-5 h-5 text-primary" />
+              </div>
+              <div>
+                <h3 className="text-lg font-semibold text-slate-900">Select Quotation Type</h3>
+                <p className="text-sm text-slate-500 mt-0.5">Choose how to generate this quotation</p>
+              </div>
+            </div>
+            <div className="p-6 space-y-4">
+              <label
+                onClick={() => setQuotationType('GST')}
+                className={`flex items-start gap-4 p-4 rounded-xl border-2 cursor-pointer transition-all ${quotationType === 'GST' ? 'border-primary bg-primary/5 shadow-sm' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'}`}
+              >
+                <div className="mt-1 flex-shrink-0">
+                  <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${quotationType === 'GST' ? 'border-primary' : 'border-slate-300'}`}>
+                    {quotationType === 'GST' && <div className="w-2.5 h-2.5 rounded-full bg-primary" />}
+                  </div>
+                </div>
+                <div>
+                  <div className="font-semibold text-slate-900">GST Quotation</div>
+                  <div className="text-xs text-slate-500 mt-1">Estimate with GST breakdown (CGST, SGST, IGST) and HSN/SAC codes.</div>
+                </div>
+              </label>
+              <label
+                onClick={() => setQuotationType('NON-GST')}
+                className={`flex items-start gap-4 p-4 rounded-xl border-2 cursor-pointer transition-all ${quotationType === 'NON-GST' ? 'border-emerald-500 bg-emerald-50 shadow-sm' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'}`}
+              >
+                <div className="mt-1 flex-shrink-0">
+                  <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${quotationType === 'NON-GST' ? 'border-emerald-500' : 'border-slate-300'}`}>
+                    {quotationType === 'NON-GST' && <div className="w-2.5 h-2.5 rounded-full bg-emerald-500" />}
+                  </div>
+                </div>
+                <div>
+                  <div className="font-semibold text-slate-900">Non-GST Quotation</div>
+                  <div className="text-xs text-slate-500 mt-1">Simple estimate without GST tax columns.</div>
+                </div>
+              </label>
+            </div>
+            <div className="p-5 border-t border-slate-100 bg-slate-50 flex justify-end gap-3">
+              <button type="button" onClick={() => router.back()} className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-900">Cancel</button>
+              <button
+                type="button"
+                disabled={!quotationType}
+                onClick={() => { if (quotationType) setShowTaxTypeModal(false); }}
+                className="px-6 py-2 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary-hover disabled:opacity-50"
+              >
+                Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className="flex-1 overflow-y-auto p-1 space-y-1 pb-14">
         
@@ -725,7 +801,7 @@ export default function NewQuotationPage() {
                     <div className="col-span-1 erp-grid-cell text-slate-600">{idx + 1}</div>
                     <div className="col-span-3 erp-grid-cell font-medium flex flex-col justify-center">
                       <div>
-                        {item.productName}
+                        {item.productName}{item.printName?.trim() ? <span className="ml-1.5 text-[10px] font-semibold text-indigo-600">(Print: {item.printName})</span> : null}
                         {item.tag && <span className="ml-2 text-[9px] bg-[#E2E8F0] px-1 rounded text-slate-600">{item.tag}</span>}
                         {item.batchNo && <span className="ml-2 text-[9px] text-slate-500 border border-slate-200 rounded px-1">Batch: {item.batchNo}</span>}
                       </div>
@@ -1015,8 +1091,19 @@ export default function NewQuotationPage() {
       <footer className="fixed bottom-0 left-0 right-0 h-12 bg-[#F1F5F9] border-t border-slate-200 flex items-center justify-between px-4 z-50">
         <div className="flex gap-4"></div>
         
-        <div className="text-xs font-mono text-slate-600">
-          Balance : <span className={balance > 0 ? 'text-red-500' : 'text-emerald-500'}>₹{balance.toFixed(2)}</span>
+        <div className="flex items-center gap-4">
+          <div className="text-xs font-mono text-slate-600">
+            Balance : <span className={balance > 0 ? 'text-red-500' : 'text-emerald-500'}>₹{balance.toFixed(2)}</span>
+          </div>
+          <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer select-none bg-white px-2.5 py-1 rounded border border-slate-200 hover:border-indigo-300 transition" title="If checked, item descriptions will be included when printing this quotation">
+            <input
+              type="checkbox"
+              checked={printDescription}
+              onChange={(e) => setPrintDescription(e.target.checked)}
+              className="w-3.5 h-3.5 accent-indigo-600 rounded"
+            />
+            Print Description
+          </label>
         </div>
 
         <div className="flex gap-2">

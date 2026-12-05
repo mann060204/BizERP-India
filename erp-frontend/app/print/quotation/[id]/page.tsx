@@ -29,6 +29,14 @@ export default function PrintableQuotationPage() {
   const [loading, setLoading] = useState(true);
   const [copyType, setCopyType] = useState('Original Copy');
   const [printFormat, setPrintFormat] = useState('');
+  const [showDescription, setShowDescription] = useState(false);
+
+  const getPrintedName = (item: any) => {
+    const pName = typeof item?.printName === 'string' && item.printName.trim()
+      ? item.printName.trim()
+      : (typeof item?.productId?.printName === 'string' && item.productId.printName.trim() ? item.productId.printName.trim() : '');
+    return pName || item?.productName || '';
+  };
 
   useEffect(() => {
     const fetchData = async () => {
@@ -46,6 +54,7 @@ export default function PrintableQuotationPage() {
         const data = await res.json();
         setQuotation(data.quotation);
         setBusiness(data.business);
+        setShowDescription(Boolean(data.quotation?.printDescription));
         
         setTimeout(() => window.print(), 800);
       } catch (e) {
@@ -73,7 +82,17 @@ export default function PrintableQuotationPage() {
           .a4-page { width: 210mm !important; height: 297mm !important; margin: 0 !important; padding: 10mm !important; }
         }
       `}} />
-      <div className="bg-[#525659] min-h-screen text-black print:bg-white print:p-0 p-8 font-sans flex justify-center text-[11px]">
+      <div className="print:hidden fixed top-0 left-0 right-0 bg-slate-800 text-white p-3 flex justify-between items-center z-50 shadow-md">
+        <span className="text-sm font-medium">Quotation {quotation.quotationNumber}</span>
+        <div className="flex gap-3 items-center">
+          <label className="flex items-center gap-1.5 text-xs bg-slate-700 px-2.5 py-1 rounded cursor-pointer select-none">
+            <input type="checkbox" checked={showDescription} onChange={e => setShowDescription(e.target.checked)} className="accent-blue-500" />
+            Print Description
+          </label>
+          <button onClick={() => window.print()} className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-bold shadow transition">Print</button>
+        </div>
+      </div>
+      <div className="bg-[#525659] min-h-screen text-black print:bg-white print:p-0 p-8 pt-20 font-sans flex justify-center text-[11px]">
         <div className="a4-page w-[210mm] h-[297mm] bg-white shadow-2xl print:shadow-none p-8 print:p-0 box-border relative flex flex-col overflow-hidden">
         
         <div className="border-2 border-gray-800 flex-1 flex flex-col">
@@ -151,8 +170,8 @@ export default function PrintableQuotationPage() {
                     <tr key={idx} className="align-top border-b border-gray-200">
                       <td className="border-r-2 border-gray-800 px-1 py-1">{idx + 1}</td>
                       <td className="border-r-2 border-gray-800 px-1 py-1 text-left">
-                        <span className="font-bold text-gray-900">{item.productName?.toUpperCase()}</span>
-                        {item.description && <span className="block text-[8px] text-gray-500">{item.description.toUpperCase()}</span>}
+                        <span className="font-bold text-gray-900">{getPrintedName(item).toUpperCase()}</span>
+                        {showDescription && item.description && <span className="block text-[8px] text-gray-500">{item.description.toUpperCase()}</span>}
                       </td>
                       {!isNonGst && <td className="border-r-2 border-gray-800 px-1 py-1">{item.hsnCode || '-'}</td>}
                       <td className="border-r-2 border-gray-800 px-1 py-1">{item.quantity} {item.unit}</td>
