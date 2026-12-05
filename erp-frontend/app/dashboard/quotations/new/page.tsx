@@ -861,7 +861,7 @@ export default function NewQuotationPage() {
                     <div className={`erp-grid-cell text-right font-bold text-emerald-400 flex items-center justify-end ${quotationType === 'GST' ? 'col-span-1' : 'col-span-3'}`}>
                       ₹{item.totalAmount.toFixed(2)}
                     </div>
-                    <div className="col-span-1 erp-grid-cell flex items-center justify-center gap-1 opacity-0 group-hover:opacity-100">
+                    <div className="col-span-1 erp-grid-cell flex items-center justify-center gap-1">
                       <button onClick={() => editItem(idx)} className="p-1 text-blue-400 hover:bg-primary/10 rounded">
                         <Pencil className="w-3 h-3" />
                       </button>

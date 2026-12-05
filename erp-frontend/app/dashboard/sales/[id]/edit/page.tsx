@@ -1089,27 +1089,52 @@ export default function EditInvoicePage() {
                ✨ Auto-Assign Batches
              </button>
            </div>
-           <div className="grid grid-cols-12 erp-grid-header border-b border-slate-200">
-             <div className="col-span-1 erp-grid-cell">S.No</div>
-             <div className="col-span-3 erp-grid-cell">Item Name</div>
-             <div className="col-span-1 erp-grid-cell text-center">{enableActualQty ? 'Billed Qty' : 'Qty'}</div>
-             {enableActualQty && <div className="col-span-1 erp-grid-cell text-center text-amber-600">Actual Qty</div>}
-             <div className="col-span-1 erp-grid-cell">Unit</div>
-             <div className="col-span-1 erp-grid-cell text-right">Unit Price</div>
-             <div className="col-span-1 erp-grid-cell text-center">Disc%</div>
-             {invoiceType === 'GST' && <div className="col-span-1 erp-grid-cell text-center">Tax%</div>}
-             {invoiceType === 'GST' && <div className="col-span-1 erp-grid-cell text-center">Cess%</div>}
-             <div className={`erp-grid-cell text-right ${invoiceType === 'GST' ? 'col-span-1' : 'col-span-3'}`}>Total</div>
-             <div className="col-span-1 erp-grid-cell text-center"></div>
+           <div
+             className="grid erp-grid-header border-b border-slate-200"
+             style={{
+               gridTemplateColumns:
+                 invoiceType === 'GST'
+                   ? (enableActualQty
+                       ? '0.5fr 3fr 0.8fr 0.8fr 0.7fr 0.9fr 0.7fr 0.6fr 0.6fr 1.1fr 0.7fr'
+                       : '0.5fr 3.2fr 0.8fr 0.7fr 0.9fr 0.7fr 0.7fr 0.7fr 1.1fr 0.7fr')
+                   : (enableActualQty
+                       ? '0.5fr 3.6fr 0.9fr 0.9fr 0.8fr 1fr 0.8fr 1.2fr 0.7fr'
+                       : '0.5fr 4fr 0.9fr 0.8fr 1fr 0.8fr 1.3fr 0.7fr')
+             }}
+           >
+             <div className="erp-grid-cell">S.No</div>
+             <div className="erp-grid-cell">Item Name</div>
+             <div className="erp-grid-cell text-center">{enableActualQty ? 'Billed Qty' : 'Qty'}</div>
+             {enableActualQty && <div className="erp-grid-cell text-center text-amber-600">Actual Qty</div>}
+             <div className="erp-grid-cell">Unit</div>
+             <div className="erp-grid-cell text-right">Unit Price</div>
+             <div className="erp-grid-cell text-center">Disc%</div>
+             {invoiceType === 'GST' && <div className="erp-grid-cell text-center">Tax%</div>}
+             {invoiceType === 'GST' && <div className="erp-grid-cell text-center">Cess%</div>}
+             <div className="erp-grid-cell text-right">Total</div>
+             <div className="erp-grid-cell text-center"></div>
            </div>
            <div className="flex-1 overflow-y-auto bg-white">
               {lineItems.length === 0 ? (
                 <div className="p-10 text-center text-slate-400 italic text-sm">No items added yet...</div>
               ) : (
                 lineItems.map((item, idx) => (
-                  <div key={idx} className="grid grid-cols-12 erp-grid-row group">
-                    <div className="col-span-1 erp-grid-cell text-slate-600">{idx + 1}</div>
-                    <div className="col-span-3 erp-grid-cell font-medium flex items-center overflow-hidden whitespace-nowrap">
+                  <div
+                    key={idx}
+                    className="grid erp-grid-row group"
+                    style={{
+                      gridTemplateColumns:
+                        invoiceType === 'GST'
+                          ? (enableActualQty
+                              ? '0.5fr 3fr 0.8fr 0.8fr 0.7fr 0.9fr 0.7fr 0.6fr 0.6fr 1.1fr 0.7fr'
+                              : '0.5fr 3.2fr 0.8fr 0.7fr 0.9fr 0.7fr 0.7fr 0.7fr 1.1fr 0.7fr')
+                          : (enableActualQty
+                              ? '0.5fr 3.6fr 0.9fr 0.9fr 0.8fr 1fr 0.8fr 1.2fr 0.7fr'
+                              : '0.5fr 4fr 0.9fr 0.8fr 1fr 0.8fr 1.3fr 0.7fr')
+                    }}
+                  >
+                    <div className="erp-grid-cell text-slate-600">{idx + 1}</div>
+                    <div className="erp-grid-cell font-medium flex items-center overflow-hidden whitespace-nowrap min-w-0">
                       <span className="truncate" title={item.productName}>{item.productName}{item.printName?.trim() ? <span className="ml-1.5 text-[10px] font-semibold text-indigo-600">(Print: {item.printName})</span> : null}</span>
                       {item.tag && <span className="ml-1 text-[9px] bg-[#E2E8F0] px-1 rounded text-slate-600 whitespace-nowrap">{item.tag}</span>}
                       {item.batches && item.batches.length > 0 ? (
@@ -1121,20 +1146,20 @@ export default function EditInvoicePage() {
                       )}
                       {item.description && <span className="ml-1 text-[10px] text-slate-400 font-normal truncate" title={item.description}>({item.description})</span>}
                     </div>
-                    <div className="col-span-1 erp-grid-cell text-center">{item.quantity}</div>
-                    {enableActualQty && <div className="col-span-1 erp-grid-cell text-center text-amber-600 font-semibold">{item.actualQty ?? '—'}</div>}
-                    <div className="col-span-1 erp-grid-cell">{item.unit}</div>
-                    <div className="col-span-1 erp-grid-cell text-right">₹{(item.rate || 0).toFixed(3)}</div>
-                    <div className="col-span-1 erp-grid-cell text-center text-red-400">
+                    <div className="erp-grid-cell text-center">{item.quantity}</div>
+                    {enableActualQty && <div className="erp-grid-cell text-center text-amber-600 font-semibold">{item.actualQty ?? '—'}</div>}
+                    <div className="erp-grid-cell">{item.unit}</div>
+                    <div className="erp-grid-cell text-right">₹{(item.rate || 0).toFixed(3)}</div>
+                    <div className="erp-grid-cell text-center text-red-400">
                       {item.discountType === 'percentage' && item.discount > 0 ? `${item.discount}%` : ''}
                       {item.discountType === 'amount' && item.discountAmount > 0 ? `₹${item.discountAmount.toFixed(2)}` : ''}
                     </div>
-                    {invoiceType === 'GST' && <div className="col-span-1 erp-grid-cell text-center text-blue-400">{item.gstRate}%</div>}
-                    {invoiceType === 'GST' && <div className="col-span-1 erp-grid-cell text-center">{item.cess}%</div>}
-                    <div className={`erp-grid-cell text-right font-bold text-emerald-400 flex items-center justify-end ${invoiceType === 'GST' ? 'col-span-1' : 'col-span-3'}`}>
+                    {invoiceType === 'GST' && <div className="erp-grid-cell text-center text-blue-400">{item.gstRate}%</div>}
+                    {invoiceType === 'GST' && <div className="erp-grid-cell text-center">{item.cess}%</div>}
+                    <div className="erp-grid-cell text-right font-bold text-emerald-500 flex items-center justify-end">
                       ₹{item.totalAmount.toFixed(2)}
                     </div>
-                    <div className="col-span-1 erp-grid-cell flex items-center justify-center gap-1 opacity-0 group-hover:opacity-100">
+                    <div className="erp-grid-cell flex items-center justify-center gap-1">
                       <button onClick={() => editItem(idx)} className="p-1 text-blue-400 hover:bg-primary/10 rounded">
                         <Pencil className="w-3 h-3" />
                       </button>
