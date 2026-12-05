@@ -16,6 +16,7 @@ import toast from 'react-hot-toast';
 import QuickAddItemModal from '../../../../components/modals/QuickAddItemModal';
 import QuickAddCustomerModal from '../../../../components/modals/QuickAddCustomerModal';
 import ManualBatchSelectModal from '../../../../components/modals/ManualBatchSelectModal';
+import InlineBatchSelect from '../../../../components/shared/InlineBatchSelect';
 
 interface Customer { _id: string; name: string; mobile?: string; gstin?: string; billingAddress?: string; priceCategory?: string; openingBalance?: number; currentBalance?: number; }
 interface Product { _id: string; name: string; printName?: string; sellingPrice: number; sellingPrice2?: number; sellingPrice3?: number; gstRate: number; hsnCode?: string; unit: string; secondaryUnit?: string; secSalePrice?: number; conversionRate?: number; isDefaultSecondaryUnit?: boolean; mrp?: number; location?: string; currentStock?: number; group?: string; brand?: string; batches?: any[]; availableBatches?: any[]; description?: string; printDescription?: boolean; }
@@ -84,6 +85,7 @@ export default function NewInvoicePage() {
   const [lastPrices, setLastPrices] = useState<{ price: number, date: string, invoiceNumber?: string }[]>([]);
   const [showBatchModal, setShowBatchModal] = useState(false);
   const [pendingBatchItem, setPendingBatchItem] = useState<{product: Product, quantity: number, itemInputData: any} | null>(null);
+  const [pendingBatchRowIdx, setPendingBatchRowIdx] = useState<number | null>(null);
 
   // Advanced Search Modal State
   const [showAdvancedSearch, setShowAdvancedSearch] = useState(false);
@@ -432,19 +434,6 @@ export default function NewInvoicePage() {
   const addItem = () => {
     if (!itemInput.productName) { toast.error('Select an item first'); return; }
 
-    const p = products.find(prod => prod._id === itemInput.productId);
-    const available = p?.availableBatches || p?.batches || [];
-
-    if (p && available.length > 0) {
-      setPendingBatchItem({
-        product: p,
-        quantity: itemInput.quantity,
-        itemInputData: { ...itemInput }
-      });
-      setShowBatchModal(true);
-      return;
-    }
-
     // ── Dual-Unit: compute convertedQty before adding to line items ───────────
     const enteredUnit = itemInput.unit || itemInput.primaryUnit || 'Nos';
     const mainUnit = itemInput.primaryUnit || enteredUnit;
@@ -503,7 +492,11 @@ export default function NewInvoicePage() {
       batches: selectedBatches
     });
 
-    setLineItems([...lineItems, newItem]);
+    if (pendingBatchRowIdx !== null) {
+      setLineItems(prev => prev.map((it, i) => (i === pendingBatchRowIdx ? newItem : it)));
+    } else {
+      setLineItems([...lineItems, newItem]);
+    }
     
     // Reset input
     setItemInput({
@@ -515,6 +508,41 @@ export default function NewInvoicePage() {
     setLastPrices([]);
     setShowBatchModal(false);
     setPendingBatchItem(null);
+    setPendingBatchRowIdx(null);
+  };
+
+  const handleRowBatchChange = (idx: number, batchNo: string, batchObj: any | null) => {
+    setLineItems(prev => prev.map((item, i) => {
+      if (i !== idx) return item;
+      let nextRate = item.rate;
+      let nextMrp = item.mrp;
+      let nextPrimaryRate = item.primaryRate;
+      let nextSellingPrice2 = item.sellingPrice2;
+      let nextSellingPrice3 = item.sellingPrice3;
+      if (batchObj) {
+        const isWholesale = selectedCustomer?.priceCategory === 'Wholesale';
+        const tierRate = isWholesale && batchObj.salePrice2 > 0 ? batchObj.salePrice2 : (batchObj.salePrice || 0);
+        if (tierRate > 0) {
+          nextRate = (item.unit === item.secondaryUnit && item.conversionRate)
+            ? tierRate / item.conversionRate
+            : tierRate;
+          nextPrimaryRate = batchObj.salePrice || item.primaryRate;
+        }
+        if (batchObj.salePrice2 > 0) nextSellingPrice2 = batchObj.salePrice2;
+        if (batchObj.salePrice3 > 0) nextSellingPrice3 = batchObj.salePrice3;
+        if (batchObj.mrp > 0) nextMrp = batchObj.mrp;
+      }
+      return calculateItem({
+        ...item,
+        batchNo,
+        batches: batchNo ? [{ batchNo, quantity: item.quantity }] : [],
+        rate: nextRate,
+        mrp: nextMrp,
+        primaryRate: nextPrimaryRate,
+        sellingPrice2: nextSellingPrice2,
+        sellingPrice3: nextSellingPrice3,
+      });
+    }));
   };
 
   const handleAutoAssign = async () => {
@@ -1225,20 +1253,30 @@ export default function NewInvoicePage() {
                 <div className="p-10 text-center text-slate-400 italic text-sm">No items added yet...</div>
               ) : (
                 lineItems.map((item, idx) => (
-                  <div key={idx} className="grid grid-cols-12 erp-grid-row group">
+                  <div key={idx} className="grid grid-cols-12 erp-grid-row group !h-auto py-1 items-start">
                     <div className="col-span-1 erp-grid-cell text-slate-600">{idx + 1}</div>
-                    <div className="col-span-3 erp-grid-cell font-medium flex flex-col justify-center overflow-hidden">
+                    <div className="col-span-3 erp-grid-cell font-medium flex flex-col justify-center">
                       <div className="flex items-center gap-1 overflow-hidden">
                         <span className="truncate" title={item.productName}>{item.productName}{item.printName?.trim() ? <span className="ml-1.5 text-[10px] font-semibold text-indigo-600">(Print: {item.printName})</span> : null}</span>
                         {item.tag && <span className="text-[9px] bg-[#E2E8F0] px-1 rounded text-slate-600 whitespace-nowrap flex-shrink-0">{item.tag}</span>}
-                        {item.batches && item.batches.length > 0 ? (
-                          <span className="text-[9px] text-slate-500 border border-slate-200 rounded px-1 whitespace-nowrap flex-shrink-0" title={item.batches.map(b => `${b.batchNo} (${b.quantity})`).join(', ')}>
-                            Batches: {item.batches.map(b => b.batchNo).join(', ')}
-                          </span>
-                        ) : item.batchNo && (
-                          <span className="text-[9px] text-slate-500 border border-slate-200 rounded px-1 whitespace-nowrap flex-shrink-0">Batch: {item.batchNo}</span>
-                        )}
                       </div>
+                      {(() => {
+                        const prod = products.find(p => p._id === item.productId);
+                        const avail = prod?.availableBatches || prod?.batches || [];
+                        return (
+                          <InlineBatchSelect
+                            availableBatches={avail}
+                            selectedBatchNo={item.batchNo}
+                            selectedBatches={item.batches}
+                            onChange={(bNo, bObj) => handleRowBatchChange(idx, bNo, bObj)}
+                            onOpenMultiBatch={prod && avail.length > 1 ? () => {
+                              setPendingBatchItem({ product: prod, quantity: item.quantity, itemInputData: { ...item } });
+                              setPendingBatchRowIdx(idx);
+                              setShowBatchModal(true);
+                            } : undefined}
+                          />
+                        );
+                      })()}
                       {item.description && (
                         <div className="text-[10px] text-slate-400 font-normal truncate leading-tight mt-0.5" title={item.description}>
                           {item.description}

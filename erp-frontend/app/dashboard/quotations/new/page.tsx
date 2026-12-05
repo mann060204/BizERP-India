@@ -13,15 +13,17 @@ import {
 import toast from 'react-hot-toast';
 import QuickAddItemModal from '../../../../components/modals/QuickAddItemModal';
 import QuickAddCustomerModal from '../../../../components/modals/QuickAddCustomerModal';
+import InlineBatchSelect from '../../../../components/shared/InlineBatchSelect';
 
 interface Customer { _id: string; name: string; mobile?: string; gstin?: string; billingAddress?: string; priceCategory?: string; openingBalance?: number; currentBalance?: number; }
-interface Product { _id: string; name: string; printName?: string; sellingPrice: number; sellingPrice2?: number; sellingPrice3?: number; gstRate: number; hsnCode?: string; unit: string; secondaryUnit?: string; secSalePrice?: number; conversionRate?: number; isDefaultSecondaryUnit?: boolean; mrp?: number; location?: string; currentStock?: number; group?: string; brand?: string;  description?: string; printDescription?: boolean; }
+interface Product { _id: string; name: string; printName?: string; sellingPrice: number; sellingPrice2?: number; sellingPrice3?: number; gstRate: number; hsnCode?: string; unit: string; secondaryUnit?: string; secSalePrice?: number; conversionRate?: number; isDefaultSecondaryUnit?: boolean; mrp?: number; location?: string; currentStock?: number; group?: string; brand?: string; batches?: any[]; availableBatches?: any[]; description?: string; printDescription?: boolean; }
 interface LineItem { 
   productId?: string; productName: string; printName?: string; hsnCode: string; batchNo: string; tag: string; description: string;
   quantity: number; unit: string; rate: number; mrp: number; discount: number; discountAmount?: number; discountType?: string; gstRate: number; cess: number;
   taxableAmount: number; cgst: number; sgst: number; igst: number; totalAmount: number; 
   primaryUnit?: string; secondaryUnit?: string; primaryRate?: number; sellingPrice2?: number; sellingPrice3?: number; secSalePrice?: number; conversionRate?: number;
   selectedBaseRate?: number;
+  batches?: { batchNo: string; quantity: number }[];
 }
 
 const PAYMENT_MODES = ['Cash', 'UPI', 'NEFT', 'RTGS', 'Cheque', 'Credit'];
@@ -328,6 +330,31 @@ export default function NewQuotationPage() {
   };
 
   const removeItem = (idx: number) => setLineItems(lineItems.filter((_, i) => i !== idx));
+
+  const handleRowBatchChange = (idx: number, batchNo: string, batchObj: any | null) => {
+    setLineItems(prev => prev.map((item, i) => {
+      if (i !== idx) return item;
+      let nextRate = item.rate;
+      let nextMrp = item.mrp;
+      if (batchObj) {
+        const isWholesale = selectedCustomer?.priceCategory === 'Wholesale';
+        const tierRate = isWholesale && batchObj.salePrice2 > 0 ? batchObj.salePrice2 : (batchObj.salePrice || 0);
+        if (tierRate > 0) {
+          nextRate = (item.unit === item.secondaryUnit && item.conversionRate)
+            ? tierRate / item.conversionRate
+            : tierRate;
+        }
+        if (batchObj.mrp > 0) nextMrp = batchObj.mrp;
+      }
+      return calculateItem({
+        ...item,
+        batchNo,
+        batches: batchNo ? [{ batchNo, quantity: item.quantity }] : [],
+        rate: nextRate,
+        mrp: nextMrp,
+      });
+    }));
+  };
 
   const editItem = (idx: number) => {
     setItemInput(lineItems[idx]);
@@ -797,14 +824,25 @@ export default function NewQuotationPage() {
                 <div className="p-10 text-center text-slate-400 italic text-sm">No items added yet...</div>
               ) : (
                 lineItems.map((item, idx) => (
-                  <div key={idx} className="grid grid-cols-12 erp-grid-row group">
+                  <div key={idx} className="grid grid-cols-12 erp-grid-row group !h-auto py-1 items-start">
                     <div className="col-span-1 erp-grid-cell text-slate-600">{idx + 1}</div>
                     <div className="col-span-3 erp-grid-cell font-medium flex flex-col justify-center">
                       <div>
                         {item.productName}{item.printName?.trim() ? <span className="ml-1.5 text-[10px] font-semibold text-indigo-600">(Print: {item.printName})</span> : null}
                         {item.tag && <span className="ml-2 text-[9px] bg-[#E2E8F0] px-1 rounded text-slate-600">{item.tag}</span>}
-                        {item.batchNo && <span className="ml-2 text-[9px] text-slate-500 border border-slate-200 rounded px-1">Batch: {item.batchNo}</span>}
                       </div>
+                      {(() => {
+                        const prod = products.find(p => p._id === item.productId);
+                        const avail = prod?.availableBatches || prod?.batches || [];
+                        return (
+                          <InlineBatchSelect
+                            availableBatches={avail}
+                            selectedBatchNo={item.batchNo}
+                            selectedBatches={item.batches}
+                            onChange={(bNo, bObj) => handleRowBatchChange(idx, bNo, bObj)}
+                          />
+                        );
+                      })()}
                       {item.description && <div className="text-[10px] text-slate-600 font-normal leading-tight mt-0.5">{item.description}</div>}
                     </div>
                     <div className="col-span-1 erp-grid-cell text-center">{item.quantity}</div>
