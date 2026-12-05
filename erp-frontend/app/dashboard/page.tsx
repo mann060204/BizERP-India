@@ -14,9 +14,10 @@ import {
   ArrowUpRight, ShoppingCart, Loader2, FilePlus, PackagePlus,
   UserPlus, SlidersHorizontal, BarChart2, Package, Users,
   AlertCircle, Receipt, FileText, Wrench, ChevronRight, IndianRupee, Eye, EyeOff, X,
-  RefreshCw, Activity, Bell, Clock
+  RefreshCw, Activity, Bell, Clock, Calculator
 } from 'lucide-react';
 import { banksApi, accountsApi, reportsApi } from '../../lib/erp-api';
+import { useEstimationDrawer } from '../../components/estimation/EstimationContext';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip,
   CartesianGrid, BarChart, Bar, PieChart, Pie, Cell, LineChart, Line, Legend
@@ -29,6 +30,7 @@ const QUICK_ACTIONS = [
   { label: 'Add Product',      href: '/dashboard/masters/items?action=add-product', icon: Package, color: 'text-purple-700', bg: 'bg-purple-50', desc: 'Add new product or service' },
   { label: 'Stock Adjust',     href: '/dashboard/inventory',      icon: SlidersHorizontal, color: 'text-orange-700', bg: 'bg-orange-50', desc: 'Manage inventory' },
   { label: 'New Expense',      href: '/dashboard/expenses?action=add-expense', icon: Receipt, color: 'text-rose-700', bg: 'bg-rose-50', desc: 'Record an expense' },
+  { label: 'Estimation Book',  href: '#estimation-book', action: 'ESTIMATION_BOOK', icon: Calculator, color: 'text-indigo-700', bg: 'bg-indigo-50', desc: 'Curtain, blinds & mattress' },
 ];
 
 const DONUT_COLORS = ['var(--primary)', 'var(--accent)'];
@@ -127,6 +129,7 @@ const CustomTip = ({ active, payload, label }: any) => {
 export default function DashboardPage() {
   const router = useRouter();
   const { user } = useAppSelector((s) => s.auth);
+  const { openDrawer: openEstimationBook } = useEstimationDrawer();
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : 'Evening';
   const [businessName, setBusinessName] = useState('My Business');
@@ -1057,6 +1060,7 @@ export default function DashboardPage() {
                   <button onClick={() => {
                     if ((actions[index] as any).action === 'PAY_IN') setPaymentModalMode('IN');
                     else if ((actions[index] as any).action === 'PAY_OUT') setPaymentModalMode('OUT');
+                    else if ((actions[index] as any).action === 'ESTIMATION_BOOK') openEstimationBook();
                   }}
                   className="w-full flex items-center gap-3 p-3 rounded-xl hover:-translate-y-0.5 transition-all text-left group cursor-grab active:cursor-grabbing"
                   style={{ background: 'var(--bg-card)', border: '0.5px solid var(--border)' }}>

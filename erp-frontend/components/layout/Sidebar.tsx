@@ -19,11 +19,12 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   BarChart3, LayoutDashboard, ShoppingCart, Package, Users, Truck,
   Receipt, FileText, Wrench, Settings, LogOut, ChevronLeft, ChevronRight,
-  Menu, Database, Wallet, ChevronDown, Landmark, Factory, Zap, BellRing
+  Menu, Database, Wallet, ChevronDown, Landmark, Factory, Zap, BellRing, Calculator
 } from 'lucide-react';
 import SidebarReminderBadge from './SidebarReminderBadge';
 import { useAppDispatch, useAppSelector } from '../../hooks/useRedux';
 import { logout } from '../../store/slices/authSlice';
+import { useEstimationDrawer } from '../estimation/EstimationContext';
 
 const VERSION = 'v 2.7.0';
 
@@ -36,6 +37,7 @@ const NAV_ITEMS = [
       { label: 'Credit Notes (Returns)', href: '/dashboard/sales/returns' },
     ]
   },
+  { label: 'Estimation Book', href: '#estimation-book', icon: Calculator },
   { label: 'Purchases',   href: '#',                    icon: Package,
     subItems: [
       { label: 'Purchase Bills',        href: '/dashboard/purchases' },
@@ -83,6 +85,7 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
   const pathname = usePathname();
   const router = useRouter();
   const dispatch = useAppDispatch();
+  const { openDrawer: openEstimationBook, isOpen: estimationBookOpen } = useEstimationDrawer();
 
   const [internalCollapsed, setInternalCollapsed] = useState(false);
   const isCollapsed = collapsed !== undefined ? collapsed : internalCollapsed;
@@ -272,13 +275,14 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
         {NAV_ITEMS.map((item, itemIdx) => {
           const { label, href, icon: Icon, subItems } = item;
           const isParentActive = subItems?.some(sub => pathname.startsWith(sub.href));
-          const active = isActive(href) || (!!isParentActive && !subItems);
+          const isEstItem = href === '#estimation-book';
+          const active = isEstItem ? estimationBookOpen : (isActive(href) || (!!isParentActive && !subItems));
           const expanded = expandedMenus[label];
 
           return (
             <div key={label} data-nav-parent={label}>
               <Link
-                href={subItems ? '#' : href}
+                href={subItems || isEstItem ? '#' : href}
                 prefetch={false}
                 role="menuitem"
                 aria-haspopup={!!subItems}
@@ -286,8 +290,15 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
                 tabIndex={focusedIdx === itemIdx ? 0 : focusedIdx === -1 && itemIdx === 0 ? 0 : -1}
                 data-nav-toplevel
                 onClick={(e) => {
-                  if (subItems) toggleSubmenu(label, e);
-                  else setMobileOpen(false);
+                  if (isEstItem) {
+                    e.preventDefault();
+                    openEstimationBook();
+                    setMobileOpen(false);
+                  } else if (subItems) {
+                    toggleSubmenu(label, e);
+                  } else {
+                    setMobileOpen(false);
+                  }
                 }}
                 onKeyDown={(e) => handleNavKeyDown(e, itemIdx)}
                 className={`sidebar-nav-link flex items-center justify-between px-3 py-2.5 rounded-xl group

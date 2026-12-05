@@ -6,6 +6,7 @@ import Customer from '../models/Customer.model';
 import User from '../models/User.model';
 import PurchaseOrder from '../models/PurchaseOrder.model';
 import PurchaseBill from '../models/PurchaseBill.model';
+import Estimation from '../models/Estimation.model';
 
 const router = Router();
 
@@ -136,6 +137,39 @@ router.get('/purchases/:id', async (req, res) => {
       res.status(404).json({ message: 'Purchase Bill not found' });
     } else {
       res.status(500).json({ message: e.message }); 
+    }
+  }
+});
+
+router.get('/estimation/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id || id === 'undefined') {
+      res.status(400).json({ message: 'Invalid Estimate ID' });
+      return;
+    }
+
+    const estimation = await Estimation.findById(id)
+      .populate('customerId', 'name mobile email gstin billingAddress')
+      .populate('createdBy', 'name');
+
+    if (!estimation) {
+      res.status(404).json({ message: 'Estimate not found' });
+      return;
+    }
+
+    let business = null;
+    if (estimation.businessId) {
+      business = await Business.findById(estimation.businessId).catch(() => null);
+    }
+
+    res.json({ estimation, business });
+  } catch (e: any) {
+    console.error('PUBLIC ESTIMATION ERR:', e);
+    if (e.name === 'CastError') {
+      res.status(404).json({ message: 'Estimate not found' });
+    } else {
+      res.status(500).json({ message: e.message });
     }
   }
 });

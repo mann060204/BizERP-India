@@ -1,0 +1,421 @@
+import { Response } from 'express';
+import { AuthRequest } from '../middlewares/auth.middleware';
+import Estimation from '../models/Estimation.model';
+import Business from '../models/Business.model';
+import Quotation from '../models/Quotation.model';
+import { generateSequenceNumber } from '../utils/sequenceGenerator';
+import {
+  calculateCurtainRow,
+  calculateBlindsRow,
+  calculateMattressRow,
+  roundCurrency,
+} from '../utils/estimationCalculator';
+
+function computeEstimationPayload(body: any) {
+  const curtainRaw: any[] = Array.isArray(body.curtainItems) ? body.curtainItems : [];
+  const blindsRaw: any[] = Array.isArray(body.blindsItems) ? body.blindsItems : [];
+  const mattressRaw: any[] = Array.isArray(body.mattressItems) ? body.mattressItems : [];
+
+  const curtainItems = curtainRaw.map((row) => calculateCurtainRow(row));
+  const blindsItems = blindsRaw.map((row) => calculateBlindsRow(row));
+  const mattressItems = mattressRaw.map((row) => calculateMattressRow(row));
+
+  const curtainTotal = roundCurrency(curtainItems.reduce((s, r) => s + r.totalAmount, 0));
+  const blindsTotal = roundCurrency(blindsItems.reduce((s, r) => s + r.totalAmount, 0));
+  const mattressTotal = roundCurrency(mattressItems.reduce((s, r) => s + r.totalAmount, 0));
+  const grandTotal = roundCurrency(curtainTotal + blindsTotal + mattressTotal);
+
+  return {
+    curtainItems,
+    blindsItems,
+    mattressItems,
+    curtainTotal,
+    blindsTotal,
+    mattressTotal,
+    grandTotal,
+  };
+}
+
+async function resolveUniqueEstimateNumber(businessId: string, requestedNumber?: string): Promise<string> {
+  const business = await Business.findById(businessId);
+  const fyStart = business?.financialYearStart || 4;
+  const seqConfig = business?.documentSequences?.get('ESTIMATION');
+  let nextNum = seqConfig?.nextNumber || 1;
+  const format = seqConfig?.format || 'ESTB-YYYY-SEQ';
+
+  if (requestedNumber && requestedNumber.trim()) {
+    const clean = requestedNumber.trim();
+    const exists = await Estimation.exists({ businessId, estimateNumber: clean });
+    if (!exists) return clean;
+  }
+
+  let candidate = generateSequenceNumber(format, nextNum, fyStart);
+  let guard = 0;
+  while ((await Estimation.exists({ businessId, estimateNumber: candidate })) && guard < 100) {
+    nextNum += 1;
+    guard += 1;
+    candidate = generateSequenceNumber(format, nextNum, fyStart);
+  }
+
+  await Business.findByIdAndUpdate(businessId, {
+    $set: {
+      'documentSequences.ESTIMATION': {
+        nextNumber: nextNum + 1,
+        format,
+        resetMonthly: seqConfig?.resetMonthly ?? false,
+      },
+    },
+  });
+
+  return candidate;
+}
+
+// GET /api/v1/estimations/next-number
+export const getNextEstimateNumber = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const businessId = req.user!.businessId;
+    const business = await Business.findById(businessId);
+    const fyStart = business?.financialYearStart || 4;
+    const seqConfig = business?.documentSequences?.get('ESTIMATION');
+    let nextNum = seqConfig?.nextNumber || 1;
+    const format = seqConfig?.format || 'ESTB-YYYY-SEQ';
+
+    let candidate = generateSequenceNumber(format, nextNum, fyStart);
+    let guard = 0;
+    while ((await Estimation.exists({ businessId, estimateNumber: candidate })) && guard < 50) {
+      nextNum += 1;
+      guard += 1;
+      candidate = generateSequenceNumber(format, nextNum, fyStart);
+    }
+
+    res.json({ nextEstimateNumber: candidate });
+  } catch (e: any) {
+    res.status(500).json({ message: e.message });
+  }
+};
+
+// GET /api/v1/estimations
+export const getEstimations = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const businessId = req.user!.businessId;
+    const { search, status, limit = '50' } = req.query as Record<string, string>;
+    const query: any = { businessId };
+    if (status && status !== 'ALL') query.status = status;
+    if (search && search.trim()) {
+      const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = { $regex: escaped, $options: 'i' };
+      query.$or = [
+        { estimateNumber: regex },
+        { 'customerSnapshot.name': regex },
+        { 'customerSnapshot.mobile': regex },
+      ];
+    }
+
+    const estimations = await Estimation.find(query)
+      .populate('customerId', 'name mobile billingAddress')
+      .sort({ estimateDate: -1, createdAt: -1 })
+      .limit(Math.min(200, Math.max(1, parseInt(limit) || 50)))
+      .lean();
+
+    res.json({ estimations });
+  } catch (e: any) {
+    res.status(500).json({ message: e.message });
+  }
+};
+
+// GET /api/v1/estimations/:id
+export const getEstimation = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const estimation = await Estimation.findOne({
+      _id: req.params['id'],
+      businessId: req.user!.businessId,
+    }).populate('customerId', 'name mobile email gstin billingAddress');
+
+    if (!estimation) {
+      res.status(404).json({ message: 'Estimate not found' });
+      return;
+    }
+    res.json({ estimation });
+  } catch (e: any) {
+    res.status(500).json({ message: e.message });
+  }
+};
+
+// POST /api/v1/estimations
+export const createEstimation = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const businessId = req.user!.businessId;
+    const computed = computeEstimationPayload(req.body);
+    const estimateNumber = await resolveUniqueEstimateNumber(businessId, req.body.estimateNumber);
+
+    const customerSnapshot = {
+      name: (req.body.customerSnapshot?.name || 'Walk-in Customer').trim(),
+      mobile: (req.body.customerSnapshot?.mobile || '').trim(),
+      address: (req.body.customerSnapshot?.address || '').trim(),
+      gstin: (req.body.customerSnapshot?.gstin || '').trim(),
+    };
+
+    const estimation = await Estimation.create({
+      businessId,
+      estimateNumber,
+      estimateDate: req.body.estimateDate ? new Date(req.body.estimateDate) : new Date(),
+      customerId: req.body.customerId || undefined,
+      customerSnapshot,
+      curtainSettings: req.body.curtainSettings,
+      blindsSettings: req.body.blindsSettings,
+      mattressSettings: req.body.mattressSettings,
+      ...computed,
+      notes: req.body.notes || '',
+      status: req.body.status === 'Draft' ? 'Draft' : 'Saved',
+      createdBy: req.user!.userId,
+    });
+
+    res.status(201).json({ estimation });
+  } catch (e: any) {
+    res.status(500).json({ message: e.message });
+  }
+};
+
+// PUT /api/v1/estimations/:id
+export const updateEstimation = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const businessId = req.user!.businessId;
+    const existing = await Estimation.findOne({ _id: req.params['id'], businessId });
+    if (!existing) {
+      res.status(404).json({ message: 'Estimate not found' });
+      return;
+    }
+
+    const computed = computeEstimationPayload(req.body);
+    const customerSnapshot = {
+      name: (req.body.customerSnapshot?.name || existing.customerSnapshot?.name || 'Walk-in Customer').trim(),
+      mobile: (req.body.customerSnapshot?.mobile ?? existing.customerSnapshot?.mobile ?? '').trim(),
+      address: (req.body.customerSnapshot?.address ?? existing.customerSnapshot?.address ?? '').trim(),
+      gstin: (req.body.customerSnapshot?.gstin ?? existing.customerSnapshot?.gstin ?? '').trim(),
+    };
+
+    const updatePayload: any = {
+      estimateDate: req.body.estimateDate ? new Date(req.body.estimateDate) : existing.estimateDate,
+      customerId: req.body.customerId || null,
+      customerSnapshot,
+      curtainSettings: req.body.curtainSettings || existing.curtainSettings,
+      blindsSettings: req.body.blindsSettings || existing.blindsSettings,
+      mattressSettings: req.body.mattressSettings || existing.mattressSettings,
+      ...computed,
+      notes: req.body.notes ?? existing.notes,
+    };
+
+    if (req.body.estimateNumber && req.body.estimateNumber.trim() !== existing.estimateNumber) {
+      const clean = req.body.estimateNumber.trim();
+      const dup = await Estimation.exists({ businessId, estimateNumber: clean, _id: { $ne: existing._id } });
+      if (!dup) updatePayload.estimateNumber = clean;
+    }
+
+    const estimation = await Estimation.findOneAndUpdate(
+      { _id: existing._id, businessId },
+      { $set: updatePayload },
+      { new: true }
+    );
+
+    res.json({ estimation });
+  } catch (e: any) {
+    res.status(500).json({ message: e.message });
+  }
+};
+
+// DELETE /api/v1/estimations/:id
+export const deleteEstimation = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const deleted = await Estimation.findOneAndDelete({
+      _id: req.params['id'],
+      businessId: req.user!.businessId,
+    });
+    if (!deleted) {
+      res.status(404).json({ message: 'Estimate not found' });
+      return;
+    }
+    res.json({ message: 'Estimate deleted' });
+  } catch (e: any) {
+    res.status(500).json({ message: e.message });
+  }
+};
+
+// POST /api/v1/estimations/:id/convert-to-quotation
+export const convertEstimationToQuotation = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const businessId = req.user!.businessId;
+    const estimation = await Estimation.findOne({ _id: req.params['id'], businessId });
+    if (!estimation) {
+      res.status(404).json({ message: 'Estimate not found' });
+      return;
+    }
+
+    // Prevent duplicate quotation creation if already converted
+    if (estimation.convertedQuotationId) {
+      const existingQuotation = await Quotation.findOne({
+        _id: estimation.convertedQuotationId,
+        businessId,
+      });
+      if (existingQuotation && existingQuotation.status !== 'Cancelled') {
+        res.status(200).json({
+          alreadyConverted: true,
+          quotation: existingQuotation,
+          estimation,
+          message: `Estimate already converted to Quotation ${existingQuotation.quotationNumber}`,
+        });
+        return;
+      }
+    }
+
+    // Recompute totals cleanly before mapping to Quotation
+    const curtainItems = (estimation.curtainItems || []).map((r: any) => calculateCurtainRow(r));
+    const blindsItems = (estimation.blindsItems || []).map((r: any) => calculateBlindsRow(r));
+    const mattressItems = (estimation.mattressItems || []).map((r: any) => calculateMattressRow(r));
+
+    const lineItems: any[] = [];
+
+    for (const c of curtainItems) {
+      if (c.totalAmount <= 0 && c.totalMeters <= 0) continue;
+      const roomLabel = c.areaName?.trim() || 'Curtain';
+      if (c.fabricAmount > 0 || c.totalMeters > 0) {
+        lineItems.push({
+          productName: `${roomLabel} — Curtain Fabric`,
+          description: `Size: ${c.height} ${c.heightUnit} × ${c.width} ${c.widthUnit} | Panno: ${c.pannoWidth}" | ${c.numberOfPana} Pana | Cut Ht: ${c.cutHeightMeters.toFixed(4)} m`,
+          quantity: Number(c.totalMeters.toFixed(4)) || 1,
+          unit: 'Mtr',
+          rate: c.ratePerMeter,
+          discount: 0,
+          taxableAmount: c.fabricAmount,
+          gstRate: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalAmount: c.fabricAmount,
+        });
+      }
+      if (c.stitchingAmount > 0) {
+        lineItems.push({
+          productName: `${roomLabel} — Curtain Stitching`,
+          description: `${c.numberOfPana} Pana × ₹${c.stitchingPerPart}/Part`,
+          quantity: c.numberOfPana || 1,
+          unit: 'Part',
+          rate: c.stitchingPerPart,
+          discount: 0,
+          taxableAmount: c.stitchingAmount,
+          gstRate: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalAmount: c.stitchingAmount,
+        });
+      }
+    }
+
+    for (const b of blindsItems) {
+      if (b.totalAmount <= 0 && b.billableSqFt <= 0) continue;
+      const areaLabel = b.areaName?.trim() || 'Window';
+      lineItems.push({
+        productName: `${areaLabel} — Blinds`,
+        description: `Size: ${b.height} ${b.heightUnit} × ${b.width} ${b.widthUnit} | Actual: ${b.actualSqFt.toFixed(2)} Sq.Ft (Min ${b.minBillableSqFt} Sq.Ft)`,
+        quantity: Number(b.billableSqFt.toFixed(2)) || 1,
+        unit: 'Sq.Ft',
+        rate: b.ratePerSqFt,
+        discount: 0,
+        taxableAmount: b.totalAmount,
+        gstRate: 0,
+        cgst: 0,
+        sgst: 0,
+        igst: 0,
+        totalAmount: b.totalAmount,
+      });
+    }
+
+    for (const m of mattressItems) {
+      if (m.totalAmount <= 0 && m.totalSqFt <= 0) continue;
+      lineItems.push({
+        productName: `${m.bedSize || 'Custom'} Mattress`,
+        description: `Size: ${m.height} ${m.heightUnit} × ${m.width} ${m.widthUnit} | Dip: ${m.dip} ${m.dipUnit}`,
+        quantity: Number(m.totalSqFt.toFixed(2)) || 1,
+        unit: 'Sq.Ft',
+        rate: m.ratePerSqFt,
+        discount: 0,
+        taxableAmount: m.totalAmount,
+        gstRate: 0,
+        cgst: 0,
+        sgst: 0,
+        igst: 0,
+        totalAmount: m.totalAmount,
+      });
+    }
+
+    if (lineItems.length === 0) {
+      res.status(400).json({ message: 'Estimate has no billable items to convert' });
+      return;
+    }
+
+    // Generate next Quotation Number using existing Business PROFORMA_INVOICE sequence
+    const business = await Business.findById(businessId);
+    const docKey = 'PROFORMA_INVOICE';
+    const seqConfig = business?.documentSequences?.get(docKey);
+    const nextNum = seqConfig?.nextNumber || 1;
+    const fallbackPrefix = business?.nonGstQuotationPrefix || 'EST';
+    const format = seqConfig?.format || `${fallbackPrefix}-YYYY-SEQ`;
+    const quotationNumber = generateSequenceNumber(format, nextNum, business?.financialYearStart || 4);
+
+    if (business) {
+      await Business.findByIdAndUpdate(businessId, {
+        $set: { [`documentSequences.${docKey}.nextNumber`]: nextNum + 1 },
+      });
+    }
+
+    const subtotal = roundCurrency(lineItems.reduce((s, li) => s + li.totalAmount, 0));
+
+    const quotation = await Quotation.create({
+      businessId,
+      quotationNumber,
+      quotationType: 'NON-GST',
+      quotationDate: new Date(),
+      customerId: estimation.customerId || undefined,
+      customerSnapshot: {
+        name: estimation.customerSnapshot?.name || 'Walk-in Customer',
+        mobile: estimation.customerSnapshot?.mobile || '',
+        address: estimation.customerSnapshot?.address || '',
+        gstin: estimation.customerSnapshot?.gstin || '',
+      },
+      placeOfSupply: business?.address?.state || '',
+      isInterState: false,
+      lineItems,
+      subtotal,
+      totalDiscount: 0,
+      discountAmount: 0,
+      totalTaxableAmount: subtotal,
+      totalCGST: 0,
+      totalSGST: 0,
+      totalIGST: 0,
+      totalGST: 0,
+      grandTotal: subtotal,
+      shippingCharge: 0,
+      shippingGstRate: 0,
+      status: 'Draft',
+      billTo: estimation.customerId ? 'Customer' : 'Cash',
+      contactNo: estimation.customerSnapshot?.mobile || '',
+      notes: `Converted from Estimate Book ${estimation.estimateNumber}${estimation.notes ? `\n${estimation.notes}` : ''}`,
+      isReverseCharge: false,
+      printDescription: true,
+      createdBy: req.user!.userId,
+    });
+
+    estimation.status = 'Converted';
+    estimation.convertedQuotationId = quotation._id as any;
+    estimation.convertedQuotationNumber = quotation.quotationNumber;
+    await estimation.save();
+
+    res.status(201).json({
+      alreadyConverted: false,
+      quotation,
+      estimation,
+    });
+  } catch (e: any) {
+    res.status(500).json({ message: e.message });
+  }
+};

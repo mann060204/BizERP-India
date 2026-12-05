@@ -405,3 +405,14 @@ export const remindersApi = {
   markDone: (id: string, status: 'done' | 'pending' = 'done') => api.patch(`/reminders/${id}/done`, { status }),
   delete: (id: string) => api.delete(`/reminders/${id}`),
 };
+
+// ─── Estimation Book ──────────────────────────────────────────────────────────
+export const estimationsApi = {
+  nextNumber: () => api.get('/estimations/next-number'),
+  list: (params?: { search?: string; status?: string; limit?: number }) => api.get('/estimations', { params }),
+  get: (id: string) => api.get(`/estimations/${id}`),
+  create: (data: any) => api.post('/estimations', data),
+  update: (id: string, data: any) => api.put(`/estimations/${id}`, data),
+  delete: (id: string) => api.delete(`/estimations/${id}`),
+  convertToQuotation: (id: string) => api.post(`/estimations/${id}/convert-to-quotation`),
+};

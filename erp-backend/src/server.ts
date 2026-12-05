@@ -52,6 +52,7 @@ import manufacturingRoutes from './routes/manufacturing.routes';
 import paymentModeRoutes from './routes/paymentMode.routes';
 import discountSchemeRoutes from './routes/discountSchemes.routes';
 import reminderRoutes from './routes/reminder.routes';
+import estimationRoutes from './routes/estimation.routes';
 
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/customers', customerRoutes);
@@ -75,6 +76,7 @@ app.use('/api/v1/bom', bomRoutes);
 app.use('/api/v1/manufacturing', manufacturingRoutes);
 app.use('/api/v1/payment-modes', paymentModeRoutes);
 app.use('/api/v1/reminders', reminderRoutes);
+app.use('/api/v1/estimations', estimationRoutes);
 
 app.get('/api/health', (req: Request, res: Response) => {
   res.status(200).json({ status: 'OK', message: 'ERP API is running' });

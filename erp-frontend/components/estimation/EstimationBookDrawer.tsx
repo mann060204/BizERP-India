@@ -1,0 +1,1047 @@
+'use client';
+
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEstimationDrawer } from './EstimationContext';
+import {
+  CurtainRowInput,
+  BlindsRowInput,
+  MattressRowInput,
+  calculateCurtainRow,
+  calculateBlindsRow,
+  calculateMattressRow,
+  roundCurrency,
+  EstimationUnit,
+} from '../../lib/estimationCalculator';
+import CurtainEstimateSection, { CurtainSettings } from './CurtainEstimateSection';
+import BlindsEstimateSection, { BlindsSettings } from './BlindsEstimateSection';
+import MattressEstimateSection, { MattressSettings } from './MattressEstimateSection';
+import { exportEstimationPDF, buildEstimationWhatsAppUrl } from '../../lib/estimationPdf';
+import { customersApi, businessApi, estimationsApi } from '../../lib/erp-api';
+import QuickAddCustomerModal from '../modals/QuickAddCustomerModal';
+import toast from 'react-hot-toast';
+import {
+  Calculator, X, Minus, Maximize2, Minimize2, Plus, UserPlus,
+  Save, Printer, FileText, MessageCircle, Download, FolderOpen,
+  Trash2, Loader2, ExternalLink, Search, CheckCircle2,
+} from 'lucide-react';
+
+type ActiveSection = 'all' | 'curtain' | 'blinds' | 'mattress';
+
+const makeId = () => Math.random().toString(36).slice(2, 10);
+
+const DEFAULT_CURTAIN_SETTINGS: CurtainSettings = {
+  editableMargin: true,
+  defaultUnit: 'inch',
+  defaultPannoWidth: 48,
+  defaultReadyWidthPerPana: 20,
+  defaultHeightMargin: 10,
+  defaultRatePerMeter: 380,
+  defaultStitchingPerPart: 250,
+};
+
+const DEFAULT_BLINDS_SETTINGS: BlindsSettings = {
+  editableMargin: true,
+  defaultUnit: 'ft',
+  defaultMinBillableSqFt: 15,
+  defaultRatePerSqFt: 140,
+};
+
+const DEFAULT_MATTRESS_SETTINGS: MattressSettings = {
+  editableMargin: true,
+  defaultUnit: 'ft',
+  defaultDipUnit: 'inch',
+  defaultDip: 6,
+  defaultRatePerSqFt: 450,
+};
+
+const DRAFT_STORAGE_KEY = 'erp_estimation_book_draft_v1';
+
+export default function EstimationBookDrawer() {
+  const router = useRouter();
+  const {
+    mode,
+    editingEstimateId,
+    setEditingEstimateId,
+    closeDrawer,
+    minimizeDrawer,
+    toggleExpandDrawer,
+    restoreDrawer,
+    setLiveSummary,
+  } = useEstimationDrawer();
+
+  const [business, setBusiness] = useState<any>(null);
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
+  const [showQuickAddCustomer, setShowQuickAddCustomer] = useState(false);
+
+  const [savedListOpen, setSavedListOpen] = useState(false);
+  const [savedEstimates, setSavedEstimates] = useState<any[]>([]);
+  const [savedSearch, setSavedSearch] = useState('');
+  const [loadingSaved, setLoadingSaved] = useState(false);
+
+  const [estimateId, setEstimateId] = useState<string | null>(null);
+  const [estimateNumber, setEstimateNumber] = useState('');
+  const [estimateDate, setEstimateDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [customerId, setCustomerId] = useState<string>('');
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [customerAddress, setCustomerAddress] = useState('');
+  const [customerGstin, setCustomerGstin] = useState('');
+  const [notes, setNotes] = useState('');
+  const [convertedQuotationId, setConvertedQuotationId] = useState<string | null>(null);
+  const [convertedQuotationNumber, setConvertedQuotationNumber] = useState<string>('');
+
+  const [activeSection, setActiveSection] = useState<ActiveSection>('all');
+  const [curtainSettings, setCurtainSettings] = useState<CurtainSettings>(DEFAULT_CURTAIN_SETTINGS);
+  const [blindsSettings, setBlindsSettings] = useState<BlindsSettings>(DEFAULT_BLINDS_SETTINGS);
+  const [mattressSettings, setMattressSettings] = useState<MattressSettings>(DEFAULT_MATTRESS_SETTINGS);
+
+  const [curtainRows, setCurtainRows] = useState<CurtainRowInput[]>(() => [
+    {
+      id: makeId(),
+      areaName: 'Living Room',
+      height: 96,
+      heightUnit: 'inch',
+      width: 80,
+      widthUnit: 'inch',
+      pannoWidth: 48,
+      readyWidthPerPana: 20,
+      heightMargin: 10,
+      ratePerMeter: 380,
+      stitchingPerPart: 250,
+    },
+  ]);
+
+  const [blindsRows, setBlindsRows] = useState<BlindsRowInput[]>(() => [
+    {
+      id: makeId(),
+      areaName: 'Kitchen Window',
+      height: 5,
+      heightUnit: 'ft',
+      width: 4,
+      widthUnit: 'ft',
+      minBillableSqFt: 15,
+      ratePerSqFt: 140,
+    },
+  ]);
+
+  const [mattressRows, setMattressRows] = useState<MattressRowInput[]>(() => [
+    {
+      id: makeId(),
+      bedSize: 'King',
+      height: 6.5,
+      heightUnit: 'ft',
+      width: 6,
+      widthUnit: 'ft',
+      dip: 6,
+      dipUnit: 'inch',
+      ratePerSqFt: 450,
+    },
+  ]);
+
+  const [saving, setSaving] = useState(false);
+  const [converting, setConverting] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+
+  // Restore draft from localStorage once on mount
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (d.estimateId) setEstimateId(d.estimateId);
+        if (d.estimateNumber) setEstimateNumber(d.estimateNumber);
+        if (d.estimateDate) setEstimateDate(d.estimateDate);
+        if (d.customerId) setCustomerId(d.customerId);
+        if (d.customerName) setCustomerName(d.customerName);
+        if (d.customerPhone) setCustomerPhone(d.customerPhone);
+        if (d.customerAddress) setCustomerAddress(d.customerAddress);
+        if (d.customerGstin) setCustomerGstin(d.customerGstin);
+        if (d.notes) setNotes(d.notes);
+        if (Array.isArray(d.curtainRows)) setCurtainRows(d.curtainRows);
+        if (Array.isArray(d.blindsRows)) setBlindsRows(d.blindsRows);
+        if (Array.isArray(d.mattressRows)) setMattressRows(d.mattressRows);
+        if (d.curtainSettings) setCurtainSettings(d.curtainSettings);
+        if (d.blindsSettings) setBlindsSettings(d.blindsSettings);
+        if (d.mattressSettings) setMattressSettings(d.mattressSettings);
+        if (d.convertedQuotationId) setConvertedQuotationId(d.convertedQuotationId);
+        if (d.convertedQuotationNumber) setConvertedQuotationNumber(d.convertedQuotationNumber);
+      }
+    } catch {}
+    setHydrated(true);
+  }, []);
+
+  // Load business, customers & next estimate number when opened
+  useEffect(() => {
+    if (mode === 'closed') return;
+    businessApi.getProfile().then((res) => setBusiness(res.data?.business || null)).catch(() => {});
+    customersApi.list({ limit: 300 }).then((res) => setCustomers(res.data?.customers || [])).catch(() => {});
+    if (!estimateId && !estimateNumber) {
+      estimationsApi
+        .nextNumber()
+        .then((res) => {
+          if (res.data?.nextEstimateNumber) setEstimateNumber(res.data.nextEstimateNumber);
+        })
+        .catch(() => {});
+    }
+  }, [mode, estimateId, estimateNumber]);
+
+  const loadSavedList = useCallback(async (q = '') => {
+    setLoadingSaved(true);
+    try {
+      const res = await estimationsApi.list({ search: q || undefined, limit: 50 });
+      setSavedEstimates(res.data?.estimations || []);
+    } catch {
+      toast.error('Failed to load saved estimates');
+    } finally {
+      setLoadingSaved(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (savedListOpen) loadSavedList(savedSearch);
+  }, [savedListOpen, savedSearch, loadSavedList]);
+
+  // Load specific estimate if triggered externally with editingEstimateId
+  const hydrateFromEstimate = useCallback((est: any) => {
+    if (!est) return;
+    setEstimateId(est._id || null);
+    setEditingEstimateId(est._id || null);
+    setEstimateNumber(est.estimateNumber || '');
+    setEstimateDate(est.estimateDate ? new Date(est.estimateDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]);
+    setCustomerId(est.customerId?._id || est.customerId || '');
+    setCustomerName(est.customerSnapshot?.name || '');
+    setCustomerPhone(est.customerSnapshot?.mobile || '');
+    setCustomerAddress(est.customerSnapshot?.address || '');
+    setCustomerGstin(est.customerSnapshot?.gstin || '');
+    setNotes(est.notes || '');
+    setConvertedQuotationId(est.convertedQuotationId || null);
+    setConvertedQuotationNumber(est.convertedQuotationNumber || '');
+
+    if (est.curtainSettings) setCurtainSettings({ ...DEFAULT_CURTAIN_SETTINGS, ...est.curtainSettings });
+    if (est.blindsSettings) setBlindsSettings({ ...DEFAULT_BLINDS_SETTINGS, ...est.blindsSettings });
+    if (est.mattressSettings) setMattressSettings({ ...DEFAULT_MATTRESS_SETTINGS, ...est.mattressSettings });
+
+    setCurtainRows(
+      (est.curtainItems || []).map((r: any) => ({ ...r, id: r.id || makeId() }))
+    );
+    setBlindsRows(
+      (est.blindsItems || []).map((r: any) => ({ ...r, id: r.id || makeId() }))
+    );
+    setMattressRows(
+      (est.mattressItems || []).map((r: any) => ({ ...r, id: r.id || makeId() }))
+    );
+    setSavedListOpen(false);
+  }, [setEditingEstimateId]);
+
+  useEffect(() => {
+    if (mode !== 'closed' && editingEstimateId && editingEstimateId !== estimateId) {
+      estimationsApi
+        .get(editingEstimateId)
+        .then((res) => hydrateFromEstimate(res.data?.estimation))
+        .catch(() => toast.error('Failed to open saved estimate'));
+    }
+  }, [mode, editingEstimateId, estimateId, hydrateFromEstimate]);
+
+  // Persist draft automatically
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(
+        DRAFT_STORAGE_KEY,
+        JSON.stringify({
+          estimateId,
+          estimateNumber,
+          estimateDate,
+          customerId,
+          customerName,
+          customerPhone,
+          customerAddress,
+          customerGstin,
+          notes,
+          curtainRows,
+          blindsRows,
+          mattressRows,
+          curtainSettings,
+          blindsSettings,
+          mattressSettings,
+          convertedQuotationId,
+          convertedQuotationNumber,
+        })
+      );
+    } catch {}
+  }, [
+    hydrated, estimateId, estimateNumber, estimateDate, customerId, customerName,
+    customerPhone, customerAddress, customerGstin, notes, curtainRows, blindsRows,
+    mattressRows, curtainSettings, blindsSettings, mattressSettings,
+    convertedQuotationId, convertedQuotationNumber,
+  ]);
+
+  // Real-time calculated rows & totals (zero intermediate rounding)
+  const computedCurtains = useMemo(() => curtainRows.map(calculateCurtainRow), [curtainRows]);
+  const computedBlinds = useMemo(() => blindsRows.map(calculateBlindsRow), [blindsRows]);
+  const computedMattress = useMemo(() => mattressRows.map(calculateMattressRow), [mattressRows]);
+
+  const curtainTotal = useMemo(() => roundCurrency(computedCurtains.reduce((s, r) => s + r.totalAmount, 0)), [computedCurtains]);
+  const blindsTotal = useMemo(() => roundCurrency(computedBlinds.reduce((s, r) => s + r.totalAmount, 0)), [computedBlinds]);
+  const mattressTotal = useMemo(() => roundCurrency(computedMattress.reduce((s, r) => s + r.totalAmount, 0)), [computedMattress]);
+  const grandTotal = useMemo(() => roundCurrency(curtainTotal + blindsTotal + mattressTotal), [curtainTotal, blindsTotal, mattressTotal]);
+
+  useEffect(() => {
+    setLiveSummary({ customerName: customerName || 'Walk-in Customer', grandTotal });
+  }, [customerName, grandTotal, setLiveSummary]);
+
+  const handleResetNew = async () => {
+    setEstimateId(null);
+    setEditingEstimateId(null);
+    setEstimateDate(new Date().toISOString().split('T')[0]);
+    setCustomerId('');
+    setCustomerName('');
+    setCustomerPhone('');
+    setCustomerAddress('');
+    setCustomerGstin('');
+    setNotes('');
+    setConvertedQuotationId(null);
+    setConvertedQuotationNumber('');
+    setCurtainRows([
+      {
+        id: makeId(),
+        areaName: '',
+        height: 0,
+        heightUnit: curtainSettings.defaultUnit,
+        width: 0,
+        widthUnit: curtainSettings.defaultUnit,
+        pannoWidth: curtainSettings.defaultPannoWidth,
+        readyWidthPerPana: curtainSettings.defaultReadyWidthPerPana,
+        heightMargin: curtainSettings.defaultHeightMargin,
+        ratePerMeter: curtainSettings.defaultRatePerMeter,
+        stitchingPerPart: curtainSettings.defaultStitchingPerPart,
+      },
+    ]);
+    setBlindsRows([]);
+    setMattressRows([]);
+    try {
+      const res = await estimationsApi.nextNumber();
+      if (res.data?.nextEstimateNumber) setEstimateNumber(res.data.nextEstimateNumber);
+    } catch {}
+    toast.success('Started a fresh estimate');
+  };
+
+  // Filtered customers for autocomplete
+  const filteredCustomers = useMemo(() => {
+    const q = customerName.trim().toLowerCase();
+    if (!q) return customers.slice(0, 12);
+    return customers
+      .filter(
+        (c) =>
+          (c.name || '').toLowerCase().includes(q) ||
+          (c.mobile || '').includes(q)
+      )
+      .slice(0, 12);
+  }, [customers, customerName]);
+
+  const selectCustomer = (c: any) => {
+    setCustomerId(c._id);
+    setCustomerName(c.name || '');
+    setCustomerPhone(c.mobile || c.phoneNo || '');
+    const addr = [c.billingAddress?.street, c.billingAddress?.city, c.billingAddress?.state].filter(Boolean).join(', ');
+    setCustomerAddress(addr);
+    setCustomerGstin(c.gstin || '');
+    setCustomerDropdownOpen(false);
+  };
+
+  const buildServerPayload = () => ({
+    estimateNumber: estimateNumber.trim() || undefined,
+    estimateDate,
+    customerId: customerId || undefined,
+    customerSnapshot: {
+      name: customerName.trim() || 'Walk-in Customer',
+      mobile: customerPhone.trim(),
+      address: customerAddress.trim(),
+      gstin: customerGstin.trim(),
+    },
+    curtainSettings,
+    blindsSettings,
+    mattressSettings,
+    curtainItems: curtainRows.map((r) => ({
+      ...r,
+      height: Number(r.height || 0),
+      width: Number(r.width || 0),
+      ratePerMeter: Number(r.ratePerMeter || 0),
+      stitchingPerPart: Number(r.stitchingPerPart || 0),
+      manualPana: r.manualPana !== undefined && r.manualPana !== '' ? Number(r.manualPana) : undefined,
+    })),
+    blindsItems: blindsRows.map((r) => ({
+      ...r,
+      height: Number(r.height || 0),
+      width: Number(r.width || 0),
+      ratePerSqFt: Number(r.ratePerSqFt || 0),
+    })),
+    mattressItems: mattressRows.map((r) => ({
+      ...r,
+      height: Number(r.height || 0),
+      width: Number(r.width || 0),
+      dip: Number(r.dip || 0),
+      ratePerSqFt: Number(r.ratePerSqFt || 0),
+    })),
+    notes,
+  });
+
+  const handleSaveEstimate = async (silent = false): Promise<any | null> => {
+    if (curtainRows.length === 0 && blindsRows.length === 0 && mattressRows.length === 0) {
+      toast.error('Please add at least one measurement row');
+      return null;
+    }
+    setSaving(true);
+    try {
+      const payload = buildServerPayload();
+      const res = estimateId
+        ? await estimationsApi.update(estimateId, payload)
+        : await estimationsApi.create(payload);
+      const saved = res.data?.estimation;
+      if (saved?._id) {
+        setEstimateId(saved._id);
+        setEditingEstimateId(saved._id);
+        if (saved.estimateNumber) setEstimateNumber(saved.estimateNumber);
+      }
+      if (!silent) toast.success(`Estimate ${saved?.estimateNumber || ''} saved!`);
+      return saved;
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || 'Failed to save estimate');
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveAndPrint = async () => {
+    const saved = await handleSaveEstimate(true);
+    if (saved?._id) {
+      toast.success('Estimate saved — opening print view');
+      window.open(`/print/estimation/${saved._id}`, '_blank');
+    } else {
+      handleDownloadPdf();
+    }
+  };
+
+  const handleDownloadPdf = () => {
+    exportEstimationPDF({
+      businessName: business?.businessName || business?.name || 'BizERP',
+      businessPhone: business?.mobile,
+      businessAddress: [business?.address?.street, business?.address?.city, business?.address?.state].filter(Boolean).join(', '),
+      estimateNumber: estimateNumber || 'DRAFT',
+      estimateDate,
+      customerName: customerName || 'Walk-in Customer',
+      customerPhone,
+      customerAddress,
+      curtainRows: computedCurtains,
+      blindsRows: computedBlinds,
+      mattressRows: computedMattress,
+      curtainTotal,
+      blindsTotal,
+      mattressTotal,
+      grandTotal,
+      notes,
+    });
+    toast.success('Estimate PDF downloaded');
+  };
+
+  const handleWhatsAppShare = () => {
+    const url = buildEstimationWhatsAppUrl({
+      businessName: business?.businessName || business?.name || 'BizERP',
+      estimateNumber: estimateNumber || 'DRAFT',
+      estimateDate,
+      customerName: customerName || 'Customer',
+      customerPhone,
+      curtainRows: computedCurtains,
+      blindsRows: computedBlinds,
+      mattressRows: computedMattress,
+      curtainTotal,
+      blindsTotal,
+      mattressTotal,
+      grandTotal,
+    });
+    window.open(url, '_blank');
+  };
+
+  const handleConvertToQuotation = async () => {
+    if (grandTotal <= 0) {
+      toast.error('Please enter valid measurements and rates first');
+      return;
+    }
+    setConverting(true);
+    try {
+      let targetId = estimateId;
+      if (!targetId) {
+        const saved = await handleSaveEstimate(true);
+        if (!saved?._id) return;
+        targetId = saved._id;
+      } else {
+        await handleSaveEstimate(true);
+      }
+
+      const res = await estimationsApi.convertToQuotation(targetId!);
+      const q = res.data?.quotation;
+      if (q?._id) {
+        setConvertedQuotationId(q._id);
+        setConvertedQuotationNumber(q.quotationNumber || '');
+        if (res.data?.alreadyConverted) {
+          toast.success(`Already converted to Quotation ${q.quotationNumber} — opening it`);
+        } else {
+          toast.success(`Converted to Quotation ${q.quotationNumber}!`);
+        }
+        minimizeDrawer();
+        router.push(`/dashboard/quotations/${q._id}/edit`);
+      }
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || 'Failed to convert to quotation');
+    } finally {
+      setConverting(false);
+    }
+  };
+
+  const handleDeleteSaved = async (id: string, num: string) => {
+    if (!confirm(`Delete saved estimate ${num}?`)) return;
+    try {
+      await estimationsApi.delete(id);
+      setSavedEstimates((list) => list.filter((e) => e._id !== id));
+      if (estimateId === id) {
+        setEstimateId(null);
+        setEditingEstimateId(null);
+      }
+      toast.success('Estimate deleted');
+    } catch {
+      toast.error('Failed to delete estimate');
+    }
+  };
+
+  if (mode === 'closed') return null;
+
+  // Minimized floating dock bar
+  if (mode === 'minimized') {
+    return (
+      <div className="fixed bottom-4 right-4 z-50 bg-slate-900 text-white rounded-2xl shadow-2xl border border-slate-700 px-4 py-2.5 flex items-center gap-3 max-w-sm">
+        <div className="w-8 h-8 rounded-lg bg-orange-500 flex items-center justify-center shrink-0">
+          <Calculator className="w-4 h-4 text-white" />
+        </div>
+        <div className="min-w-0 flex-1 cursor-pointer" onClick={restoreDrawer}>
+          <p className="text-xs font-bold truncate">Estimate Book • {customerName || 'Draft'}</p>
+          <p className="text-[11px] text-emerald-300 font-semibold">
+            Grand Total: ₹{grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={restoreDrawer}
+          className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-white"
+          title="Restore Estimate Book"
+        >
+          <Maximize2 className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={closeDrawer}
+          className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-rose-400"
+          title="Close Panel"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      {/* Semi-transparent Backdrop keeping existing page visible behind */}
+      <div
+        className="fixed inset-0 bg-slate-900/25 backdrop-blur-[1px] transition-opacity"
+        onClick={minimizeDrawer}
+        title="Click to minimize Estimation Book"
+      />
+
+      {/* Right-Side Drawer */}
+      <aside
+        className={`relative z-10 h-full bg-[#f4f6f9] border-l border-slate-300 shadow-2xl flex flex-col transition-all duration-200 ${
+          mode === 'expanded'
+            ? 'w-full lg:w-[98vw]'
+            : 'w-full md:w-[94vw] xl:w-[1220px] max-w-[96vw]'
+        }`}
+      >
+        {/* Top Title Strip */}
+        <header className="bg-white border-b border-slate-200 px-5 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-orange-500 to-rose-600 text-white flex items-center justify-center shadow-sm">
+              <Calculator className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-extrabold text-slate-900 tracking-tight">Estimate Book</h2>
+                {estimateNumber && (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono">
+                    {estimateNumber}
+                  </span>
+                )}
+                {convertedQuotationId && (
+                  <Link
+                    href={`/dashboard/quotations/${convertedQuotationId}/edit`}
+                    onClick={minimizeDrawer}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+                  >
+                    <CheckCircle2 className="w-3 h-3" />
+                    Converted: {convertedQuotationNumber || 'Quotation'}
+                    <ExternalLink className="w-3 h-3" />
+                  </Link>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                {business?.businessName || business?.name || 'JAMCO HOME DECOR'} • Universal Unit Converter & Auto-Calculation
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setSavedListOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-indigo-600" />
+                Saved Estimates
+              </button>
+
+              {savedListOpen && (
+                <div className="absolute right-0 top-10 z-50 w-96 max-w-[90vw] bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden">
+                  <div className="p-3 border-b border-slate-100 bg-slate-50 flex items-center gap-2">
+                    <Search className="w-3.5 h-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={savedSearch}
+                      onChange={(e) => setSavedSearch(e.target.value)}
+                      placeholder="Search estimate #, customer, phone..."
+                      className="flex-1 text-xs bg-transparent focus:outline-none"
+                    />
+                    <button type="button" onClick={() => setSavedListOpen(false)} className="text-slate-400 hover:text-slate-700">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                    {loadingSaved ? (
+                      <div className="py-8 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>
+                    ) : savedEstimates.length === 0 ? (
+                      <p className="py-8 text-center text-xs text-slate-400">No saved estimates found</p>
+                    ) : (
+                      savedEstimates.map((est) => (
+                        <div key={est._id} className="p-3 hover:bg-slate-50 flex items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1 cursor-pointer" onClick={() => hydrateFromEstimate(est)}>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-xs font-bold text-indigo-600">{est.estimateNumber}</span>
+                              {est.status === 'Converted' && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700">
+                                  Converted
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs font-semibold text-slate-800 truncate">{est.customerSnapshot?.name || 'Walk-in'}</p>
+                            <p className="text-[10px] text-slate-400">
+                              {new Date(est.estimateDate).toLocaleDateString('en-IN')} • ₹{Number(est.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSaved(est._id, est.estimateNumber)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 rounded"
+                            title="Delete Saved Estimate"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleResetNew}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+              title="Start New Estimate"
+            >
+              <Plus className="w-3.5 h-3.5" /> New
+            </button>
+
+            <div className="h-5 w-px bg-slate-200 mx-0.5" />
+
+            <button
+              type="button"
+              onClick={minimizeDrawer}
+              className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+              title="Minimize Panel"
+            >
+              <Minus className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={toggleExpandDrawer}
+              className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+              title={mode === 'expanded' ? 'Restore Width' : 'Expand Full Screen'}
+            >
+              {mode === 'expanded' ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={closeDrawer}
+              className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-rose-600 hover:bg-rose-50"
+              title="Close Panel"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </header>
+
+        {/* Customer Info + Section Switcher Bar */}
+        <div className="bg-white border-b border-slate-200 px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
+            {/* Customer Search + Quick Create */}
+            <div className="relative flex items-center gap-1">
+              <div className="relative">
+                <input
+                  type="text"
+                  value={customerName}
+                  onFocus={() => setCustomerDropdownOpen(true)}
+                  onChange={(e) => {
+                    setCustomerName(e.target.value);
+                    setCustomerId('');
+                    setCustomerDropdownOpen(true);
+                  }}
+                  placeholder="Customer Name..."
+                  className="px-2.5 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:border-indigo-400 w-44"
+                />
+                {customerDropdownOpen && filteredCustomers.length > 0 && (
+                  <div className="absolute left-0 top-9 z-40 w-64 bg-white border border-slate-200 rounded-xl shadow-xl max-h-56 overflow-y-auto divide-y divide-slate-100">
+                    {filteredCustomers.map((c) => (
+                      <button
+                        key={c._id}
+                        type="button"
+                        onClick={() => selectCustomer(c)}
+                        className="w-full px-3 py-2 text-left hover:bg-indigo-50 flex items-center justify-between text-xs"
+                      >
+                        <span className="font-semibold text-slate-800 truncate">{c.name}</span>
+                        <span className="text-[11px] text-slate-400 ml-2 shrink-0">{c.mobile || ''}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowQuickAddCustomer(true)}
+                className="p-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition"
+                title="Create New Customer"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="text-slate-400 font-semibold">Phone:</span>
+              <input
+                type="text"
+                value={customerPhone}
+                onChange={(e) => setCustomerPhone(e.target.value)}
+                placeholder="98250 12345"
+                className="px-2 py-1 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 w-32 focus:outline-none focus:border-indigo-400"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="text-slate-400 font-semibold">Date:</span>
+              <input
+                type="date"
+                value={estimateDate}
+                onChange={(e) => setEstimateDate(e.target.value)}
+                className="px-2 py-1 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:border-indigo-400"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="text-slate-400 font-semibold">Est #:</span>
+              <input
+                type="text"
+                value={estimateNumber}
+                onChange={(e) => setEstimateNumber(e.target.value)}
+                placeholder="Auto"
+                className="px-2 py-1 border border-slate-200 rounded-lg text-xs font-mono font-semibold text-slate-800 w-28 focus:outline-none focus:border-indigo-400"
+              />
+            </div>
+          </div>
+
+          {/* Section Pills */}
+          <div className="inline-flex bg-slate-100 rounded-lg p-0.5 border border-slate-200 shrink-0">
+            {[
+              { id: 'curtain', label: 'Curtain Estimate' },
+              { id: 'blinds', label: 'Blinds Estimate' },
+              { id: 'mattress', label: 'Mattress Estimate' },
+              { id: 'all', label: 'All Sections' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveSection(tab.id as ActiveSection)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
+                  activeSection === tab.id
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Main Scrollable Estimation Tables */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          {(activeSection === 'all' || activeSection === 'curtain') && (
+            <CurtainEstimateSection
+              rows={computedCurtains}
+              settings={curtainSettings}
+              onUpdateSettings={setCurtainSettings}
+              onApplySettingsToAll={(s) => {
+                setCurtainRows((prev) =>
+                  prev.map((r) => ({
+                    ...r,
+                    pannoWidth: s.defaultPannoWidth,
+                    readyWidthPerPana: s.defaultReadyWidthPerPana,
+                    heightMargin: s.defaultHeightMargin,
+                    ratePerMeter: s.defaultRatePerMeter,
+                    stitchingPerPart: s.defaultStitchingPerPart,
+                  }))
+                );
+                toast.success('Applied curtain defaults to all rows');
+              }}
+              onBulkUnitChange={(unit: EstimationUnit) => {
+                setCurtainSettings((s) => ({ ...s, defaultUnit: unit }));
+                setCurtainRows((prev) => prev.map((r) => ({ ...r, heightUnit: unit, widthUnit: unit })));
+              }}
+              onAddRow={() =>
+                setCurtainRows((prev) => [
+                  ...prev,
+                  {
+                    id: makeId(),
+                    areaName: `Room ${prev.length + 1}`,
+                    height: 0,
+                    heightUnit: curtainSettings.defaultUnit,
+                    width: 0,
+                    widthUnit: curtainSettings.defaultUnit,
+                    pannoWidth: curtainSettings.defaultPannoWidth,
+                    readyWidthPerPana: curtainSettings.defaultReadyWidthPerPana,
+                    heightMargin: curtainSettings.defaultHeightMargin,
+                    ratePerMeter: curtainSettings.defaultRatePerMeter,
+                    stitchingPerPart: curtainSettings.defaultStitchingPerPart,
+                  },
+                ])
+              }
+              onUpdateRow={(id, patch) =>
+                setCurtainRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+              }
+              onDeleteRow={(id) => setCurtainRows((prev) => prev.filter((r) => r.id !== id))}
+            />
+          )}
+
+          {(activeSection === 'all' || activeSection === 'blinds') && (
+            <BlindsEstimateSection
+              rows={computedBlinds}
+              settings={blindsSettings}
+              onUpdateSettings={setBlindsSettings}
+              onApplySettingsToAll={(s) => {
+                setBlindsRows((prev) =>
+                  prev.map((r) => ({
+                    ...r,
+                    minBillableSqFt: s.defaultMinBillableSqFt,
+                    ratePerSqFt: s.defaultRatePerSqFt,
+                  }))
+                );
+                toast.success('Applied blinds defaults to all rows');
+              }}
+              onBulkUnitChange={(unit: EstimationUnit) => {
+                setBlindsSettings((s) => ({ ...s, defaultUnit: unit }));
+                setBlindsRows((prev) => prev.map((r) => ({ ...r, heightUnit: unit, widthUnit: unit })));
+              }}
+              onAddRow={() =>
+                setBlindsRows((prev) => [
+                  ...prev,
+                  {
+                    id: makeId(),
+                    areaName: `Window ${prev.length + 1}`,
+                    height: 0,
+                    heightUnit: blindsSettings.defaultUnit,
+                    width: 0,
+                    widthUnit: blindsSettings.defaultUnit,
+                    minBillableSqFt: blindsSettings.defaultMinBillableSqFt,
+                    ratePerSqFt: blindsSettings.defaultRatePerSqFt,
+                  },
+                ])
+              }
+              onUpdateRow={(id, patch) =>
+                setBlindsRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+              }
+              onDeleteRow={(id) => setBlindsRows((prev) => prev.filter((r) => r.id !== id))}
+            />
+          )}
+
+          {(activeSection === 'all' || activeSection === 'mattress') && (
+            <MattressEstimateSection
+              rows={computedMattress}
+              settings={mattressSettings}
+              onUpdateSettings={setMattressSettings}
+              onApplySettingsToAll={(s) => {
+                setMattressRows((prev) =>
+                  prev.map((r) => ({
+                    ...r,
+                    dip: s.defaultDip,
+                    dipUnit: s.defaultDipUnit,
+                    ratePerSqFt: s.defaultRatePerSqFt,
+                  }))
+                );
+                toast.success('Applied mattress defaults to all rows');
+              }}
+              onBulkUnitChange={(unit: EstimationUnit) => {
+                setMattressSettings((s) => ({ ...s, defaultUnit: unit }));
+                setMattressRows((prev) => prev.map((r) => ({ ...r, heightUnit: unit, widthUnit: unit })));
+              }}
+              onAddRow={() =>
+                setMattressRows((prev) => [
+                  ...prev,
+                  {
+                    id: makeId(),
+                    bedSize: 'King',
+                    height: 6.5,
+                    heightUnit: 'ft',
+                    width: 6,
+                    widthUnit: 'ft',
+                    dip: mattressSettings.defaultDip,
+                    dipUnit: mattressSettings.defaultDipUnit,
+                    ratePerSqFt: mattressSettings.defaultRatePerSqFt,
+                  },
+                ])
+              }
+              onUpdateRow={(id, patch) =>
+                setMattressRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+              }
+              onDeleteRow={(id) => setMattressRows((prev) => prev.filter((r) => r.id !== id))}
+            />
+          )}
+
+          {/* Optional Estimate Notes */}
+          <div className="bg-white border border-slate-200 rounded-xl px-4 py-2.5 shadow-sm flex items-center gap-3">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 shrink-0">Notes:</span>
+            <input
+              type="text"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Site visit remarks, fabric shade preference, installation date..."
+              className="flex-1 text-xs text-slate-800 bg-transparent focus:outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Sticky Bottom Summary & Actions Footer */}
+        <footer className="bg-white border-t-2 border-slate-200 px-5 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shrink-0 shadow-[0_-4px_12px_rgba(15,23,42,0.04)]">
+          {/* Totals Summary */}
+          <div className="space-y-0.5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+              <span>
+                Curtains: <strong className="text-slate-900">₹{curtainTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+              </span>
+              <span className="text-slate-300">|</span>
+              <span>
+                Blinds: <strong className="text-slate-900">₹{blindsTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+              </span>
+              <span className="text-slate-300">|</span>
+              <span>
+                Mattress: <strong className="text-slate-900">₹{mattressTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+              </span>
+            </div>
+            <p className="text-lg font-extrabold text-emerald-700 tracking-tight">
+              Grand Total: ₹{grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </p>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleConvertToQuotation}
+              disabled={converting || saving}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-50 transition"
+            >
+              {converting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5 text-indigo-600" />}
+              {convertedQuotationId ? 'Open Quotation' : 'Convert to Quotation'}
+            </button>
+
+            <div className="inline-flex rounded-lg overflow-hidden border border-emerald-600 shadow-sm">
+              <button
+                type="button"
+                onClick={handleWhatsAppShare}
+                className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition"
+                title="Share Estimate on WhatsApp"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                WhatsApp
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                className="inline-flex items-center gap-1 px-2.5 py-2 bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 border-l border-emerald-500 transition"
+                title="Download Professional PDF"
+              >
+                <Download className="w-3.5 h-3.5" />
+                PDF
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSaveAndPrint}
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-slate-800 text-white text-xs font-bold hover:bg-slate-900 disabled:opacity-50 transition shadow-sm"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Save and Print
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSaveEstimate(false)}
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-50 transition shadow-sm"
+            >
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+              Save Estimate
+            </button>
+          </div>
+        </footer>
+      </aside>
+
+      {/* Inline Customer Creation Modal */}
+      {showQuickAddCustomer && (
+        <QuickAddCustomerModal
+          initialData={{ name: customerName, mobile: customerPhone }}
+          onClose={() => setShowQuickAddCustomer(false)}
+          onAdded={(created) => {
+            if (created?._id) {
+              setCustomers((prev) => [created, ...prev]);
+              selectCustomer(created);
+            }
+            setShowQuickAddCustomer(false);
+          }}
+        />
+      )}
+    </div>
+  );
+}

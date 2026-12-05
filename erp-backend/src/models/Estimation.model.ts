@@ -1,0 +1,216 @@
+import mongoose, { Document, Schema } from 'mongoose';
+import { EstimationUnit } from '../utils/estimationCalculator';
+
+export interface IEstimationCurtainItem {
+  id?: string;
+  areaName: string;
+  height: number;
+  heightUnit: EstimationUnit;
+  width: number;
+  widthUnit: EstimationUnit;
+  pannoWidth: number;
+  readyWidthPerPana: number;
+  isManualPana: boolean;
+  manualPana?: number;
+  autoPana: number;
+  numberOfPana: number;
+  heightMargin: number;
+  cutHeightMeters: number;
+  totalMeters: number;
+  ratePerMeter: number;
+  stitchingPerPart: number;
+  fabricAmount: number;
+  stitchingAmount: number;
+  totalAmount: number;
+}
+
+export interface IEstimationBlindsItem {
+  id?: string;
+  areaName: string;
+  height: number;
+  heightUnit: EstimationUnit;
+  width: number;
+  widthUnit: EstimationUnit;
+  actualSqFt: number;
+  billableSqFt: number;
+  minBillableSqFt: number;
+  ratePerSqFt: number;
+  totalAmount: number;
+}
+
+export interface IEstimationMattressItem {
+  id?: string;
+  bedSize: string;
+  height: number;
+  heightUnit: EstimationUnit;
+  width: number;
+  widthUnit: EstimationUnit;
+  dip: number;
+  dipUnit: EstimationUnit;
+  totalSqFt: number;
+  ratePerSqFt: number;
+  totalAmount: number;
+}
+
+export interface IEstimation extends Document {
+  businessId: mongoose.Types.ObjectId;
+  estimateNumber: string;
+  estimateDate: Date;
+  customerId?: mongoose.Types.ObjectId;
+  customerSnapshot: {
+    name: string;
+    mobile?: string;
+    address?: string;
+    gstin?: string;
+  };
+  curtainSettings: {
+    editableMargin: boolean;
+    defaultUnit: EstimationUnit;
+    defaultPannoWidth: number;
+    defaultReadyWidthPerPana: number;
+    defaultHeightMargin: number;
+    defaultRatePerMeter: number;
+    defaultStitchingPerPart: number;
+  };
+  blindsSettings: {
+    editableMargin: boolean;
+    defaultUnit: EstimationUnit;
+    defaultMinBillableSqFt: number;
+    defaultRatePerSqFt: number;
+  };
+  mattressSettings: {
+    editableMargin: boolean;
+    defaultUnit: EstimationUnit;
+    defaultDipUnit: EstimationUnit;
+    defaultDip: number;
+    defaultRatePerSqFt: number;
+  };
+  curtainItems: IEstimationCurtainItem[];
+  blindsItems: IEstimationBlindsItem[];
+  mattressItems: IEstimationMattressItem[];
+  curtainTotal: number;
+  blindsTotal: number;
+  mattressTotal: number;
+  grandTotal: number;
+  notes?: string;
+  status: 'Draft' | 'Saved' | 'Converted';
+  convertedQuotationId?: mongoose.Types.ObjectId;
+  convertedQuotationNumber?: string;
+  createdBy: mongoose.Types.ObjectId;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const CurtainItemSchema = new Schema<IEstimationCurtainItem>(
+  {
+    id: String,
+    areaName: { type: String, default: '' },
+    height: { type: Number, default: 0, min: 0 },
+    heightUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
+    width: { type: Number, default: 0, min: 0 },
+    widthUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
+    pannoWidth: { type: Number, default: 48, min: 1 },
+    readyWidthPerPana: { type: Number, default: 20, min: 1 },
+    isManualPana: { type: Boolean, default: false },
+    manualPana: { type: Number, min: 0 },
+    autoPana: { type: Number, default: 0, min: 0 },
+    numberOfPana: { type: Number, default: 0, min: 0 },
+    heightMargin: { type: Number, default: 10, min: 0 },
+    cutHeightMeters: { type: Number, default: 0, min: 0 },
+    totalMeters: { type: Number, default: 0, min: 0 },
+    ratePerMeter: { type: Number, default: 0, min: 0 },
+    stitchingPerPart: { type: Number, default: 0, min: 0 },
+    fabricAmount: { type: Number, default: 0, min: 0 },
+    stitchingAmount: { type: Number, default: 0, min: 0 },
+    totalAmount: { type: Number, default: 0, min: 0 },
+  },
+  { _id: false }
+);
+
+const BlindsItemSchema = new Schema<IEstimationBlindsItem>(
+  {
+    id: String,
+    areaName: { type: String, default: '' },
+    height: { type: Number, default: 0, min: 0 },
+    heightUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'ft' },
+    width: { type: Number, default: 0, min: 0 },
+    widthUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'ft' },
+    actualSqFt: { type: Number, default: 0, min: 0 },
+    billableSqFt: { type: Number, default: 0, min: 0 },
+    minBillableSqFt: { type: Number, default: 15, min: 0 },
+    ratePerSqFt: { type: Number, default: 0, min: 0 },
+    totalAmount: { type: Number, default: 0, min: 0 },
+  },
+  { _id: false }
+);
+
+const MattressItemSchema = new Schema<IEstimationMattressItem>(
+  {
+    id: String,
+    bedSize: { type: String, default: 'King' },
+    height: { type: Number, default: 0, min: 0 },
+    heightUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'ft' },
+    width: { type: Number, default: 0, min: 0 },
+    widthUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'ft' },
+    dip: { type: Number, default: 6, min: 0 },
+    dipUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
+    totalSqFt: { type: Number, default: 0, min: 0 },
+    ratePerSqFt: { type: Number, default: 0, min: 0 },
+    totalAmount: { type: Number, default: 0, min: 0 },
+  },
+  { _id: false }
+);
+
+const EstimationSchema = new Schema<IEstimation>(
+  {
+    businessId: { type: Schema.Types.ObjectId, ref: 'Business', required: true, index: true },
+    estimateNumber: { type: String, required: true, index: true },
+    estimateDate: { type: Date, required: true, default: Date.now },
+    customerId: { type: Schema.Types.ObjectId, ref: 'Customer', index: true },
+    customerSnapshot: {
+      name: { type: String, default: 'Walk-in Customer' },
+      mobile: String,
+      address: String,
+      gstin: String,
+    },
+    curtainSettings: {
+      editableMargin: { type: Boolean, default: true },
+      defaultUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
+      defaultPannoWidth: { type: Number, default: 48 },
+      defaultReadyWidthPerPana: { type: Number, default: 20 },
+      defaultHeightMargin: { type: Number, default: 10 },
+      defaultRatePerMeter: { type: Number, default: 380 },
+      defaultStitchingPerPart: { type: Number, default: 250 },
+    },
+    blindsSettings: {
+      editableMargin: { type: Boolean, default: true },
+      defaultUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'ft' },
+      defaultMinBillableSqFt: { type: Number, default: 15 },
+      defaultRatePerSqFt: { type: Number, default: 140 },
+    },
+    mattressSettings: {
+      editableMargin: { type: Boolean, default: true },
+      defaultUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'ft' },
+      defaultDipUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
+      defaultDip: { type: Number, default: 6 },
+      defaultRatePerSqFt: { type: Number, default: 450 },
+    },
+    curtainItems: [CurtainItemSchema],
+    blindsItems: [BlindsItemSchema],
+    mattressItems: [MattressItemSchema],
+    curtainTotal: { type: Number, default: 0 },
+    blindsTotal: { type: Number, default: 0 },
+    mattressTotal: { type: Number, default: 0 },
+    grandTotal: { type: Number, default: 0 },
+    notes: String,
+    status: { type: String, enum: ['Draft', 'Saved', 'Converted'], default: 'Saved' },
+    convertedQuotationId: { type: Schema.Types.ObjectId, ref: 'Quotation', default: null },
+    convertedQuotationNumber: { type: String, default: '' },
+    createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  },
+  { timestamps: true }
+);
+
+EstimationSchema.index({ businessId: 1, estimateNumber: 1 }, { unique: true });
+
+export default mongoose.model<IEstimation>('Estimation', EstimationSchema);
