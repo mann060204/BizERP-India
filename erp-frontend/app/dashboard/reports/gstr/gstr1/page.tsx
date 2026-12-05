@@ -1,244 +1,346 @@
 'use client';
-import { useState, useEffect } from 'react';
-import { Download, RefreshCw, FileText, ArrowLeft, Loader2 } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import ReportHeader from '../../../../../components/reports/ReportHeader';
+import DetailedReportShell from '../../../../../components/reports/DetailedReportShell';
+import MinimalChartCard from '../../../../../components/reports/MinimalChartCard';
 import { reportsApi } from '../../../../../lib/erp-api';
 import { getPartyHref } from '../../../../../lib/report-utils';
+import { exportReportExcel, exportReportPDF, fmtINR, fmtDate, getMonthDateRange, ExportColumn } from '../../../../../lib/report-export';
+import toast from 'react-hot-toast';
 
 export default function GSTR1Page() {
+  const defaultRange = useMemo(() => getMonthDateRange(), []);
+  const [fromDate, setFromDate] = useState(defaultRange.fromDate);
+  const [toDate, setToDate] = useState(defaultRange.toDate);
+  const [search, setSearch] = useState('');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
-      const res = await reportsApi.getGSTR1();
+      const res = await reportsApi.getGSTR1({ from: fromDate, to: toDate });
       setData(res.data?.data || null);
     } catch (err: any) {
-      setError(err?.message || 'Failed to load GSTR-1');
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to load GSTR-1');
     } finally {
       setLoading(false);
     }
-  };
+  }, [fromDate, toDate]);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
+
+  const filterRows = useCallback((rows: any[] = []) => {
+    if (!search.trim()) return rows;
+    const q = search.toLowerCase();
+    return rows.filter(r =>
+      String(r.invoiceNumber || '').toLowerCase().includes(q) ||
+      String(r.customerName || '').toLowerCase().includes(q) ||
+      String(r.gstin || '').toLowerCase().includes(q) ||
+      String(r.state || '').toLowerCase().includes(q) ||
+      String(r.exportType || '').toLowerCase().includes(q)
+    );
+  }, [search]);
+
+  const b2b = useMemo(() => filterRows(data?.b2b), [data?.b2b, filterRows]);
+  const b2cLarge = useMemo(() => filterRows(data?.b2cLarge), [data?.b2cLarge, filterRows]);
+  const b2cSmall = useMemo(() => filterRows(data?.b2cSmall), [data?.b2cSmall, filterRows]);
+  const exportsList = useMemo(() => filterRows(data?.exports), [data?.exports, filterRows]);
 
   const summary = data?.summary || {};
-  const summaryCards = [
-    { label: 'Total Taxable Sales', value: new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(summary.totalTaxableSales || 0), highlight: true },
-    { label: 'Total GST Collected', value: new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(summary.totalGSTCollected || 0), highlight: true },
-    { label: 'Number Of Invoices', value: summary.numberOfInvoices || 0 },
-    { label: 'Export Sales Value', value: new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(summary.exportSalesValue || 0) },
+
+  const combinedExportRows = useMemo(() => [
+    ...b2b.map((r: any) => ({ section: 'B2B', invoiceNumber: r.invoiceNumber, date: fmtDate(r.invoiceDate), party: r.customerName, gstin: r.gstin || '-', state: r.state || '-', taxableValue: Number(r.taxableValue || 0), gstAmount: Number(r.gstAmount || 0), invoiceTotal: Number(r.invoiceTotal || 0) })),
+    ...b2cLarge.map((r: any) => ({ section: 'B2C Large', invoiceNumber: r.invoiceNumber, date: fmtDate(r.invoiceDate), party: r.customerName || 'B2C', gstin: '-', state: r.state || '-', taxableValue: Number(r.taxableValue || 0), gstAmount: Number(r.gstAmount || 0), invoiceTotal: Number(r.taxableValue || 0) + Number(r.gstAmount || 0) })),
+    ...b2cSmall.map((r: any) => ({ section: 'B2C Small', invoiceNumber: '-', date: '-', party: 'Retail Summary', gstin: '-', state: r.state || 'Local', taxableValue: Number(r.taxableValue || 0), gstAmount: Number(r.gstAmount || 0), invoiceTotal: Number(r.taxableValue || 0) + Number(r.gstAmount || 0) })),
+    ...exportsList.map((r: any) => ({ section: 'Exports', invoiceNumber: r.invoiceNumber, date: fmtDate(r.invoiceDate), party: r.exportType || 'Export', gstin: '-', state: 'Export', taxableValue: Number(r.taxableValue || 0), gstAmount: 0, invoiceTotal: Number(r.taxableValue || 0) })),
+  ], [b2b, b2cLarge, b2cSmall, exportsList]);
+
+  const exportColumns: ExportColumn[] = [
+    { label: 'Section', getValue: r => r.section },
+    { label: 'Invoice No', getValue: r => r.invoiceNumber || '-' },
+    { label: 'Date', getValue: r => r.date || '-' },
+    { label: 'Customer / Type', getValue: r => r.party || '-' },
+    { label: 'GSTIN', getValue: r => r.gstin || '-' },
+    { label: 'State', getValue: r => r.state || '-' },
+    { label: 'Taxable Value', getValue: r => Number(r.taxableValue || 0).toFixed(2) },
+    { label: 'GST Amount', getValue: r => Number(r.gstAmount || 0).toFixed(2) },
+    { label: 'Invoice Total', getValue: r => Number(r.invoiceTotal || 0).toFixed(2) },
   ];
 
-  const TableHeader = ({ title, count }: { title: string, count: number }) => (
-    <div className="bg-slate-50 border-b border-slate-200 px-4 py-3 flex items-center justify-between rounded-t-xl mt-6">
-      <h3 className="font-semibold text-slate-800">{title}</h3>
-      <span className="text-xs font-medium bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full">{count} records</span>
-    </div>
-  );
+  const totalTaxableFiltered = combinedExportRows.reduce((s, r) => s + r.taxableValue, 0);
+  const totalGstFiltered = combinedExportRows.reduce((s, r) => s + r.gstAmount, 0);
+  const totalInvoiceFiltered = combinedExportRows.reduce((s, r) => s + r.invoiceTotal, 0);
+
+  const handleExcel = () => {
+    exportReportExcel(
+      `gstr1-${fromDate}-to-${toDate}`,
+      'GSTR-1',
+      exportColumns,
+      combinedExportRows,
+      ['Total', `${combinedExportRows.length} rows`, '', '', '', '', totalTaxableFiltered.toFixed(2), totalGstFiltered.toFixed(2), totalInvoiceFiltered.toFixed(2)]
+    );
+  };
+
+  const handlePDF = () => {
+    exportReportPDF(
+      `gstr1-${fromDate}-to-${toDate}`,
+      'GSTR-1 Outward Supplies Statement',
+      `Period: ${fromDate} to ${toDate}`,
+      exportColumns,
+      combinedExportRows,
+      ['Total', `${combinedExportRows.length} rows`, '', '', '', '', totalTaxableFiltered.toFixed(2), totalGstFiltered.toFixed(2), totalInvoiceFiltered.toFixed(2)]
+    );
+  };
+
+  const chartData = useMemo(() => [
+    { name: 'B2B', taxable: b2b.reduce((s: number, r: any) => s + Number(r.taxableValue || 0), 0), gst: b2b.reduce((s: number, r: any) => s + Number(r.gstAmount || 0), 0) },
+    { name: 'B2C Large', taxable: b2cLarge.reduce((s: number, r: any) => s + Number(r.taxableValue || 0), 0), gst: b2cLarge.reduce((s: number, r: any) => s + Number(r.gstAmount || 0), 0) },
+    { name: 'B2C Small', taxable: b2cSmall.reduce((s: number, r: any) => s + Number(r.taxableValue || 0), 0), gst: b2cSmall.reduce((s: number, r: any) => s + Number(r.gstAmount || 0), 0) },
+    { name: 'Exports', taxable: exportsList.reduce((s: number, r: any) => s + Number(r.taxableValue || 0), 0), gst: 0 },
+  ], [b2b, b2cLarge, b2cSmall, exportsList]);
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#F8FAFC]">
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
-        <div className="flex items-center justify-between px-6 h-16 max-w-7xl mx-auto w-full">
-          <div className="flex items-center gap-4">
-            <Link href="/dashboard/reports" className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-500 transition">
-              <ArrowLeft className="w-5 h-5" />
-            </Link>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">
-                  GSTR Report
-                </span>
-              </div>
-              <h1 className="text-lg font-bold text-slate-900 leading-tight mt-0.5">GSTR-1</h1>
-            </div>
+    <DetailedReportShell
+      title="GSTR-1 Outward Supplies"
+      subtitle={`Detailed outward sales supplies for GST return filing (${fromDate} to ${toDate})`}
+      badge="GSTR Report"
+      loading={loading}
+      onRefresh={loadData}
+      onExportExcel={handleExcel}
+      onExportPDF={handlePDF}
+      summaryCards={[
+        { label: 'Total Taxable Sales', value: fmtINR(summary.totalTaxableSales || 0), tone: 'indigo' },
+        { label: 'Total GST Collected', value: fmtINR(summary.totalGSTCollected || 0), tone: 'emerald' },
+        { label: 'Total Invoices', value: String(summary.numberOfInvoices || 0), tone: 'slate' },
+        { label: 'Export Sales Value', value: fmtINR(summary.exportSalesValue || 0), tone: 'amber' },
+      ]}
+      filters={
+        <div className="flex flex-wrap items-center gap-3 w-full">
+          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs">
+            <span className="text-slate-400 font-semibold">From</span>
+            <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="bg-transparent text-slate-700 font-medium focus:outline-none" />
+            <span className="text-slate-300">-</span>
+            <span className="text-slate-400 font-semibold">To</span>
+            <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="bg-transparent text-slate-700 font-medium focus:outline-none" />
           </div>
-          <div className="flex items-center gap-3">
-            <button onClick={loadData} className="erp-button-outline" disabled={loading}>
-              <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
-              Refresh
-            </button>
-            <button className="erp-button-outline">
-              <Download className="w-4 h-4 mr-2" />
-              Export
-            </button>
+          <input
+            type="text"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search invoice no, customer, GSTIN, state..."
+            className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-orange-300"
+          />
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        <MinimalChartCard
+          title="Outward Supply Mix (Taxable vs GST)"
+          data={chartData}
+          xKey="name"
+          series={[
+            { key: 'taxable', label: 'Taxable Value', color: '#4f46e5' },
+            { key: 'gst', label: 'GST Collected', color: '#10b981' },
+          ]}
+          height={190}
+          isCurrency
+        />
+
+        {/* B2B Supplies */}
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+            <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wider">B2B Supplies (Registered Customers)</h3>
+            <span className="text-xs font-semibold text-slate-500">{b2b.length} records</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-slate-50/70 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <th className="text-left px-4 py-2.5">Invoice No</th>
+                  <th className="text-left px-4 py-2.5">Date</th>
+                  <th className="text-left px-4 py-2.5">Customer Name</th>
+                  <th className="text-left px-4 py-2.5">GSTIN</th>
+                  <th className="text-left px-4 py-2.5">State</th>
+                  <th className="text-right px-4 py-2.5">Taxable Value</th>
+                  <th className="text-right px-4 py-2.5">GST Total</th>
+                  <th className="text-right px-4 py-2.5">Invoice Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {b2b.map((row: any, i: number) => {
+                  const partyHref = getPartyHref(row, 'customerName', 'GSTR');
+                  return (
+                    <tr key={i} className="hover:bg-slate-50/80 transition">
+                      <td className="px-4 py-2.5 font-mono text-xs">
+                        {row._id || row.invoiceId ? (
+                          <Link href={`/dashboard/sales/${row._id || row.invoiceId}/edit`} className="text-indigo-600 hover:text-indigo-800 hover:underline font-semibold">
+                            {row.invoiceNumber}
+                          </Link>
+                        ) : row.invoiceNumber}
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-500 text-xs">{fmtDate(row.invoiceDate)}</td>
+                      <td className="px-4 py-2.5">
+                        {partyHref ? (
+                          <Link href={partyHref} className="font-medium text-indigo-600 hover:text-indigo-800 hover:underline">
+                            {row.customerName}
+                          </Link>
+                        ) : row.customerName}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-xs text-slate-600">{row.gstin}</td>
+                      <td className="px-4 py-2.5 text-slate-600 text-xs">{row.state}</td>
+                      <td className="px-4 py-2.5 text-right">{fmtINR(row.taxableValue || 0)}</td>
+                      <td className="px-4 py-2.5 text-right">{fmtINR(row.gstAmount || 0)}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold text-slate-900">{fmtINR(row.invoiceTotal || 0)}</td>
+                    </tr>
+                  );
+                })}
+                {!b2b.length && <tr><td colSpan={8} className="px-4 py-5 text-center text-slate-400 text-xs">No B2B Supplies</td></tr>}
+              </tbody>
+              {b2b.length > 0 && (
+                <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-bold text-slate-800 text-xs">
+                  <tr>
+                    <td colSpan={5} className="px-4 py-2.5 uppercase">B2B Total ({b2b.length})</td>
+                    <td className="px-4 py-2.5 text-right">{fmtINR(b2b.reduce((s: number, r: any) => s + Number(r.taxableValue || 0), 0))}</td>
+                    <td className="px-4 py-2.5 text-right">{fmtINR(b2b.reduce((s: number, r: any) => s + Number(r.gstAmount || 0), 0))}</td>
+                    <td className="px-4 py-2.5 text-right">{fmtINR(b2b.reduce((s: number, r: any) => s + Number(r.invoiceTotal || 0), 0))}</td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
           </div>
         </div>
-      </header>
 
-      <div className="bg-white border-b border-slate-100 px-6 py-3 max-w-7xl mx-auto w-full flex items-center gap-4">
-        <ReportHeader summaryCards={summaryCards} />
+        {/* B2C Large */}
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+            <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wider">B2C Large Supplies (Interstate &gt; 2.5L)</h3>
+            <span className="text-xs font-semibold text-slate-500">{b2cLarge.length} records</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-slate-50/70 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <th className="text-left px-4 py-2.5">Invoice No</th>
+                  <th className="text-left px-4 py-2.5">State</th>
+                  <th className="text-right px-4 py-2.5">Taxable Value</th>
+                  <th className="text-right px-4 py-2.5">GST Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {b2cLarge.map((row: any, i: number) => (
+                  <tr key={i} className="hover:bg-slate-50/80 transition">
+                    <td className="px-4 py-2.5 font-mono text-xs">
+                      {row._id || row.invoiceId ? (
+                        <Link href={`/dashboard/sales/${row._id || row.invoiceId}/edit`} className="text-indigo-600 hover:text-indigo-800 hover:underline font-semibold">
+                          {row.invoiceNumber}
+                        </Link>
+                      ) : row.invoiceNumber}
+                    </td>
+                    <td className="px-4 py-2.5 text-slate-700">{row.state}</td>
+                    <td className="px-4 py-2.5 text-right">{fmtINR(row.taxableValue || 0)}</td>
+                    <td className="px-4 py-2.5 text-right font-semibold">{fmtINR(row.gstAmount || 0)}</td>
+                  </tr>
+                ))}
+                {!b2cLarge.length && <tr><td colSpan={4} className="px-4 py-5 text-center text-slate-400 text-xs">No B2C Large Supplies</td></tr>}
+              </tbody>
+              {b2cLarge.length > 0 && (
+                <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-bold text-slate-800 text-xs">
+                  <tr>
+                    <td colSpan={2} className="px-4 py-2.5 uppercase">B2C Large Total ({b2cLarge.length})</td>
+                    <td className="px-4 py-2.5 text-right">{fmtINR(b2cLarge.reduce((s: number, r: any) => s + Number(r.taxableValue || 0), 0))}</td>
+                    <td className="px-4 py-2.5 text-right">{fmtINR(b2cLarge.reduce((s: number, r: any) => s + Number(r.gstAmount || 0), 0))}</td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        </div>
+
+        {/* B2C Small + Exports */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wider">B2C Small Supplies</h3>
+              <span className="text-xs font-semibold text-slate-500">{b2cSmall.length} states</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-slate-50/70 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="text-left px-4 py-2.5">State</th>
+                    <th className="text-right px-4 py-2.5">Taxable Value</th>
+                    <th className="text-right px-4 py-2.5">GST Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {b2cSmall.map((row: any, i: number) => (
+                    <tr key={i} className="hover:bg-slate-50/80 transition">
+                      <td className="px-4 py-2.5 text-slate-800">{row.state || 'Local'}</td>
+                      <td className="px-4 py-2.5 text-right">{fmtINR(row.taxableValue || 0)}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold">{fmtINR(row.gstAmount || 0)}</td>
+                    </tr>
+                  ))}
+                  {!b2cSmall.length && <tr><td colSpan={3} className="px-4 py-5 text-center text-slate-400 text-xs">No B2C Small Supplies</td></tr>}
+                </tbody>
+                {b2cSmall.length > 0 && (
+                  <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-bold text-slate-800 text-xs">
+                    <tr>
+                      <td className="px-4 py-2.5 uppercase">Total ({b2cSmall.length})</td>
+                      <td className="px-4 py-2.5 text-right">{fmtINR(b2cSmall.reduce((s: number, r: any) => s + Number(r.taxableValue || 0), 0))}</td>
+                      <td className="px-4 py-2.5 text-right">{fmtINR(b2cSmall.reduce((s: number, r: any) => s + Number(r.gstAmount || 0), 0))}</td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wider">Exports</h3>
+              <span className="text-xs font-semibold text-slate-500">{exportsList.length} records</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-slate-50/70 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="text-left px-4 py-2.5">Invoice No</th>
+                    <th className="text-left px-4 py-2.5">Export Type</th>
+                    <th className="text-right px-4 py-2.5">Taxable Value</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {exportsList.map((row: any, i: number) => (
+                    <tr key={i} className="hover:bg-slate-50/80 transition">
+                      <td className="px-4 py-2.5 font-mono text-xs">
+                        {row._id || row.invoiceId ? (
+                          <Link href={`/dashboard/sales/${row._id || row.invoiceId}/edit`} className="text-indigo-600 hover:text-indigo-800 hover:underline font-semibold">
+                            {row.invoiceNumber}
+                          </Link>
+                        ) : row.invoiceNumber}
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-700">{row.exportType}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold">{fmtINR(row.taxableValue || 0)}</td>
+                    </tr>
+                  ))}
+                  {!exportsList.length && <tr><td colSpan={3} className="px-4 py-5 text-center text-slate-400 text-xs">No Export Supplies</td></tr>}
+                </tbody>
+                {exportsList.length > 0 && (
+                  <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-bold text-slate-800 text-xs">
+                    <tr>
+                      <td colSpan={2} className="px-4 py-2.5 uppercase">Exports Total ({exportsList.length})</td>
+                      <td className="px-4 py-2.5 text-right">{fmtINR(exportsList.reduce((s: number, r: any) => s + Number(r.taxableValue || 0), 0))}</td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </div>
+        </div>
       </div>
-
-      <main className="flex-1 p-6 max-w-7xl mx-auto w-full">
-        {loading ? (
-          <div className="flex flex-col items-center justify-center py-20">
-            <Loader2 className="w-8 h-8 text-indigo-500 animate-spin mb-4" />
-            <p className="text-slate-500 font-medium">Computing GST Data...</p>
-          </div>
-        ) : error ? (
-          <div className="flex flex-col items-center justify-center py-20 text-center">
-            <FileText className="w-12 h-12 text-red-300 mb-4" />
-            <p className="text-red-500 font-medium text-lg">Error loading GSTR-1</p>
-            <p className="text-slate-500 mt-1">{error}</p>
-          </div>
-        ) : (
-          <div className="space-y-6">
-            <p className="text-sm text-slate-600 mb-4">Detailed outward supply statement for GST filing.</p>
-
-            {/* B2B Supplies */}
-            <div className="glass rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm">
-              <TableHeader title="B2B Supplies (Registered Customers)" count={data?.b2b?.length || 0} />
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-slate-50/50 text-slate-500 text-xs uppercase border-b border-slate-100">
-                    <tr>
-                      <th className="px-4 py-2 font-medium">Invoice Number</th>
-                      <th className="px-4 py-2 font-medium">Date</th>
-                      <th className="px-4 py-2 font-medium">Customer Name</th>
-                      <th className="px-4 py-2 font-medium">GSTIN</th>
-                      <th className="px-4 py-2 font-medium">State</th>
-                      <th className="px-4 py-2 font-medium text-right">Taxable Value</th>
-                      <th className="px-4 py-2 font-medium text-right">GST Total</th>
-                      <th className="px-4 py-2 font-medium text-right">Invoice Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {data?.b2b?.map((row: any, i: number) => (
-                      <tr key={i} className="hover:bg-slate-50">
-                        <td className="px-4 py-2 font-mono">
-                          {row._id || row.invoiceId ? (
-                            <Link href={`/dashboard/sales/${row._id || row.invoiceId}/edit`} className="text-indigo-600 hover:text-indigo-800 hover:underline font-semibold">
-                              {row.invoiceNumber}
-                            </Link>
-                          ) : row.invoiceNumber}
-                        </td>
-                        <td className="px-4 py-2">{new Date(row.invoiceDate).toLocaleDateString()}</td>
-                        <td className="px-4 py-2">
-                          {(() => {
-                            const partyHref = getPartyHref(row, 'customerName', 'GSTR');
-                            return partyHref ? (
-                              <Link href={partyHref} className="font-medium text-slate-900 hover:text-indigo-600 hover:underline">
-                                {row.customerName}
-                              </Link>
-                            ) : row.customerName;
-                          })()}
-                        </td>
-                        <td className="px-4 py-2">{row.gstin}</td>
-                        <td className="px-4 py-2">{row.state}</td>
-                        <td className="px-4 py-2 text-right">₹{row.taxableValue.toFixed(2)}</td>
-                        <td className="px-4 py-2 text-right">₹{row.gstAmount.toFixed(2)}</td>
-                        <td className="px-4 py-2 text-right">₹{row.invoiceTotal.toFixed(2)}</td>
-                      </tr>
-                    ))}
-                    {!data?.b2b?.length && <tr><td colSpan={8} className="px-4 py-4 text-center text-slate-400">No B2B Supplies</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* B2C Large */}
-            <div className="glass rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm">
-              <TableHeader title="B2C Large Supplies (Interstate > 2.5L)" count={data?.b2cLarge?.length || 0} />
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-slate-50/50 text-slate-500 text-xs uppercase border-b border-slate-100">
-                    <tr>
-                      <th className="px-4 py-2 font-medium">Invoice Number</th>
-                      <th className="px-4 py-2 font-medium">State</th>
-                      <th className="px-4 py-2 font-medium text-right">Taxable Value</th>
-                      <th className="px-4 py-2 font-medium text-right">GST Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {data?.b2cLarge?.map((row: any, i: number) => (
-                      <tr key={i} className="hover:bg-slate-50">
-                        <td className="px-4 py-2 font-mono">
-                          {row._id || row.invoiceId ? (
-                            <Link href={`/dashboard/sales/${row._id || row.invoiceId}/edit`} className="text-indigo-600 hover:text-indigo-800 hover:underline font-semibold">
-                              {row.invoiceNumber}
-                            </Link>
-                          ) : row.invoiceNumber}
-                        </td>
-                        <td className="px-4 py-2">{row.state}</td>
-                        <td className="px-4 py-2 text-right">₹{row.taxableValue.toFixed(2)}</td>
-                        <td className="px-4 py-2 text-right">₹{row.gstAmount.toFixed(2)}</td>
-                      </tr>
-                    ))}
-                    {!data?.b2cLarge?.length && <tr><td colSpan={4} className="px-4 py-4 text-center text-slate-400">No B2C Large Supplies</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* B2C Small */}
-            <div className="glass rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm">
-              <TableHeader title="B2C Small Supplies" count={data?.b2cSmall?.length || 0} />
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-slate-50/50 text-slate-500 text-xs uppercase border-b border-slate-100">
-                    <tr>
-                      <th className="px-4 py-2 font-medium">State</th>
-                      <th className="px-4 py-2 font-medium text-right">Taxable Value</th>
-                      <th className="px-4 py-2 font-medium text-right">GST Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {data?.b2cSmall?.map((row: any, i: number) => (
-                      <tr key={i} className="hover:bg-slate-50">
-                        <td className="px-4 py-2">{row.state || 'Local'}</td>
-                        <td className="px-4 py-2 text-right">₹{row.taxableValue.toFixed(2)}</td>
-                        <td className="px-4 py-2 text-right">₹{row.gstAmount.toFixed(2)}</td>
-                      </tr>
-                    ))}
-                    {!data?.b2cSmall?.length && <tr><td colSpan={3} className="px-4 py-4 text-center text-slate-400">No B2C Small Supplies</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Exports */}
-            <div className="glass rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm">
-              <TableHeader title="Exports" count={data?.exports?.length || 0} />
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-slate-50/50 text-slate-500 text-xs uppercase border-b border-slate-100">
-                    <tr>
-                      <th className="px-4 py-2 font-medium">Invoice Number</th>
-                      <th className="px-4 py-2 font-medium">Export Type</th>
-                      <th className="px-4 py-2 font-medium text-right">Taxable Value</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {data?.exports?.map((row: any, i: number) => (
-                      <tr key={i} className="hover:bg-slate-50">
-                        <td className="px-4 py-2 font-mono">
-                          {row._id || row.invoiceId ? (
-                            <Link href={`/dashboard/sales/${row._id || row.invoiceId}/edit`} className="text-indigo-600 hover:text-indigo-800 hover:underline font-semibold">
-                              {row.invoiceNumber}
-                            </Link>
-                          ) : row.invoiceNumber}
-                        </td>
-                        <td className="px-4 py-2">{row.exportType}</td>
-                        <td className="px-4 py-2 text-right">₹{row.taxableValue.toFixed(2)}</td>
-                      </tr>
-                    ))}
-                    {!data?.exports?.length && <tr><td colSpan={3} className="px-4 py-4 text-center text-slate-400">No Export Supplies</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-            
-          </div>
-        )}
-      </main>
-    </div>
+    </DetailedReportShell>
   );
 }

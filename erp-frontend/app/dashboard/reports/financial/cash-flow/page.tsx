@@ -1,112 +1,171 @@
 'use client';
-import { useState, useEffect } from 'react';
-import { Download, RefreshCw, FileText, ArrowLeft, Loader2 } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import ReportHeader from '../../../../../components/reports/ReportHeader';
+import DetailedReportShell from '../../../../../components/reports/DetailedReportShell';
+import MinimalChartCard from '../../../../../components/reports/MinimalChartCard';
 import { reportsApi } from '../../../../../lib/erp-api';
+import { exportReportExcel, exportReportPDF, fmtINR, getMonthDateRange, ExportColumn } from '../../../../../lib/report-export';
+import toast from 'react-hot-toast';
 
 export default function CashFlowPage() {
+  const defaultRange = useMemo(() => getMonthDateRange(), []);
+  const [fromDate, setFromDate] = useState(defaultRange.fromDate);
+  const [toDate, setToDate] = useState(defaultRange.toDate);
+  const [search, setSearch] = useState('');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
       const res = await reportsApi.getCashFlowStatement();
       setData(res.data?.data || null);
     } catch (err: any) {
-      setError(err?.message || 'Failed to load Cash Flow');
+      toast.error(err?.response?.data?.message || 'Failed to load Cash Flow Statement');
     } finally {
       setLoading(false);
     }
-  };
+  }, [fromDate, toDate]);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
 
   const summary = data?.summary || {};
-  const summaryCards = [
-    { label: 'Operating Cash Flow', value: new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(summary.operatingCashFlow || 0) },
-    { label: 'Investing Cash Flow', value: new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(summary.investingCashFlow || 0) },
-    { label: 'Financing Cash Flow', value: new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(summary.financingCashFlow || 0) },
-    { label: 'Net Cash Flow', value: new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(summary.netCashFlow || 0), highlight: true },
+  const sections: any[] = data?.sections || [];
+
+  const filtered = useMemo(() => {
+    if (!search.trim()) return sections;
+    const q = search.toLowerCase();
+    return sections.filter((s: any) => String(s.category || '').toLowerCase().includes(q));
+  }, [sections, search]);
+
+  const netFromFiltered = useMemo(
+    () => filtered.reduce((acc, s) => acc + Number(s.amount || 0), 0),
+    [filtered]
+  );
+
+  const exportColumns: ExportColumn[] = [
+    { label: 'Cash Flow Activity / Category', getValue: s => s.category || '-' },
+    { label: 'Amount (Rs.)', getValue: s => Number(s.amount || 0).toFixed(2) },
   ];
 
+  const handleExcel = () => {
+    exportReportExcel(
+      `cash-flow-${fromDate}-to-${toDate}`,
+      'Cash Flow',
+      exportColumns,
+      filtered,
+      ['Net Cash Flow', Number(summary.netCashFlow ?? netFromFiltered).toFixed(2)]
+    );
+  };
+
+  const handlePDF = () => {
+    exportReportPDF(
+      `cash-flow-${fromDate}-to-${toDate}`,
+      'Cash Flow Statement',
+      `Period: ${fromDate} to ${toDate}`,
+      exportColumns,
+      filtered,
+      ['Net Cash Flow', Number(summary.netCashFlow ?? netFromFiltered).toFixed(2)]
+    );
+  };
+
+  const chartData = useMemo(() => [
+    { name: 'Operating', amount: Number(summary.operatingCashFlow || 0) },
+    { name: 'Investing', amount: Number(summary.investingCashFlow || 0) },
+    { name: 'Financing', amount: Number(summary.financingCashFlow || 0) },
+    { name: 'Net Cash Flow', amount: Number(summary.netCashFlow || 0) },
+  ], [summary]);
+
   return (
-    <div className="flex flex-col min-h-screen bg-[#F8FAFC]">
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
-        <div className="flex items-center justify-between px-6 h-16 max-w-7xl mx-auto w-full">
-          <div className="flex items-center gap-4">
-            <Link href="/dashboard/reports" className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-500 transition">
-              <ArrowLeft className="w-5 h-5" />
-            </Link>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded bg-orange-50 text-orange-600">
-                  Accounts Report
-                </span>
-              </div>
-              <h1 className="text-lg font-bold text-slate-900 leading-tight mt-0.5">Cash Flow Statement</h1>
-            </div>
+    <DetailedReportShell
+      title="Cash Flow Statement"
+      subtitle={`Operating, investing, and financing cash movements (${fromDate} to ${toDate})`}
+      badge="Financial Report"
+      loading={loading}
+      onRefresh={loadData}
+      onExportExcel={handleExcel}
+      onExportPDF={handlePDF}
+      summaryCards={[
+        { label: 'Operating Cash Flow', value: fmtINR(summary.operatingCashFlow || 0), tone: (summary.operatingCashFlow || 0) >= 0 ? 'emerald' : 'rose' },
+        { label: 'Investing Cash Flow', value: fmtINR(summary.investingCashFlow || 0), tone: 'slate' },
+        { label: 'Financing Cash Flow', value: fmtINR(summary.financingCashFlow || 0), tone: 'slate' },
+        { label: 'Net Cash Flow', value: fmtINR(summary.netCashFlow || 0), tone: (summary.netCashFlow || 0) >= 0 ? 'indigo' : 'rose' },
+      ]}
+      filters={
+        <div className="flex flex-wrap items-center gap-3 w-full">
+          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs">
+            <span className="text-slate-400 font-semibold">From</span>
+            <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="bg-transparent text-slate-700 font-medium focus:outline-none" />
+            <span className="text-slate-300">-</span>
+            <span className="text-slate-400 font-semibold">To</span>
+            <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="bg-transparent text-slate-700 font-medium focus:outline-none" />
           </div>
-          <div className="flex items-center gap-3">
-            <button onClick={loadData} className="erp-button-outline" disabled={loading}>
-              <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
-              Refresh
-            </button>
-            <button className="erp-button-outline">
-              <Download className="w-4 h-4 mr-2" />
-              Export
-            </button>
+          <input
+            type="text"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Filter cash flow activity..."
+            className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-orange-300"
+          />
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        <MinimalChartCard
+          title="Cash Flow Breakdown"
+          data={chartData}
+          xKey="name"
+          series={[{ key: 'amount', label: 'Cash Flow', color: '#4f46e5' }]}
+          height={200}
+          isCurrency
+        />
+
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <th className="text-left px-4 py-3">Activity / Category</th>
+                  <th className="text-right px-4 py-3">Net Cash Movement</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={2} className="px-4 py-10 text-center text-slate-400 text-xs">No cash flow entries found</td>
+                  </tr>
+                ) : (
+                  filtered.map((section: any, i: number) => {
+                    const amt = Number(section.amount || 0);
+                    return (
+                      <tr key={i} className="hover:bg-slate-50/80 transition">
+                        <td className="px-4 py-3 font-medium text-slate-800">
+                          <Link href="/dashboard/reports/daybook" className="text-indigo-600 hover:text-indigo-800 hover:underline">
+                            {section.category}
+                          </Link>
+                        </td>
+                        <td className={`px-4 py-3 text-right font-semibold ${amt >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                          {amt >= 0 ? '' : '-'}{fmtINR(Math.abs(amt))}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+              <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-bold text-slate-900">
+                <tr>
+                  <td className="px-4 py-3.5 text-sm uppercase tracking-wide">Net Cash Flow</td>
+                  <td className={`px-4 py-3.5 text-right text-base ${(summary.netCashFlow || 0) >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                    {fmtINR(summary.netCashFlow ?? netFromFiltered)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
           </div>
         </div>
-      </header>
-
-      <div className="bg-white border-b border-slate-100 px-6 py-3 max-w-7xl mx-auto w-full flex items-center gap-4">
-        <ReportHeader summaryCards={summaryCards} />
       </div>
-
-      <main className="flex-1 p-6 max-w-7xl mx-auto w-full">
-        {loading ? (
-          <div className="flex flex-col items-center justify-center py-20">
-            <Loader2 className="w-8 h-8 text-orange-500 animate-spin mb-4" />
-            <p className="text-slate-500 font-medium">Computing Cash Flow...</p>
-          </div>
-        ) : error ? (
-          <div className="flex flex-col items-center justify-center py-20 text-center">
-            <FileText className="w-12 h-12 text-red-300 mb-4" />
-            <p className="text-red-500 font-medium text-lg">Error loading Cash Flow Statement</p>
-            <p className="text-slate-500 mt-1">{error}</p>
-          </div>
-        ) : (
-          <div className="space-y-6 max-w-4xl mx-auto">
-            <div className="glass rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm p-8">
-              <h2 className="text-xl font-bold text-slate-800 mb-6 border-b pb-4">Cash Flow Activities</h2>
-              
-              <div className="space-y-4">
-                {data?.sections?.map((section: any, i: number) => (
-                  <div key={i} className="flex items-center justify-between py-3 border-b border-dashed border-slate-200 last:border-0">
-                    <span className="font-medium text-slate-700">{section.category}</span>
-                    <span className={`font-semibold ${section.amount >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                      {new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(section.amount)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-8 pt-4 border-t-2 border-slate-800 flex items-center justify-between bg-slate-50 p-4 rounded-lg">
-                <span className="font-bold text-lg text-slate-900">Net Cash Flow</span>
-                <span className={`font-bold text-2xl ${summary.netCashFlow >= 0 ? 'text-green-700' : 'text-red-700'}`}>
-                  {new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(summary.netCashFlow || 0)}
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
-      </main>
-    </div>
+    </DetailedReportShell>
   );
 }

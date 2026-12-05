@@ -1,10 +1,11 @@
 'use client';
 import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
-import { RefreshCw, ArrowLeft, Search, Truck, IndianRupee, AlertTriangle, Package, AlertCircle } from 'lucide-react';
+import { RefreshCw, ArrowLeft, Search, Truck, IndianRupee, AlertTriangle, Package, AlertCircle, FileSpreadsheet, Download, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { suppliersApi, reportsApi } from '../../../../../lib/erp-api';
 import { safeINR, safeNum, extractArray, getBillHref } from '../../../../../lib/report-utils';
+import { exportReportExcel, exportReportPDF, fmtDate, ExportColumn } from '../../../../../lib/report-export';
 
 const INR = safeINR;
 
@@ -113,23 +114,63 @@ function Supplier360Content() {
   const totalPaid = safePurchases.reduce((s, i) => s + (i.amountPaid || 0), 0);
   const outstanding = Math.max(0, totalPurchases - totalPaid);
 
+  const exportSupplierReport = (mode: 'excel' | 'pdf') => {
+    if (!selected) return;
+    const cols: ExportColumn[] = [
+      { label: 'Bill No', getValue: p => p.billNumber || p.purchaseNumber || '-' },
+      { label: 'Date', getValue: p => fmtDate(p.billDate) },
+      { label: 'Amount (Rs.)', getValue: p => Number(p.grandTotal || 0).toFixed(2) },
+      { label: 'Paid (Rs.)', getValue: p => Number(p.amountPaid || 0).toFixed(2) },
+      { label: 'Balance (Rs.)', getValue: p => Number(p.balance ?? Math.max(0, (p.grandTotal || 0) - (p.amountPaid || 0))).toFixed(2) },
+      { label: 'Status', getValue: p => p.status || '-' },
+    ];
+    const footer = ['Total', `${safePurchases.length} bills`, totalPurchases.toFixed(2), totalPaid.toFixed(2), outstanding.toFixed(2), ''];
+    if (mode === 'excel') {
+      exportReportExcel(`supplier-360-${selected.name}`, 'Supplier 360', cols, safePurchases, footer);
+    } else {
+      exportReportPDF(
+        `supplier-360-${selected.name}`,
+        `Supplier 360° — ${selected.name}`,
+        `Total Purchases: Rs. ${totalPurchases.toFixed(2)} | Paid: Rs. ${totalPaid.toFixed(2)} | Outstanding: Rs. ${outstanding.toFixed(2)}`,
+        cols,
+        safePurchases,
+        footer
+      );
+    }
+  };
+
   return (
-    <div className="flex flex-col min-h-screen bg-slate-50">
+    <div className="flex flex-col min-h-screen bg-[#f4f6f9]">
       <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
         <div className="flex items-center justify-between px-6 h-16 max-w-[1400px] mx-auto w-full">
           <div className="flex items-center gap-4">
-            <Link href="/dashboard/reports" className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-500 transition"><ArrowLeft className="w-5 h-5" /></Link>
+            <Link href="/dashboard/reports" className="print:hidden w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-500 transition"><ArrowLeft className="w-5 h-5" /></Link>
             <div>
-              <span className="text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded bg-amber-50 text-amber-600">Supplier Reports</span>
+              <span className="text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">Supplier Reports</span>
               <h1 className="text-lg font-bold text-slate-900 leading-tight mt-0.5">Supplier 360°</h1>
             </div>
+          </div>
+          <div className="print:hidden flex items-center gap-2">
+            {selected && (
+              <>
+                <button type="button" onClick={() => exportSupplierReport('excel')} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition">
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" /> Excel
+                </button>
+                <button type="button" onClick={() => exportSupplierReport('pdf')} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition">
+                  <Download className="w-3.5 h-3.5 text-slate-600" /> PDF
+                </button>
+              </>
+            )}
+            <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 text-xs font-bold text-white hover:bg-slate-900 transition">
+              <Printer className="w-3.5 h-3.5" /> Print/PDF
+            </button>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 flex overflow-hidden" style={{ height: 'calc(100vh - 64px)' }}>
+      <main className="flex-1 flex overflow-hidden print:overflow-visible" style={{ height: 'calc(100vh - 64px)' }}>
         {/* Supplier List */}
-        <aside className="w-72 bg-white border-r border-slate-200 flex flex-col">
+        <aside className="print:hidden w-72 bg-white border-r border-slate-200 flex flex-col">
           <div className="p-3 border-b border-slate-100">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />

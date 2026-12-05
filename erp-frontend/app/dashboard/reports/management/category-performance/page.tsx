@@ -1,42 +1,29 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
-import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer, PieChart, Pie, Cell
-} from 'recharts';
-import { RefreshCw, ArrowLeft, AlertCircle } from 'lucide-react';
-import Link from 'next/link';
+
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import DetailedReportShell from '../../../../../components/reports/DetailedReportShell';
+import MinimalChartCard from '../../../../../components/reports/MinimalChartCard';
 import { reportsApi } from '../../../../../lib/erp-api';
-import { safeINR, extractArray } from '../../../../../lib/report-utils';
-
-const INR = safeINR;
-const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#f97316', '#84cc16', '#ec4899', '#14b8a6'];
-
-const CustomTooltip = ({ active, payload, label }: any) => {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="bg-slate-900 text-white text-xs rounded-lg px-3 py-2 shadow-xl">
-      <p className="font-semibold mb-1">{label}</p>
-      {payload.map((p: any, i: number) => (
-        <p key={i} style={{ color: p.color }}>
-          {p.name}: {typeof p.value === 'number' && (p.name.includes('%') ? `${p.value.toFixed(1)}%` : p.value > 1000 ? INR(p.value) : p.value)}
-        </p>
-      ))}
-    </div>
-  );
-};
+import {
+  exportReportExcel,
+  exportReportPDF,
+  fmtINR,
+  ExportColumn,
+} from '../../../../../lib/report-export';
+import { extractArray } from '../../../../../lib/report-utils';
+import { Search, Loader2, Layers } from 'lucide-react';
+import toast from 'react-hot-toast';
 
 export default function CategoryPerformancePage() {
+  const [tab, setTab] = useState<'sales' | 'pnl' | 'margin'>('sales');
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [catSales, setCatSales] = useState<any[]>([]);
   const [catPnl, setCatPnl] = useState<any[]>([]);
   const [catMargin, setCatMargin] = useState<any[]>([]);
-  const [tab, setTab] = useState<'sales' | 'pnl' | 'margin'>('sales');
-  const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const fetchReport = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
       const [salesRes, pnlRes, marginRes] = await Promise.allSettled([
         reportsApi.getCategoryWiseSales(),
@@ -44,171 +31,238 @@ export default function CategoryPerformancePage() {
         reportsApi.getCategoryWiseMargin(),
       ]);
 
-      const rawSales = salesRes.status === 'fulfilled' ? extractArray(salesRes.value) : [];
-      const rawPnl = pnlRes.status === 'fulfilled' ? extractArray(pnlRes.value) : [];
-      const rawMargin = marginRes.status === 'fulfilled' ? extractArray(marginRes.value) : [];
+      const normalizeCat = (arr: any[]) =>
+        arr.map((r: any) => {
+          const cat = r.category || r._id || r.name || 'General';
+          const sales = Number(r.totalSales ?? r.revenue ?? r.totalRevenue ?? 0);
+          const qty = Number(r.totalQty ?? r.quantitySold ?? r.quantity ?? 0);
+          const gp = Number(r.grossProfit ?? r.profit ?? sales - (r.cost || 0));
+          const margin = Number(r.marginPct ?? (sales > 0 ? (gp / sales) * 100 : 0));
+          return {
+            ...r,
+            category: cat,
+            totalSales: sales,
+            totalQty: qty,
+            grossProfit: gp,
+            marginPct: margin,
+          };
+        });
 
-      const normalizeCat = (arr: any[]) => arr.map((r: any) => {
-        const cat = r.category || r._id || r.name || 'General';
-        const sales = Number(r.totalSales ?? r.revenue ?? r.totalRevenue ?? 0);
-        const qty = Number(r.totalQty ?? r.quantitySold ?? r.quantity ?? 0);
-        const gp = Number(r.grossProfit ?? r.profit ?? (sales - (r.cost || 0)));
-        const margin = Number(r.marginPct ?? (sales > 0 ? (gp / sales) * 100 : 0));
-        return {
-          ...r,
-          category: cat,
-          _id: cat,
-          name: cat,
-          totalSales: sales,
-          revenue: sales,
-          totalQty: qty,
-          quantitySold: qty,
-          grossProfit: gp,
-          profit: gp,
-          marginPct: margin,
-        };
-      });
-
-      setCatSales(normalizeCat(rawSales));
-      setCatPnl(normalizeCat(rawPnl));
-      setCatMargin(normalizeCat(rawMargin));
-    } catch (e: any) {
-      setError(e?.response?.data?.message || e?.message || 'Failed to load report');
-    } finally { setLoading(false); }
+      setCatSales(normalizeCat(salesRes.status === 'fulfilled' ? extractArray(salesRes.value) : []));
+      setCatPnl(normalizeCat(pnlRes.status === 'fulfilled' ? extractArray(pnlRes.value) : []));
+      setCatMargin(normalizeCat(marginRes.status === 'fulfilled' ? extractArray(marginRes.value) : []));
+    } catch {
+      toast.error('Failed to load Category Performance report');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    fetchReport();
+  }, [fetchReport]);
 
-  const activeData = tab === 'sales' ? catSales : tab === 'pnl' ? catPnl : catMargin;
+  const activeRows = useMemo(() => {
+    const base = tab === 'sales' ? catSales : tab === 'pnl' ? catPnl : catMargin;
+    const q = search.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter((r) => `${r.category}`.toLowerCase().includes(q));
+  }, [tab, catSales, catPnl, catMargin, search]);
+
+  const exportCols: ExportColumn[] = [
+    { label: 'Category', getValue: (r) => r.category || 'General' },
+    { label: 'Qty Sold', getValue: (r) => r.totalQty || 0 },
+    { label: 'Revenue (Rs)', getValue: (r) => Number(r.totalSales || 0).toFixed(2) },
+    { label: 'Gross Profit (Rs)', getValue: (r) => Number(r.grossProfit || 0).toFixed(2) },
+    { label: 'Margin %', getValue: (r) => `${Number(r.marginPct || 0).toFixed(1)}%` },
+  ];
+
+  const handleExcel = () => {
+    if (!activeRows.length) {
+      toast.error('No category records to export');
+      return;
+    }
+    exportReportExcel(`Category_Performance_${tab}`, 'Category Performance', exportCols, activeRows);
+  };
+
+  const handlePDF = () => {
+    if (!activeRows.length) {
+      toast.error('No category records to export');
+      return;
+    }
+    exportReportPDF(
+      `Category_Performance_${tab}`,
+      `Category Performance — ${tab.toUpperCase()}`,
+      `${activeRows.length} categories analyzed`,
+      exportCols,
+      activeRows
+    );
+  };
 
   return (
-    <div className="flex flex-col min-h-screen bg-slate-50">
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
-        <div className="flex items-center justify-between px-6 h-16 max-w-[1400px] mx-auto w-full">
-          <div className="flex items-center gap-4">
-            <Link href="/dashboard/reports" className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-500 transition"><ArrowLeft className="w-5 h-5" /></Link>
-            <div>
-              <span className="text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded bg-sky-50 text-sky-600">Management Analytics</span>
-              <h1 className="text-lg font-bold text-slate-900 leading-tight mt-0.5">Category Performance</h1>
-            </div>
+    <DetailedReportShell
+      title="Category Performance"
+      subtitle="Sales revenue, P&L contribution, and profit margins grouped by product category."
+      badge="Management Analytics"
+      onExportExcel={handleExcel}
+      onExportPDF={handlePDF}
+      onRefresh={fetchReport}
+      loading={loading}
+      filters={
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-1.5 pb-2 border-b border-slate-100">
+            {(
+              [
+                { k: 'sales', label: `Category Sales (${catSales.length})` },
+                { k: 'pnl', label: `Category P&L (${catPnl.length})` },
+                { k: 'margin', label: `Category Margin (${catMargin.length})` },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.k}
+                type="button"
+                onClick={() => setTab(opt.k)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                  tab === opt.k
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
-          <button onClick={load} disabled={loading} className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition disabled:opacity-50">
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
-          </button>
+
+          <div className="relative max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search category..."
+              className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+            />
+          </div>
         </div>
-      </header>
-
-      <main className="flex-1 p-6 max-w-[1400px] mx-auto w-full space-y-6">
-        {error && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-5 flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
-            <div className="flex-1"><p className="font-semibold text-red-800 text-sm">Unable to load this report.</p><p className="text-red-600 text-xs mt-0.5">{error}</p></div>
-            <button onClick={load} className="px-3 py-1.5 text-xs font-semibold bg-red-100 text-red-700 rounded-lg hover:bg-red-200 transition">Retry</button>
+      }
+      summaryCards={
+        activeRows.length > 0 && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+              <p className="text-[11px] font-semibold uppercase text-slate-500">Categories</p>
+              <p className="text-xl font-bold text-slate-900 mt-1">{activeRows.length}</p>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+              <p className="text-[11px] font-semibold uppercase text-slate-500">Total Qty Sold</p>
+              <p className="text-xl font-bold text-indigo-700 mt-1">
+                {parseFloat(activeRows.reduce((s, r) => s + Number(r.totalQty || 0), 0).toFixed(3))}
+              </p>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+              <p className="text-[11px] font-semibold uppercase text-slate-500">Total Sales</p>
+              <p className="text-xl font-bold text-slate-900 mt-1">
+                {fmtINR(activeRows.reduce((s, r) => s + Number(r.totalSales || 0), 0))}
+              </p>
+            </div>
+            <div className="bg-white border border-emerald-200 rounded-xl p-3.5 shadow-sm bg-emerald-50/20">
+              <p className="text-[11px] font-semibold uppercase text-emerald-700">Total Profit</p>
+              <p className="text-xl font-bold text-emerald-700 mt-1">
+                {fmtINR(activeRows.reduce((s, r) => s + Number(r.grossProfit || 0), 0))}
+              </p>
+            </div>
           </div>
-        )}
-        {loading ? (
-          <div className="flex items-center justify-center py-32"><RefreshCw className="w-8 h-8 text-sky-400 animate-spin" /></div>
-        ) : (
-          <>
-            {/* Tabs */}
-            <div className="flex gap-1 bg-slate-100 rounded-xl p-1 w-fit">
-              {([['sales', 'Category Sales'], ['pnl', 'Category P&L'], ['margin', 'Category Margin']] as const).map(([t, label]) => (
-                <button key={t} onClick={() => setTab(t as any)}
-                  className={`px-4 py-1.5 text-sm font-semibold rounded-lg transition-all ${tab === t ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
-                  {label}
-                </button>
-              ))}
-            </div>
+        )
+      }
+    >
+      {loading ? (
+        <div className="bg-white border border-slate-200 rounded-xl py-16 flex justify-center">
+          <Loader2 className="w-7 h-7 animate-spin text-indigo-600" />
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {activeRows.length > 0 && (
+            <MinimalChartCard
+              title="Top Categories — Revenue vs Profit"
+              data={activeRows.slice(0, 10).map((r) => ({
+                ...r,
+                __label: String(r.category || 'General').slice(0, 16),
+              }))}
+              xKey="__label"
+              series={[
+                { key: 'totalSales', label: 'Revenue', color: '#4f46e5' },
+                { key: 'grossProfit', label: 'Gross Profit', color: '#10b981' },
+              ]}
+            />
+          )}
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Chart */}
-              <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
-                <h3 className="font-semibold text-slate-800 mb-4">
-                  {tab === 'sales' ? 'Revenue by Category' : tab === 'pnl' ? 'Gross Profit by Category' : 'Margin % by Category'}
-                </h3>
-                {activeData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height={280}>
-                    <BarChart data={activeData.slice(0, 12)} layout="vertical">
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
-                      <XAxis type="number" tick={{ fontSize: 10 }} tickFormatter={v => tab === 'margin' ? `${v}%` : `₹${(v/1000).toFixed(0)}K`} />
-                      <YAxis type="category" dataKey="category" tick={{ fontSize: 10 }} width={120} />
-                      <Tooltip content={<CustomTooltip />} />
-                      <Bar
-                        dataKey={tab === 'sales' ? 'totalSales' : tab === 'pnl' ? 'grossProfit' : 'marginPct'}
-                        name={tab === 'sales' ? 'Revenue' : tab === 'pnl' ? 'Gross Profit' : 'Margin %'}
-                        radius={[0, 4, 4, 0]}
-                        fill="#6366f1"
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
-                ) : <div className="flex items-center justify-center h-48 text-slate-400 text-sm">No data available</div>}
+          <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+            {activeRows.length === 0 ? (
+              <div className="p-14 text-center">
+                <Layers className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+                <p className="text-sm font-semibold text-slate-700">No category data available</p>
               </div>
-
-              {/* Donut */}
-              <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
-                <h3 className="font-semibold text-slate-800 mb-4">Distribution</h3>
-                {activeData.length > 0 ? (
-                  <>
-                    <ResponsiveContainer width="100%" height={180}>
-                      <PieChart>
-                        <Pie data={activeData.slice(0, 8)} cx="50%" cy="50%" innerRadius={45} outerRadius={75} paddingAngle={3}
-                          dataKey={tab === 'sales' ? 'totalSales' : tab === 'pnl' ? 'grossProfit' : 'marginPct'}>
-                          {activeData.slice(0, 8).map((_: any, i: number) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
-                        </Pie>
-                        <Tooltip formatter={(v: any) => tab === 'margin' ? `${Number(v).toFixed(1)}%` : INR(v)} />
-                      </PieChart>
-                    </ResponsiveContainer>
-                    <div className="space-y-1.5 mt-2">
-                      {activeData.slice(0, 6).map((c: any, i: number) => (
-                        <div key={i} className="flex items-center justify-between text-xs">
-                          <div className="flex items-center gap-1.5">
-                            <div className="w-2 h-2 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />
-                            <span className="text-slate-600 truncate max-w-[120px]">{c.category || c._id || 'Other'}</span>
-                          </div>
-                          <span className="font-semibold text-slate-800">
-                            {tab === 'margin' ? `${(c.marginPct || 0).toFixed(1)}%` : INR(tab === 'sales' ? (c.totalSales ?? c.revenue ?? 0) : (c.grossProfit ?? 0))}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                ) : <div className="flex items-center justify-center h-48 text-slate-400 text-sm">No data</div>}
-              </div>
-            </div>
-
-            {/* Detail Table */}
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50">
-                <h3 className="font-semibold text-slate-800">Detailed Category Breakdown</h3>
-              </div>
+            ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead><tr className="text-xs text-slate-500 uppercase bg-slate-50 border-b border-slate-100">
-                    <th className="px-4 py-3 text-left">Category</th>
-                    <th className="px-4 py-3 text-right">Revenue</th>
-                    <th className="px-4 py-3 text-right">Qty Sold</th>
-                    <th className="px-4 py-3 text-right">Gross Profit</th>
-                    <th className="px-4 py-3 text-right">Margin %</th>
-                  </tr></thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {activeData.length === 0 ? (
-                      <tr><td colSpan={5} className="text-center py-12 text-slate-400">No category data available</td></tr>
-                    ) : activeData.map((r: any, i: number) => (
-                      <tr key={i} className="hover:bg-slate-50">
-                        <td className="px-4 py-3 font-medium">{r.category || r._id || '—'}</td>
-                        <td className="px-4 py-3 text-right">{INR(r.totalSales ?? r.revenue ?? 0)}</td>
-                        <td className="px-4 py-3 text-right">{r.totalQty ?? r.quantitySold ?? '—'}</td>
-                        <td className="px-4 py-3 text-right font-semibold text-emerald-700">{INR(r.grossProfit ?? r.profit ?? 0)}</td>
-                        <td className="px-4 py-3 text-right">{r.marginPct != null ? `${Number(r.marginPct).toFixed(1)}%` : '—'}</td>
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold">
+                      <th className="px-3 py-2.5 border-r border-slate-200">Category</th>
+                      <th className="px-3 py-2.5 border-r border-slate-200 text-right">Qty Sold</th>
+                      <th className="px-3 py-2.5 border-r border-slate-200 text-right">Revenue</th>
+                      <th className="px-3 py-2.5 border-r border-slate-200 text-right">
+                        Gross Profit
+                      </th>
+                      <th className="px-3 py-2.5 text-right">Margin %</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {activeRows.map((r, i) => (
+                      <tr key={i} className="hover:bg-slate-50/80">
+                        <td className="px-3 py-2 border-r border-slate-200 font-semibold text-slate-900">
+                          {r.category}
+                        </td>
+                        <td className="px-3 py-2 border-r border-slate-200 text-right">
+                          {parseFloat(Number(r.totalQty || 0).toFixed(3))}
+                        </td>
+                        <td className="px-3 py-2 border-r border-slate-200 text-right font-medium text-slate-900">
+                          {fmtINR(r.totalSales)}
+                        </td>
+                        <td
+                          className={`px-3 py-2 border-r border-slate-200 text-right font-bold ${
+                            (r.grossProfit || 0) < 0 ? 'text-rose-600' : 'text-emerald-700'
+                          }`}
+                        >
+                          {fmtINR(r.grossProfit)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold">
+                          {Number(r.marginPct || 0).toFixed(1)}%
+                        </td>
                       </tr>
                     ))}
                   </tbody>
+                  <tfoot>
+                    <tr className="bg-slate-100 border-t-2 border-slate-300 font-bold text-slate-900">
+                      <td className="px-3 py-2.5 border-r border-slate-200">
+                        Total ({activeRows.length})
+                      </td>
+                      <td className="px-3 py-2.5 text-right border-r border-slate-200">
+                        {parseFloat(activeRows.reduce((s, r) => s + Number(r.totalQty || 0), 0).toFixed(3))}
+                      </td>
+                      <td className="px-3 py-2.5 text-right border-r border-slate-200">
+                        {fmtINR(activeRows.reduce((s, r) => s + Number(r.totalSales || 0), 0))}
+                      </td>
+                      <td className="px-3 py-2.5 text-right border-r border-slate-200 text-emerald-700">
+                        {fmtINR(activeRows.reduce((s, r) => s + Number(r.grossProfit || 0), 0))}
+                      </td>
+                      <td className="px-3 py-2.5" />
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
-            </div>
-          </>
-        )}
-      </main>
-    </div>
+            )}
+          </div>
+        </div>
+      )}
+    </DetailedReportShell>
   );
 }

@@ -1,23 +1,26 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import Topbar from '../../../../components/layout/Topbar';
+import DetailedReportShell from '../../../../components/reports/DetailedReportShell';
+import MinimalChartCard from '../../../../components/reports/MinimalChartCard';
 import { reportsApi } from '../../../../lib/erp-api';
 import { getBillHref, getPartyHref } from '../../../../lib/report-utils';
-import { Loader2, ArrowUpRight, ArrowDownRight, BookOpen, RefreshCw } from 'lucide-react';
+import { exportReportExcel, exportReportPDF, fmtINR, ExportColumn } from '../../../../lib/report-export';
+import { ArrowUpRight, ArrowDownRight, BookOpen } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export default function DaybookPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [targetDate, setTargetDate] = useState(new Date().toISOString().split('T')[0]);
+  const [targetDate, setTargetDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
 
   const fetchReport = useCallback(async () => {
     setLoading(true);
     try {
       const res = await reportsApi.daybook({ date: targetDate });
-      // daybook returns { date, transactions, totalInflow, totalOutflow, netCashFlow } directly (no sendSuccess wrapper)
-      setData(res.data);
+      setData(res.data || null);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Failed to load daybook');
     } finally {
@@ -25,170 +28,214 @@ export default function DaybookPage() {
     }
   }, [targetDate]);
 
-  useEffect(() => { fetchReport(); }, [fetchReport]);
+  useEffect(() => {
+    fetchReport();
+  }, [fetchReport]);
 
-  // Use backend-computed totals for accuracy; fallback to client-side computation
-  const transactions: any[] = data?.transactions || [];
-  const totalInflow = data?.totalInflow ?? transactions
-    .filter((t: any) => t.type === 'Sale')
-    .reduce((s: number, t: any) => s + (Number(t.received) || 0), 0);
-  const totalOutflow = data?.totalOutflow ?? transactions
-    .filter((t: any) => t.type !== 'Sale')
-    .reduce((s: number, t: any) => s + (Number(t.paid) || 0), 0);
+  const rawTransactions: any[] = data?.transactions || [];
+
+  const filtered = useMemo(() => {
+    return rawTransactions.filter(t => {
+      if (typeFilter !== 'ALL' && t.type !== typeFilter) return false;
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        const hit =
+          String(t.ref || '').toLowerCase().includes(q) ||
+          String(t.party || '').toLowerCase().includes(q) ||
+          String(t.mode || '').toLowerCase().includes(q) ||
+          String(t.type || '').toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [rawTransactions, typeFilter, search]);
+
+  const totalInflow = useMemo(
+    () => filtered.filter(t => t.type === 'Sale').reduce((s, t) => s + Number(t.received || 0), 0),
+    [filtered]
+  );
+  const totalOutflow = useMemo(
+    () => filtered.filter(t => t.type !== 'Sale').reduce((s, t) => s + Number(t.paid || 0), 0),
+    [filtered]
+  );
   const netCashFlow = totalInflow - totalOutflow;
 
+  const chartData = useMemo(() => [
+    { name: 'Sales Inflow', amount: totalInflow },
+    { name: 'Purchase Outflow', amount: filtered.filter(t => t.type === 'Purchase').reduce((s, t) => s + Number(t.paid || 0), 0) },
+    { name: 'Expense Outflow', amount: filtered.filter(t => t.type === 'Expense').reduce((s, t) => s + Number(t.paid || 0), 0) },
+  ], [filtered, totalInflow]);
+
+  const exportColumns: ExportColumn[] = [
+    { label: 'Time', getValue: t => new Date(t.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) },
+    { label: 'Type', getValue: t => t.type || '-' },
+    { label: 'Reference', getValue: t => t.ref || '-' },
+    { label: 'Party / Details', getValue: t => t.party || '-' },
+    { label: 'Mode', getValue: t => t.mode || 'Cash' },
+    { label: 'Inflow (Rs.)', getValue: t => (t.type === 'Sale' ? Number(t.received || 0).toFixed(2) : '0.00') },
+    { label: 'Outflow (Rs.)', getValue: t => (t.type !== 'Sale' ? Number(t.paid || 0).toFixed(2) : '0.00') },
+  ];
+
+  const handleExcel = () => {
+    exportReportExcel(
+      `daybook-${targetDate}`,
+      'Daybook',
+      exportColumns,
+      filtered,
+      ['Total', `${filtered.length} entries`, '', '', '', totalInflow.toFixed(2), totalOutflow.toFixed(2)]
+    );
+  };
+
+  const handlePDF = () => {
+    exportReportPDF(
+      `daybook-${targetDate}`,
+      'Daily Daybook Ledger',
+      `Date: ${targetDate} | Net Cash Flow: Rs. ${netCashFlow.toFixed(2)}`,
+      exportColumns,
+      filtered,
+      ['Total', `${filtered.length} entries`, '', '', '', totalInflow.toFixed(2), totalOutflow.toFixed(2)]
+    );
+  };
+
   const typeColor: Record<string, string> = {
-    Sale: 'bg-green-400/10 text-green-600',
-    Purchase: 'bg-red-400/10 text-red-600',
-    Expense: 'bg-orange-400/10 text-orange-600',
+    Sale: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    Purchase: 'bg-rose-50 text-rose-700 border-rose-200',
+    Expense: 'bg-amber-50 text-amber-700 border-amber-200',
   };
 
   return (
-    <div className="flex flex-col min-h-screen">
-      <Topbar title="Daybook Ledger" />
-      <main className="flex-1 p-6 space-y-6 max-w-6xl mx-auto w-full">
-        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4">
-          <div>
-            <h2 className="text-xl font-bold text-slate-900">Daily Transaction Ledger</h2>
-            <p className="text-slate-600 text-sm mt-0.5">Chronological record of all sales, purchases & expenses</p>
+    <DetailedReportShell
+      title="Daybook Ledger"
+      subtitle={`Chronological daily cash & voucher register for ${targetDate}`}
+      badge="Daily Register"
+      loading={loading}
+      onRefresh={fetchReport}
+      onExportExcel={handleExcel}
+      onExportPDF={handlePDF}
+      summaryCards={[
+        { label: 'Total Receipts (Inflow)', value: fmtINR(totalInflow), sub: `${filtered.filter(t => t.type === 'Sale').length} sales`, tone: 'emerald' },
+        { label: 'Total Payments (Outflow)', value: fmtINR(totalOutflow), sub: `${filtered.filter(t => t.type !== 'Sale').length} outflows`, tone: 'rose' },
+        { label: 'Net Cash Flow', value: `${netCashFlow >= 0 ? '+' : '-'}${fmtINR(Math.abs(netCashFlow))}`, tone: netCashFlow >= 0 ? 'indigo' : 'rose' },
+        { label: 'Transactions', value: String(filtered.length), tone: 'slate' },
+      ]}
+      filters={
+        <div className="flex flex-wrap items-center gap-3 w-full">
+          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs">
+            <span className="text-slate-400 font-semibold">Date</span>
+            <input type="date" value={targetDate} onChange={e => setTargetDate(e.target.value)} className="bg-transparent text-slate-700 font-medium focus:outline-none" />
           </div>
-          <div className="flex items-center gap-3">
-            <input
-              type="date"
-              value={targetDate}
-              onChange={e => setTargetDate(e.target.value)}
-              className="px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-orange-300 transition"
-            />
-            <button
-              onClick={fetchReport}
-              disabled={loading}
-              className="erp-button-outline"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
-          </div>
+          <select
+            value={typeFilter}
+            onChange={e => setTypeFilter(e.target.value)}
+            className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:border-orange-300"
+          >
+            <option value="ALL">All Types</option>
+            <option value="Sale">Sales Only</option>
+            <option value="Purchase">Purchases Only</option>
+            <option value="Expense">Expenses Only</option>
+          </select>
+          <input
+            type="text"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search voucher no, party, payment mode..."
+            className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-orange-300"
+          />
         </div>
-
-        {loading ? (
-          <div className="flex justify-center py-20">
-            <Loader2 className="w-8 h-8 text-slate-700 animate-spin" />
-          </div>
-        ) : data ? (
-          <div className="space-y-6">
-            {/* Summary KPIs */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="glass rounded-2xl p-5 border border-green-200 bg-green-50/40">
-                <div className="flex items-center gap-2 mb-2">
-                  <ArrowDownRight className="w-4 h-4 text-green-500" />
-                  <p className="text-slate-600 text-xs font-semibold uppercase tracking-wider">Total Receipts (Inflow)</p>
-                </div>
-                <p className="text-2xl font-bold text-green-600">{new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(totalInflow))}</p>
-                <p className="text-xs text-slate-500 mt-1">{transactions.filter((t: any) => t.type === 'Sale').length} sale(s)</p>
-              </div>
-              <div className="glass rounded-2xl p-5 border border-red-200 bg-red-50/40">
-                <div className="flex items-center gap-2 mb-2">
-                  <ArrowUpRight className="w-4 h-4 text-red-500" />
-                  <p className="text-slate-600 text-xs font-semibold uppercase tracking-wider">Total Payments (Outflow)</p>
-                </div>
-                <p className="text-2xl font-bold text-red-600">{new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(totalOutflow))}</p>
-                <p className="text-xs text-slate-500 mt-1">
-                  {transactions.filter((t: any) => t.type === 'Purchase').length} purchase(s),&nbsp;
-                  {transactions.filter((t: any) => t.type === 'Expense').length} expense(s)
-                </p>
-              </div>
-              <div className={`glass rounded-2xl p-5 border ${netCashFlow >= 0 ? 'border-blue-200 bg-blue-50/40' : 'border-red-200 bg-red-50/40'}`}>
-                <p className="text-slate-600 text-xs font-semibold uppercase tracking-wider mb-2">Net Cash Flow</p>
-                <p className={`text-2xl font-bold ${netCashFlow >= 0 ? 'text-blue-600' : 'text-red-600'}`}>
-                  {netCashFlow >= 0 ? '+' : ''}{new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(netCashFlow))}
-                </p>
-                <p className="text-xs text-slate-500 mt-1">{transactions.length} total transaction(s)</p>
-              </div>
-            </div>
-
-            {transactions.length === 0 ? (
-              <div className="glass rounded-2xl p-16 text-center">
-                <BookOpen className="w-14 h-14 text-slate-300 mx-auto mb-4" />
-                <p className="text-slate-900 font-semibold text-lg">No transactions on this date</p>
-                <p className="text-slate-500 text-sm mt-1">Try selecting a different date</p>
-              </div>
-            ) : (
-              <div className="glass rounded-2xl overflow-hidden border border-slate-200">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200">
-                        {['Time', 'Type', 'Reference', 'Party / Details', 'Mode', 'Inflow (+)', 'Outflow (-)'].map(h => (
-                          <th key={h} className="text-left px-5 py-3.5 text-slate-500 font-medium text-xs uppercase tracking-wider">{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {transactions.map((t: any, idx: number) => {
-                        const isInflow = t.type === 'Sale';
-                        const billHref = getBillHref(t, 'ref');
-                        return (
-                          <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
-                            <td className="px-5 py-4 text-slate-500 text-xs">
-                              {new Date(t.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
-                            </td>
-                            <td className="px-5 py-4">
-                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${typeColor[t.type] || 'bg-slate-100 text-slate-600'}`}>
-                                {isInflow ? <ArrowDownRight className="w-3 h-3" /> : <ArrowUpRight className="w-3 h-3" />}
-                                {t.type}
-                              </span>
-                            </td>
-                            <td className="px-5 py-4 text-slate-900 font-mono text-xs">
-                              {billHref ? (
-                                <Link href={billHref} className="font-semibold text-indigo-600 hover:text-indigo-800 hover:underline">
-                                  {t.ref || '—'}
-                                </Link>
-                              ) : (t.ref || '—')}
-                            </td>
-                            <td className="px-5 py-4 text-slate-900 font-medium">
-                              {(() => {
-                                const partyHref = t.type === 'Sale' || t.type === 'Purchase' ? getPartyHref(t, 'party') : null;
-                                return partyHref ? (
-                                  <Link href={partyHref} className="hover:text-indigo-600 hover:underline transition" title="Open 360° Report">
-                                    {t.party}
-                                  </Link>
-                                ) : (t.party || '—');
-                              })()}
-                            </td>
-                            <td className="px-5 py-4 text-slate-500 text-xs">{t.mode || 'Cash'}</td>
-                            <td className="px-5 py-4 font-semibold text-green-600">
-                              {isInflow ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(t.received || 0)) : '—'}
-                            </td>
-                            <td className="px-5 py-4 font-semibold text-red-600">
-                              {!isInflow ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(t.paid || 0)) : '—'}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                    <tfoot className="border-t-2 border-slate-300 bg-slate-50">
-                      <tr>
-                        <td colSpan={5} className="px-5 py-3 font-bold text-slate-700 text-sm">
-                          Total ({transactions.length} transactions)
-                        </td>
-                        <td className="px-5 py-3 font-bold text-green-600 text-sm">
-                          {new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(totalInflow))}
-                        </td>
-                        <td className="px-5 py-3 font-bold text-red-600 text-sm">
-                          {new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(totalOutflow))}
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="glass rounded-2xl p-16 text-center">
-            <p className="text-slate-500">Failed to load data. Please try again.</p>
-          </div>
+      }
+    >
+      <div className="space-y-4">
+        {filtered.length > 0 && (
+          <MinimalChartCard
+            title="Daily Inflow vs Outflow Split"
+            data={chartData}
+            xKey="name"
+            series={[{ key: 'amount', label: 'Amount', color: '#4f46e5' }]}
+            height={190}
+            isCurrency
+          />
         )}
-      </main>
-    </div>
+
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          {filtered.length === 0 ? (
+            <div className="p-14 text-center">
+              <BookOpen className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+              <p className="text-slate-800 font-semibold">No transactions on {targetDate}</p>
+              <p className="text-slate-500 text-xs mt-1">Try selecting another date or clearing filters.</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="text-left px-4 py-3">Time</th>
+                    <th className="text-left px-4 py-3">Type</th>
+                    <th className="text-left px-4 py-3">Reference</th>
+                    <th className="text-left px-4 py-3">Party / Details</th>
+                    <th className="text-left px-4 py-3">Mode</th>
+                    <th className="text-right px-4 py-3">Inflow (+)</th>
+                    <th className="text-right px-4 py-3">Outflow (-)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filtered.map((t, idx) => {
+                    const isInflow = t.type === 'Sale';
+                    const billHref = getBillHref(t, 'ref');
+                    const partyHref = t.type === 'Sale' || t.type === 'Purchase' ? getPartyHref(t, 'party') : null;
+                    return (
+                      <tr key={idx} className="hover:bg-slate-50/80 transition">
+                        <td className="px-4 py-3 text-slate-500 text-xs whitespace-nowrap">
+                          {new Date(t.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-xs font-medium ${typeColor[t.type] || 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                            {isInflow ? <ArrowDownRight className="w-3 h-3" /> : <ArrowUpRight className="w-3 h-3" />}
+                            {t.type}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs">
+                          {billHref ? (
+                            <Link href={billHref} className="font-semibold text-indigo-600 hover:text-indigo-800 hover:underline">
+                              {t.ref || '-'}
+                            </Link>
+                          ) : (
+                            t.ref || '-'
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-slate-900 font-medium">
+                          {partyHref ? (
+                            <Link href={partyHref} className="text-indigo-600 hover:text-indigo-800 hover:underline" title="Open 360° Report">
+                              {t.party}
+                            </Link>
+                          ) : (
+                            t.party || '-'
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-slate-500 text-xs">{t.mode || 'Cash'}</td>
+                        <td className="px-4 py-3 text-right font-semibold text-emerald-600">
+                          {isInflow ? fmtINR(Number(t.received || 0)) : '-'}
+                        </td>
+                        <td className="px-4 py-3 text-right font-semibold text-rose-600">
+                          {!isInflow ? fmtINR(Number(t.paid || 0)) : '-'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-bold text-slate-800">
+                  <tr>
+                    <td colSpan={5} className="px-4 py-3 text-xs uppercase tracking-wider">
+                      Total ({filtered.length} transactions)
+                    </td>
+                    <td className="px-4 py-3 text-right text-emerald-700">{fmtINR(totalInflow)}</td>
+                    <td className="px-4 py-3 text-right text-rose-700">{fmtINR(totalOutflow)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    </DetailedReportShell>
   );
 }

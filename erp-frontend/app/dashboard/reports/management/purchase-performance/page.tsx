@@ -1,197 +1,260 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
-import {
-  AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
-  Legend, ResponsiveContainer
-} from 'recharts';
-import { RefreshCw, ArrowLeft, AlertCircle } from 'lucide-react';
-import Link from 'next/link';
-import { reportsApi } from '../../../../../lib/erp-api';
-import { safeINR, safePctStr, safeNum } from '../../../../../lib/report-utils';
 
-const CustomTooltip = ({ active, payload, label }: any) => {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="bg-slate-900 text-white text-xs rounded-lg px-3 py-2 shadow-xl border border-slate-700">
-      <p className="font-semibold mb-1">{label}</p>
-      {payload.map((p: any, i: number) => (
-        <p key={i} style={{ color: p.color }}>
-          {p.name}: {typeof p.value === 'number' && p.value > 1000 ? safeINR(p.value) : p.value}
-        </p>
-      ))}
-    </div>
-  );
-};
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import Link from 'next/link';
+import DetailedReportShell from '../../../../../components/reports/DetailedReportShell';
+import MinimalChartCard from '../../../../../components/reports/MinimalChartCard';
+import { reportsApi } from '../../../../../lib/erp-api';
+import {
+  exportReportExcel,
+  exportReportPDF,
+  fmtINR,
+  ExportColumn,
+} from '../../../../../lib/report-export';
+import { safeNum } from '../../../../../lib/report-utils';
+import { Search, Loader2, ShoppingCart } from 'lucide-react';
+import toast from 'react-hot-toast';
 
 export default function PurchasePerformancePage() {
+  const [tab, setTab] = useState<'trend' | 'suppliers'>('trend');
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [trend, setTrend] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [summary, setSummary] = useState<any>(null);
-  const [tab, setTab] = useState<'trend' | 'suppliers'>('trend');
 
-  const load = useCallback(async () => {
+  const fetchReport = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
       const [trendRes, suppRes] = await Promise.all([
         reportsApi.getPurchaseTrend(),
         reportsApi.getSupplierPerformance(),
       ]);
-      // Backend: { data: { summary: {...}, data: [...] } }
       const trendData = (trendRes as any).data?.data?.data || (trendRes as any).data?.data || [];
-      const trendSum = (trendRes as any).data?.data?.summary || null;
       setTrend(Array.isArray(trendData) ? trendData : []);
-      setSummary(trendSum);
-
-      // Backend supplier fields: supplier, purchaseValue, deliveries, delayedDeliveries
-      const suppRaw = (suppRes as any).data?.data?.data || (suppRes as any).data?.data || (suppRes as any).data || [];
+      setSummary((trendRes as any).data?.data?.summary || null);
+      const suppRaw =
+        (suppRes as any).data?.data?.data || (suppRes as any).data?.data || (suppRes as any).data || [];
       setSuppliers(Array.isArray(suppRaw) ? suppRaw : []);
-    } catch (e: any) {
-      setError(e?.response?.data?.message || e?.message || 'Failed to load report');
-    } finally { setLoading(false); }
+    } catch {
+      toast.error('Failed to load Purchase Performance report');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    fetchReport();
+  }, [fetchReport]);
+
+  const activeRows = useMemo(() => {
+    const base = tab === 'trend' ? trend : suppliers;
+    const q = search.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter((r) => JSON.stringify(r).toLowerCase().includes(q));
+  }, [tab, trend, suppliers, search]);
+
+  const exportCols: ExportColumn[] =
+    tab === 'trend'
+      ? [
+          { label: 'Month / Period', getValue: (r) => r.month || r.period || r.label || '-' },
+          { label: 'Bills Count', getValue: (r) => r.bills ?? r.billCount ?? r.orders ?? 0 },
+          { label: 'Purchase Amount (Rs)', getValue: (r) => Number(r.purchases ?? r.revenue ?? r.amount ?? 0).toFixed(2) },
+        ]
+      : [
+          { label: 'Supplier', getValue: (r) => r.supplier || r.supplierName || r.name || '-' },
+          { label: 'Purchase Value (Rs)', getValue: (r) => Number(r.purchaseValue ?? r.totalPurchases ?? 0).toFixed(2) },
+          { label: 'Deliveries', getValue: (r) => r.deliveries ?? r.billCount ?? 0 },
+          { label: 'Delayed Deliveries', getValue: (r) => r.delayedDeliveries ?? 0 },
+        ];
+
+  const handleExcel = () => {
+    if (!activeRows.length) {
+      toast.error('No records to export');
+      return;
+    }
+    exportReportExcel(`Purchase_Performance_${tab}`, `Purchase ${tab}`, exportCols, activeRows);
+  };
+
+  const handlePDF = () => {
+    if (!activeRows.length) {
+      toast.error('No records to export');
+      return;
+    }
+    exportReportPDF(
+      `Purchase_Performance_${tab}`,
+      `Purchase Performance — ${tab === 'trend' ? 'Monthly Trend' : 'Suppliers'}`,
+      `Avg Monthly Purchase: ${fmtINR(summary?.monthlyPurchases || summary?.monthlyRevenue || 0)}`,
+      exportCols,
+      activeRows
+    );
+  };
 
   return (
-    <div className="flex flex-col min-h-screen bg-slate-50">
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
-        <div className="flex items-center justify-between px-6 h-16 max-w-[1400px] mx-auto w-full">
-          <div className="flex items-center gap-4">
-            <Link href="/dashboard/reports" className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-500 transition"><ArrowLeft className="w-5 h-5" /></Link>
-            <div>
-              <span className="text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded bg-sky-50 text-sky-600">Management Analytics</span>
-              <h1 className="text-lg font-bold text-slate-900 leading-tight mt-0.5">Purchase Performance</h1>
-            </div>
+    <DetailedReportShell
+      title="Purchase Performance"
+      subtitle="Monthly purchase spend trend and supplier delivery & volume evaluation."
+      badge="Management Analytics"
+      onExportExcel={handleExcel}
+      onExportPDF={handlePDF}
+      onRefresh={fetchReport}
+      loading={loading}
+      filters={
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-1.5 pb-2 border-b border-slate-100">
+            <button
+              type="button"
+              onClick={() => setTab('trend')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                tab === 'trend'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Monthly Trend ({trend.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('suppliers')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                tab === 'suppliers'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Supplier Performance ({suppliers.length})
+            </button>
           </div>
-          <button onClick={load} disabled={loading} className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition disabled:opacity-50">
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
-          </button>
+
+          <div className="relative max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search purchase trend or supplier..."
+              className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-amber-500"
+            />
+          </div>
         </div>
-      </header>
-
-      <main className="flex-1 p-6 max-w-[1400px] mx-auto w-full space-y-6">
-        {error && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-5 flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
-            <div className="flex-1">
-              <p className="font-semibold text-red-800 text-sm">Unable to load this report.</p>
-              <p className="text-red-600 text-xs mt-0.5">{error}</p>
+      }
+      summaryCards={
+        summary && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+              <p className="text-[11px] font-semibold uppercase text-slate-500">
+                Avg Monthly Purchase
+              </p>
+              <p className="text-xl font-bold text-slate-900 mt-1">
+                {fmtINR(summary.monthlyPurchases || summary.monthlyRevenue || 0)}
+              </p>
             </div>
-            <button onClick={load} className="px-3 py-1.5 text-xs font-semibold bg-red-100 text-red-700 rounded-lg hover:bg-red-200 transition">Retry</button>
+            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+              <p className="text-[11px] font-semibold uppercase text-slate-500">Total Bills</p>
+              <p className="text-xl font-bold text-slate-900 mt-1">
+                {safeNum(summary.billCount || summary.ordersCount)}
+              </p>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+              <p className="text-[11px] font-semibold uppercase text-slate-500">Avg Bill Value</p>
+              <p className="text-xl font-bold text-slate-900 mt-1">
+                {fmtINR(summary.averageOrderValue || 0)}
+              </p>
+            </div>
+            <div className="bg-white border border-amber-200 rounded-xl p-3.5 shadow-sm bg-amber-50/20">
+              <p className="text-[11px] font-semibold uppercase text-amber-700">Growth %</p>
+              <p className="text-xl font-bold text-amber-800 mt-1">
+                {safeNum(summary.purchaseGrowthPct || summary.growthPct).toFixed(1)}%
+              </p>
+            </div>
           </div>
-        )}
+        )
+      }
+    >
+      {loading ? (
+        <div className="bg-white border border-slate-200 rounded-xl py-16 flex justify-center">
+          <Loader2 className="w-7 h-7 animate-spin text-amber-600" />
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {activeRows.length > 0 && (
+            <MinimalChartCard
+              title={tab === 'trend' ? 'Monthly Purchase Trend' : 'Top 10 Suppliers by Purchase Value'}
+              type={tab === 'trend' ? 'area' : 'bar'}
+              data={activeRows.slice(0, 10).map((r) => ({
+                ...r,
+                __label: String(r.month || r.period || r.supplier || r.supplierName || r.name || '-').slice(0, 16),
+                __val: Number(r.purchases ?? r.revenue ?? r.amount ?? r.purchaseValue ?? r.totalPurchases ?? 0),
+              }))}
+              xKey="__label"
+              series={[{ key: '__val', label: 'Purchase Value', color: '#f59e0b' }]}
+            />
+          )}
 
-        {loading ? (
-          <div className="flex items-center justify-center py-32"><RefreshCw className="w-8 h-8 text-red-400 animate-spin" /></div>
-        ) : !error && (
-          <>
-            {/* KPIs */}
-            {summary && (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {[
-                  { label: 'Avg Monthly Purchase', value: safeINR(summary.monthlyPurchases || summary.monthlyRevenue) },
-                  { label: 'Total Bills', value: String(safeNum(summary.billCount || summary.ordersCount)) },
-                  { label: 'Avg Bill Value', value: safeINR(summary.averageOrderValue) },
-                  { label: 'Growth %', value: safePctStr(summary.purchaseGrowthPct || summary.growthPct) },
-                ].map((c, i) => (
-                  <div key={i} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-                    <div className="text-xs text-slate-400 uppercase tracking-wider mb-2">{c.label}</div>
-                    <div className="text-2xl font-bold text-slate-900">{c.value}</div>
-                  </div>
-                ))}
+          <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+            {activeRows.length === 0 ? (
+              <div className="p-14 text-center">
+                <ShoppingCart className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+                <p className="text-sm font-semibold text-slate-700">No purchase data found</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold">
+                      <th className="px-3 py-2.5 border-r border-slate-200 w-10 text-center">#</th>
+                      {exportCols.map((c, idx) => (
+                        <th
+                          key={c.label}
+                          className={`px-3 py-2.5 border-r last:border-r-0 border-slate-200 ${
+                            idx > 0 ? 'text-right' : ''
+                          }`}
+                        >
+                          {c.label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {activeRows.map((r, i) => (
+                      <tr key={i} className="hover:bg-slate-50/80">
+                        <td className="px-3 py-2 border-r border-slate-200 text-center text-slate-500">
+                          {i + 1}
+                        </td>
+                        {exportCols.map((c, j) => {
+                          const raw = c.getValue(r);
+                          const isSupLink = tab === 'suppliers' && j === 0 && (r.supplierId || r._id);
+                          return (
+                            <td
+                              key={j}
+                              className={`px-3 py-2 border-r last:border-r-0 border-slate-200 ${
+                                j === 0 ? 'font-semibold text-slate-900' : 'text-right font-medium text-slate-800'
+                              }`}
+                            >
+                              {isSupLink ? (
+                                <Link
+                                  href={`/dashboard/reports/suppliers/supplier-360?supplierId=${r.supplierId || r._id}`}
+                                  className="text-amber-700 hover:underline"
+                                >
+                                  {raw}
+                                </Link>
+                              ) : c.label.includes('(Rs)') ? (
+                                fmtINR(Number(raw))
+                              ) : (
+                                raw
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
-
-            {/* Tabs */}
-            <div className="flex gap-1 bg-slate-100 rounded-xl p-1 w-fit">
-              {(['trend', 'suppliers'] as const).map(t => (
-                <button key={t} onClick={() => setTab(t)}
-                  className={`px-5 py-2 text-sm font-semibold rounded-lg capitalize transition-all ${tab === t ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
-                  {t === 'trend' ? '📈 Purchase Trend' : '🏭 Supplier Performance'}
-                </button>
-              ))}
-            </div>
-
-            <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
-              {tab === 'trend' && (
-                <>
-                  <h3 className="font-semibold text-slate-800 mb-4">Monthly Purchase Trend</h3>
-                  {trend.length > 0 ? (
-                    <ResponsiveContainer width="100%" height={300}>
-                      <AreaChart data={trend}>
-                        <defs>
-                          <linearGradient id="pg" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#ef4444" stopOpacity={0.2} /><stop offset="95%" stopColor="#ef4444" stopOpacity={0} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                        <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                        <YAxis tick={{ fontSize: 11 }} tickFormatter={v => `₹${(v / 1000).toFixed(0)}K`} />
-                        <Tooltip content={<CustomTooltip />} />
-                        <Area type="monotone" dataKey="purchaseValue" name="Purchase Value" stroke="#ef4444" fill="url(#pg)" strokeWidth={2} dot={false} />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  ) : <div className="text-center py-12 text-slate-400">No purchase trend data available</div>}
-                  {trend.length > 0 && (
-                    <table className="w-full text-sm mt-6 border-t border-slate-100">
-                      <thead><tr className="text-xs text-slate-500 uppercase bg-slate-50">
-                        <th className="px-4 py-2.5 text-left">Month</th>
-                        <th className="px-4 py-2.5 text-right">Purchase Value</th>
-                        <th className="px-4 py-2.5 text-right">Suppliers</th>
-                        <th className="px-4 py-2.5 text-right">Growth %</th>
-                      </tr></thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {trend.map((r: any, i: number) => (
-                          <tr key={i} className="hover:bg-slate-50">
-                            <td className="px-4 py-2.5 font-medium">{r.month}</td>
-                            <td className="px-4 py-2.5 text-right">{safeINR(r.purchaseValue)}</td>
-                            <td className="px-4 py-2.5 text-right">{safeNum(r.supplierCount)}</td>
-                            <td className={`px-4 py-2.5 text-right font-semibold ${safeNum(r.growthPct) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                              {safePctStr(r.growthPct)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </>
-              )}
-
-              {tab === 'suppliers' && (
-                <>
-                  <h3 className="font-semibold text-slate-800 mb-4">Supplier-wise Purchase Performance</h3>
-                  <table className="w-full text-sm">
-                    <thead><tr className="text-xs text-slate-500 uppercase bg-slate-50 border-b">
-                      <th className="px-4 py-2.5 text-left">Supplier</th>
-                      <th className="px-4 py-2.5 text-right">Purchase Value</th>
-                      <th className="px-4 py-2.5 text-right">Bills</th>
-                      <th className="px-4 py-2.5 text-right">Delayed</th>
-                    </tr></thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {suppliers.length === 0 ? (
-                        <tr><td colSpan={4} className="text-center py-12 text-slate-400">No supplier data available</td></tr>
-                      ) : suppliers.map((r: any, i: number) => (
-                        <tr key={i} className="hover:bg-slate-50">
-                          {/* Backend field: supplier (not name) */}
-                          <td className="px-4 py-2.5 font-medium">{r.supplier || r.supplierName || r.name || '—'}</td>
-                          <td className="px-4 py-2.5 text-right font-semibold">{safeINR(r.purchaseValue || r.totalPurchase)}</td>
-                          <td className="px-4 py-2.5 text-right">{safeNum(r.deliveries || r.billCount)}</td>
-                          <td className={`px-4 py-2.5 text-right ${safeNum(r.delayedDeliveries) > 0 ? 'text-red-600 font-semibold' : 'text-slate-400'}`}>
-                            {safeNum(r.delayedDeliveries) > 0 ? safeNum(r.delayedDeliveries) : '—'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </>
-              )}
-            </div>
-          </>
-        )}
-      </main>
-    </div>
+          </div>
+        </div>
+      )}
+    </DetailedReportShell>
   );
 }

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import DetailedReportShell from '../../../../../components/reports/DetailedReportShell';
+import MinimalChartCard from '../../../../../components/reports/MinimalChartCard';
 import { reportsApi } from '../../../../../lib/erp-api';
 import {
   exportReportExcel,
@@ -252,6 +253,22 @@ export default function MarginAnalysisPage() {
         )
       }
     >
+      <div className="space-y-4">
+        {!loading && sortedRows.length >= 2 && (
+          <MinimalChartCard
+            title={`Top ${Math.min(10, sortedRows.length)} Revenue vs Profit (${dimMeta.label})`}
+            data={sortedRows.slice(0, 10).map((r) => ({
+              ...r,
+              __x: String(r.name || '-').slice(0, 16),
+            }))}
+            xKey="__x"
+            series={[
+              { key: 'revenue', label: 'Revenue', color: '#4f46e5' },
+              { key: 'profit', label: 'Gross Profit', color: '#10b981' },
+            ]}
+          />
+        )}
+
       <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
         {loading ? (
           <div className="flex justify-center py-16">
@@ -377,6 +394,7 @@ export default function MarginAnalysisPage() {
             </table>
           </div>
         )}
+      </div>
       </div>
     </DetailedReportShell>
   );

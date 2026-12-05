@@ -1,49 +1,57 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import Topbar from '../../../../components/layout/Topbar';
+import DetailedReportShell from '../../../../components/reports/DetailedReportShell';
+import MinimalChartCard from '../../../../components/reports/MinimalChartCard';
 import { accountsApi } from '../../../../lib/erp-api';
 import api from '../../../../lib/api';
 import { getBillHref } from '../../../../lib/report-utils';
-import {
-  Banknote, Building2, RefreshCw, ArrowUpRight, ArrowDownLeft,
-  TrendingUp, TrendingDown, Calendar, Filter, Download
-} from 'lucide-react';
+import { exportReportExcel, exportReportPDF, fmtINR, fmtDate, getMonthDateRange, ExportColumn } from '../../../../lib/report-export';
+import { Banknote, Building2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
-interface Account { _id: string; name: string; type: string; bankName?: string; currentBalance: number; balanceType: 'Dr' | 'Cr'; }
-interface LedgerEntry {
-  _id: string; date: string; description: string;
-  debit: number; credit: number; closingBalance: number;
-  voucherType: string; voucherNo: string; referenceType: string;
+interface Account {
+  _id: string;
+  name: string;
+  type: string;
+  bankName?: string;
+  currentBalance: number;
+  balanceType: 'Dr' | 'Cr';
 }
 
-const formatINR = (n: number) => `₹${Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const formatDate = (d: string) => new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+interface LedgerEntry {
+  _id: string;
+  date: string;
+  description: string;
+  debit: number;
+  credit: number;
+  closingBalance: number;
+  voucherType: string;
+  voucherNo: string;
+  referenceType: string;
+}
 
 const VOUCHER_COLORS: Record<string, string> = {
-  Receipt: 'text-emerald-600 bg-emerald-50 border-emerald-200',
-  Payment: 'text-red-500 bg-red-50 border-red-200',
-  Expense: 'text-amber-600 bg-amber-50 border-amber-200',
-  Sale: 'text-blue-600 bg-blue-50 border-blue-200',
-  Purchase: 'text-purple-600 bg-purple-50 border-purple-200',
+  Receipt: 'text-emerald-700 bg-emerald-50 border-emerald-200',
+  Payment: 'text-rose-700 bg-rose-50 border-rose-200',
+  Expense: 'text-amber-700 bg-amber-50 border-amber-200',
+  Sale: 'text-indigo-700 bg-indigo-50 border-indigo-200',
+  Purchase: 'text-purple-700 bg-purple-50 border-purple-200',
   Opening: 'text-slate-600 bg-slate-50 border-slate-200',
 };
 
 export default function LedgerReportPage() {
+  const defaultRange = useMemo(() => getMonthDateRange(), []);
   const [activeTab, setActiveTab] = useState<'CASH' | 'BANK'>('CASH');
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState('');
   const [entries, setEntries] = useState<LedgerEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingAccounts, setLoadingAccounts] = useState(true);
+  const [fromDate, setFromDate] = useState(defaultRange.fromDate);
+  const [toDate, setToDate] = useState(defaultRange.toDate);
+  const [search, setSearch] = useState('');
 
-  const today = new Date().toISOString().split('T')[0];
-  const firstOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0];
-  const [from, setFrom] = useState(firstOfMonth);
-  const [to, setTo] = useState(today);
-
-  // Load accounts for the active tab
   const loadAccounts = useCallback(async () => {
     setLoadingAccounts(true);
     try {
@@ -56,232 +64,264 @@ export default function LedgerReportPage() {
         setSelectedAccountId('');
         setEntries([]);
       }
-    } catch { toast.error('Failed to load accounts'); }
-    finally { setLoadingAccounts(false); }
+    } catch {
+      toast.error('Failed to load accounts');
+    } finally {
+      setLoadingAccounts(false);
+    }
   }, [activeTab]);
 
-  useEffect(() => { loadAccounts(); }, [loadAccounts]);
+  useEffect(() => {
+    loadAccounts();
+  }, [loadAccounts]);
 
   const loadLedger = useCallback(async () => {
-    if (!selectedAccountId) return;
+    if (!selectedAccountId) {
+      setEntries([]);
+      return;
+    }
     setLoading(true);
     try {
       const res = await api.get(`/accounts/${selectedAccountId}/ledger`, {
-        params: { from, to, limit: 500 }
+        params: { from: fromDate, to: toDate, limit: 500 },
       });
       setEntries(res.data.ledger || res.data.entries || []);
     } catch {
       toast.error('Failed to load ledger');
       setEntries([]);
-    } finally { setLoading(false); }
-  }, [selectedAccountId, from, to]);
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedAccountId, fromDate, toDate]);
 
-  useEffect(() => { if (selectedAccountId) loadLedger(); }, [loadLedger]);
+  useEffect(() => {
+    if (selectedAccountId) loadLedger();
+  }, [selectedAccountId, loadLedger]);
 
-  const selectedAccount = accounts.find(a => a._id === selectedAccountId);
-  const totalDebits = entries.reduce((s, e) => s + e.debit, 0);
-  const totalCredits = entries.reduce((s, e) => s + e.credit, 0);
+  const selectedAccount = useMemo(
+    () => accounts.find(a => a._id === selectedAccountId),
+    [accounts, selectedAccountId]
+  );
+
+  const filtered = useMemo(() => {
+    if (!search.trim()) return entries;
+    const q = search.toLowerCase();
+    return entries.filter(
+      e =>
+        String(e.description || '').toLowerCase().includes(q) ||
+        String(e.voucherType || '').toLowerCase().includes(q) ||
+        String(e.voucherNo || '').toLowerCase().includes(q)
+    );
+  }, [entries, search]);
+
+  const totalDebits = useMemo(() => filtered.reduce((s, e) => s + Number(e.debit || 0), 0), [filtered]);
+  const totalCredits = useMemo(() => filtered.reduce((s, e) => s + Number(e.credit || 0), 0), [filtered]);
   const netFlow = totalDebits - totalCredits;
 
-  const exportCSV = () => {
-    if (!entries.length) { toast.error('No data to export'); return; }
-    const rows = [
-      ['Date', 'Description', 'Voucher', 'Debit (₹)', 'Credit (₹)', 'Balance (₹)'],
-      ...entries.map(e => [
-        formatDate(e.date), `"${e.description}"`, e.voucherType || '',
-        e.debit || '', e.credit || '', e.closingBalance ?? ''
-      ])
-    ];
-    const csv = rows.map(r => r.join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${selectedAccount?.name || 'ledger'}_${from}_${to}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const chartData = useMemo(() => {
+    const map = new Map<string, { date: string; debit: number; credit: number }>();
+    filtered.forEach(e => {
+      const key = fmtDate(e.date);
+      const cur = map.get(key) || { date: key, debit: 0, credit: 0 };
+      cur.debit += Number(e.debit || 0);
+      cur.credit += Number(e.credit || 0);
+      map.set(key, cur);
+    });
+    return Array.from(map.values()).slice(-12);
+  }, [filtered]);
+
+  const exportColumns: ExportColumn[] = [
+    { label: 'Date', getValue: e => fmtDate(e.date) },
+    { label: 'Description', getValue: e => e.description || '-' },
+    { label: 'Voucher Type', getValue: e => e.voucherType || '-' },
+    { label: 'Voucher No', getValue: e => e.voucherNo || '-' },
+    { label: 'In (Dr)', getValue: e => Number(e.debit || 0).toFixed(2) },
+    { label: 'Out (Cr)', getValue: e => Number(e.credit || 0).toFixed(2) },
+    { label: 'Balance', getValue: e => Number(e.closingBalance || 0).toFixed(2) },
+  ];
+
+  const handleExcel = () => {
+    const name = selectedAccount?.name || 'cash-bank-ledger';
+    exportReportExcel(
+      `${name}-${fromDate}-to-${toDate}`,
+      'Account Ledger',
+      exportColumns,
+      filtered,
+      ['Total', `${filtered.length} entries`, '', '', totalDebits.toFixed(2), totalCredits.toFixed(2), netFlow.toFixed(2)]
+    );
+  };
+
+  const handlePDF = () => {
+    const name = selectedAccount?.name || 'Cash & Bank Ledger';
+    exportReportPDF(
+      `ledger-${fromDate}-to-${toDate}`,
+      `${name} — Account Statement`,
+      `Period: ${fromDate} to ${toDate} | Net Flow: Rs. ${netFlow.toFixed(2)}`,
+      exportColumns,
+      filtered,
+      ['Total', `${filtered.length} entries`, '', '', totalDebits.toFixed(2), totalCredits.toFixed(2), netFlow.toFixed(2)]
+    );
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-[var(--bg-base,#f8fafc)]">
-      <Topbar title="Cash & Bank Ledger" />
-      <main className="flex-1 p-6 space-y-5">
-
-        {/* ─── Tab Switch ─── */}
-        <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-2xl p-1.5 w-fit shadow-sm">
-          {(['CASH', 'BANK'] as const).map(tab => (
-            <button key={tab} onClick={() => setActiveTab(tab)}
-              className={`flex items-center gap-2 px-5 py-2 rounded-xl text-sm font-semibold transition ${
-                activeTab === tab
-                  ? tab === 'CASH' ? 'bg-emerald-600 text-white shadow' : 'bg-blue-600 text-white shadow'
-                  : 'text-slate-500 hover:bg-slate-50'
-              }`}>
-              {tab === 'CASH' ? <Banknote className="w-4 h-4" /> : <Building2 className="w-4 h-4" />}
-              {tab === 'CASH' ? 'Cash Ledger' : 'Bank Ledger'}
-            </button>
-          ))}
-        </div>
-
-        {/* ─── Filters Row ─── */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Account selector */}
-            <div className="flex items-center gap-2">
-              <Filter className="w-4 h-4 text-slate-400" />
-              <select
-                value={selectedAccountId}
-                onChange={e => setSelectedAccountId(e.target.value)}
-                className="px-3 py-1.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 min-w-[200px]"
+    <DetailedReportShell
+      title="Cash & Bank Ledger"
+      subtitle={`${selectedAccount?.name || 'Select account'} (${fromDate} to ${toDate})`}
+      badge="Accounts Ledger"
+      loading={loading || loadingAccounts}
+      onRefresh={loadLedger}
+      onExportExcel={handleExcel}
+      onExportPDF={handlePDF}
+      summaryCards={[
+        {
+          label: 'Current Balance',
+          value: fmtINR(Math.abs(selectedAccount?.currentBalance ?? 0)),
+          sub: selectedAccount ? `${selectedAccount.balanceType === 'Dr' ? 'Debit' : 'Credit'} balance` : 'No account selected',
+          tone: (selectedAccount?.currentBalance ?? 0) >= 0 ? 'emerald' : 'rose',
+        },
+        { label: 'Total In (Receipts / Dr)', value: fmtINR(totalDebits), tone: 'emerald' },
+        { label: 'Total Out (Payments / Cr)', value: fmtINR(totalCredits), tone: 'rose' },
+        { label: 'Net Flow (Period)', value: `${netFlow >= 0 ? '+' : '-'}${fmtINR(Math.abs(netFlow))}`, sub: `${filtered.length} entries`, tone: netFlow >= 0 ? 'indigo' : 'rose' },
+      ]}
+      filters={
+        <div className="flex flex-wrap items-center gap-3 w-full">
+          <div className="inline-flex bg-slate-100 rounded-lg p-0.5 border border-slate-200">
+            {(['CASH', 'BANK'] as const).map(tab => (
+              <button
+                key={tab}
+                onClick={() => setActiveTab(tab)}
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition ${
+                  activeTab === tab ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                }`}
               >
-                {loadingAccounts ? (
-                  <option>Loading...</option>
-                ) : accounts.length === 0 ? (
-                  <option>No {activeTab === 'CASH' ? 'Cash' : 'Bank'} accounts found</option>
-                ) : (
-                  accounts.map(a => (
-                    <option key={a._id} value={a._id}>{a.name}{a.bankName ? ` — ${a.bankName}` : ''}</option>
-                  ))
-                )}
-              </select>
-            </div>
-
-            {/* Date range */}
-            <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-slate-400" />
-              <input type="date" value={from} onChange={e => setFrom(e.target.value)}
-                className="px-3 py-1.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
-              <span className="text-slate-400 text-sm">to</span>
-              <input type="date" value={to} onChange={e => setTo(e.target.value)}
-                className="px-3 py-1.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
-            </div>
-
-            <button onClick={loadLedger} disabled={loading}
-              className="flex items-center gap-2 px-4 py-1.5 bg-primary text-white rounded-xl text-sm font-semibold hover:bg-primary-hover transition">
-              {loading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-              Refresh
-            </button>
-
-            <button onClick={exportCSV}
-              className="flex items-center gap-2 px-4 py-1.5 border border-slate-200 text-slate-600 rounded-xl text-sm font-semibold hover:bg-slate-50 transition ml-auto">
-              <Download className="w-3.5 h-3.5" /> Export CSV
-            </button>
+                {tab === 'CASH' ? <Banknote className="w-3.5 h-3.5 text-emerald-600" /> : <Building2 className="w-3.5 h-3.5 text-indigo-600" />}
+                {tab === 'CASH' ? 'Cash' : 'Bank'}
+              </button>
+            ))}
           </div>
+
+          <select
+            value={selectedAccountId}
+            onChange={e => setSelectedAccountId(e.target.value)}
+            className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 min-w-[190px] focus:outline-none focus:border-orange-300"
+          >
+            {loadingAccounts ? (
+              <option>Loading accounts...</option>
+            ) : accounts.length === 0 ? (
+              <option>No {activeTab === 'CASH' ? 'Cash' : 'Bank'} accounts</option>
+            ) : (
+              accounts.map(a => (
+                <option key={a._id} value={a._id}>
+                  {a.name}{a.bankName ? ` — ${a.bankName}` : ''}
+                </option>
+              ))
+            )}
+          </select>
+
+          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs">
+            <span className="text-slate-400 font-semibold">From</span>
+            <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="bg-transparent text-slate-700 font-medium focus:outline-none" />
+            <span className="text-slate-300">-</span>
+            <span className="text-slate-400 font-semibold">To</span>
+            <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="bg-transparent text-slate-700 font-medium focus:outline-none" />
+          </div>
+
+          <input
+            type="text"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search description, voucher..."
+            className="flex-1 min-w-[180px] px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-orange-300"
+          />
         </div>
-
-        {/* ─── KPI Cards ─── */}
-        {selectedAccount && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
-              <p className="text-xs text-slate-500 uppercase font-semibold tracking-wide mb-1">Current Balance</p>
-              <p className={`text-2xl font-bold ${(selectedAccount.currentBalance ?? 0) >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>
-                {formatINR(selectedAccount.currentBalance ?? 0)}
-              </p>
-              <p className="text-xs text-slate-400 mt-0.5">{selectedAccount.balanceType === 'Dr' ? 'Debit balance' : 'Credit balance'}</p>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
-              <p className="text-xs text-slate-500 uppercase font-semibold tracking-wide mb-1">Total In (Period)</p>
-              <p className="text-2xl font-bold text-emerald-600">{formatINR(totalDebits)}</p>
-              <p className="text-xs text-slate-400 flex items-center gap-1 mt-0.5"><ArrowDownLeft className="w-3 h-3" /> Receipts</p>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
-              <p className="text-xs text-slate-500 uppercase font-semibold tracking-wide mb-1">Total Out (Period)</p>
-              <p className="text-2xl font-bold text-red-500">{formatINR(totalCredits)}</p>
-              <p className="text-xs text-slate-400 flex items-center gap-1 mt-0.5"><ArrowUpRight className="w-3 h-3" /> Payments</p>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
-              <p className="text-xs text-slate-500 uppercase font-semibold tracking-wide mb-1">Net Flow (Period)</p>
-              <p className={`text-2xl font-bold ${netFlow >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>{formatINR(netFlow)}</p>
-              <p className="text-xs text-slate-400 flex items-center gap-1 mt-0.5">
-                {netFlow >= 0 ? <TrendingUp className="w-3 h-3 text-emerald-500" /> : <TrendingDown className="w-3 h-3 text-red-500" />}
-                {netFlow >= 0 ? 'Net positive' : 'Net negative'}
-              </p>
-            </div>
-          </div>
+      }
+    >
+      <div className="space-y-4">
+        {chartData.length > 0 && (
+          <MinimalChartCard
+            title="Cash / Bank Inflow vs Outflow Trend"
+            data={chartData}
+            xKey="date"
+            series={[
+              { key: 'debit', label: 'In (Dr)', color: '#10b981' },
+              { key: 'credit', label: 'Out (Cr)', color: '#f43f5e' },
+            ]}
+            height={190}
+            isCurrency
+          />
         )}
 
-        {/* ─── Ledger Table ─── */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-slate-50">
-            <div className="flex items-center gap-2">
-              {activeTab === 'CASH' ? <Banknote className="w-4 h-4 text-emerald-600" /> : <Building2 className="w-4 h-4 text-blue-600" />}
-              <span className="font-semibold text-slate-800 text-sm">
-                {selectedAccount?.name || '—'} {selectedAccount?.bankName ? `— ${selectedAccount.bankName}` : ''}
-              </span>
-            </div>
-            <span className="text-xs text-slate-400">{entries.length} entries</span>
-          </div>
-
-          {/* Column headers */}
-          <div className="grid grid-cols-12 px-5 py-2.5 bg-slate-50 border-b border-slate-100 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-            <div className="col-span-2">Date</div>
-            <div className="col-span-5">Description</div>
-            <div className="col-span-1 text-center">Type</div>
-            <div className="col-span-1 text-right">In (Dr)</div>
-            <div className="col-span-1 text-right">Out (Cr)</div>
-            <div className="col-span-2 text-right">Balance</div>
-          </div>
-
-          {loading ? (
-            <div className="flex items-center justify-center py-16">
-              <RefreshCw className="w-6 h-6 animate-spin text-slate-300" />
-            </div>
-          ) : entries.length === 0 ? (
-            <div className="py-16 text-center text-slate-400 text-sm">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          {filtered.length === 0 ? (
+            <div className="py-14 text-center text-slate-400 text-sm">
               <Banknote className="w-10 h-10 mx-auto mb-3 text-slate-200" />
-              <p>No entries found for this period.</p>
-              {activeTab === 'BANK' && (
-                <p className="text-xs mt-1.5 text-amber-600">
-                  If UPI/Cheque transactions are missing, run the migration script or check Payment Mode configuration.
-                </p>
-              )}
+              <p>No ledger entries found for this period.</p>
             </div>
           ) : (
-            <div className="divide-y divide-slate-50">
-              {entries.map((entry, i) => {
-                const billHref = getBillHref(entry);
-                return (
-                <div key={entry._id || i} className="grid grid-cols-12 items-center px-5 py-2.5 hover:bg-slate-50/50 transition group text-sm">
-                  <div className="col-span-2 text-slate-500 text-xs">{formatDate(entry.date)}</div>
-                  <div className="col-span-5 text-slate-700 truncate pr-2" title={entry.description}>
-                    {billHref ? (
-                      <Link href={billHref} className="text-indigo-600 hover:text-indigo-800 hover:underline font-medium">
-                        {entry.description}
-                      </Link>
-                    ) : entry.description}
-                  </div>
-                  <div className="col-span-1 flex justify-center">
-                    {entry.voucherType && (
-                      <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${VOUCHER_COLORS[entry.voucherType] || 'text-slate-500 bg-slate-50 border-slate-200'}`}>
-                        {entry.voucherType}
-                      </span>
-                    )}
-                  </div>
-                  <div className="col-span-1 text-right font-semibold text-emerald-600">
-                    {entry.debit > 0 ? formatINR(entry.debit) : '—'}
-                  </div>
-                  <div className="col-span-1 text-right font-semibold text-red-500">
-                    {entry.credit > 0 ? formatINR(entry.credit) : '—'}
-                  </div>
-                  <div className={`col-span-2 text-right font-bold text-sm ${(entry.closingBalance ?? 0) >= 0 ? 'text-slate-800' : 'text-red-600'}`}>
-                    {entry.closingBalance !== undefined ? formatINR(entry.closingBalance) : '—'}
-                  </div>
-                </div>
-              );})}
-            </div>
-          )}
-
-          {/* Footer totals */}
-          {entries.length > 0 && (
-            <div className="grid grid-cols-12 px-5 py-3 bg-slate-50 border-t border-slate-200 text-sm font-bold text-slate-700">
-              <div className="col-span-7">Period Total</div>
-              <div className="col-span-1" />
-              <div className="col-span-1 text-right text-emerald-600">{formatINR(totalDebits)}</div>
-              <div className="col-span-1 text-right text-red-500">{formatINR(totalCredits)}</div>
-              <div className={`col-span-2 text-right ${netFlow >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{formatINR(netFlow)}</div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="text-left px-4 py-3">Date</th>
+                    <th className="text-left px-4 py-3">Description</th>
+                    <th className="text-center px-4 py-3">Voucher Type</th>
+                    <th className="text-right px-4 py-3">In (Dr)</th>
+                    <th className="text-right px-4 py-3">Out (Cr)</th>
+                    <th className="text-right px-4 py-3">Running Balance</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filtered.map((entry, i) => {
+                    const billHref = getBillHref(entry);
+                    return (
+                      <tr key={entry._id || i} className="hover:bg-slate-50/80 transition">
+                        <td className="px-4 py-3 text-slate-500 text-xs whitespace-nowrap">{fmtDate(entry.date)}</td>
+                        <td className="px-4 py-3 text-slate-800">
+                          {billHref ? (
+                            <Link href={billHref} className="text-indigo-600 hover:text-indigo-800 hover:underline font-medium">
+                              {entry.description}
+                            </Link>
+                          ) : (
+                            entry.description
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          {entry.voucherType ? (
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${VOUCHER_COLORS[entry.voucherType] || 'text-slate-500 bg-slate-50 border-slate-200'}`}>
+                              {entry.voucherType}
+                            </span>
+                          ) : '-'}
+                        </td>
+                        <td className="px-4 py-3 text-right font-semibold text-emerald-600">
+                          {entry.debit > 0 ? fmtINR(entry.debit) : '-'}
+                        </td>
+                        <td className="px-4 py-3 text-right font-semibold text-rose-600">
+                          {entry.credit > 0 ? fmtINR(entry.credit) : '-'}
+                        </td>
+                        <td className={`px-4 py-3 text-right font-bold ${(entry.closingBalance ?? 0) >= 0 ? 'text-slate-900' : 'text-rose-600'}`}>
+                          {entry.closingBalance !== undefined ? fmtINR(Math.abs(entry.closingBalance)) : '-'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-bold text-slate-800">
+                  <tr>
+                    <td colSpan={3} className="px-4 py-3 text-xs uppercase tracking-wider">
+                      Period Total ({filtered.length} entries)
+                    </td>
+                    <td className="px-4 py-3 text-right text-emerald-700">{fmtINR(totalDebits)}</td>
+                    <td className="px-4 py-3 text-right text-rose-700">{fmtINR(totalCredits)}</td>
+                    <td className={`px-4 py-3 text-right ${netFlow >= 0 ? 'text-indigo-700' : 'text-rose-700'}`}>
+                      {netFlow >= 0 ? '+' : '-'}{fmtINR(Math.abs(netFlow))}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
             </div>
           )}
         </div>
-      </main>
-    </div>
+      </div>
+    </DetailedReportShell>
   );
 }
