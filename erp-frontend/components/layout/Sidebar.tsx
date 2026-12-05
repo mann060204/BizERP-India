@@ -19,8 +19,9 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   BarChart3, LayoutDashboard, ShoppingCart, Package, Users, Truck,
   Receipt, FileText, Wrench, Settings, LogOut, ChevronLeft, ChevronRight,
-  Menu, Database, Wallet, ChevronDown, Landmark, Factory, Zap
+  Menu, Database, Wallet, ChevronDown, Landmark, Factory, Zap, BellRing
 } from 'lucide-react';
+import SidebarReminderBadge from './SidebarReminderBadge';
 import { useAppDispatch, useAppSelector } from '../../hooks/useRedux';
 import { logout } from '../../store/slices/authSlice';
 
@@ -72,6 +73,7 @@ const NAV_ITEMS = [
   { label: 'Suppliers',   href: '/dashboard/suppliers', icon: Truck },
   { label: 'Expenses',    href: '/dashboard/expenses',  icon: Receipt },
   { label: 'Reports',     href: '/dashboard/reports',   icon: FileText },
+  { label: 'Reminders',   href: '/dashboard/reminders', icon: BellRing },
   { label: 'Tools',       href: '/dashboard/tools',     icon: Wrench },
   { label: 'Master',      href: '/dashboard/masters',   icon: Package },
   { label: 'Settings',    href: '/dashboard/settings',  icon: Settings },
@@ -297,6 +299,9 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
                     <span className="text-[13px] font-medium">{label}</span>
                   )}
                 </div>
+                {href === '/dashboard/reminders' && (
+                  <SidebarReminderBadge collapsed={isCollapsed} />
+                )}
                 {!isCollapsed && subItems && (
                   <ChevronDown
                     style={{ width: '14px', height: '14px', opacity: 0.6 }}

@@ -389,3 +389,12 @@ export const discountSchemesApi = {
   updateStatus: (id: string, status: string) => api.put(`/discount-schemes/${id}/status`, { status }),
   calculate: (data: any) => api.post('/discount-schemes/calculate', data),
 };
+
+// ─── Reminders ────────────────────────────────────────────────────────────────
+export const remindersApi = {
+  list: (params?: { today?: string }) => api.get('/reminders', { params }),
+  create: (data: any) => api.post('/reminders', data),
+  update: (id: string, data: any) => api.put(`/reminders/${id}`, data),
+  markDone: (id: string, status: 'done' | 'pending' = 'done') => api.patch(`/reminders/${id}/done`, { status }),
+  delete: (id: string) => api.delete(`/reminders/${id}`),
+};

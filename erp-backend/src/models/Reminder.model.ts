@@ -1,0 +1,40 @@
+import mongoose, { Document, Schema } from 'mongoose';
+
+export interface IReminder extends Document {
+  businessId: mongoose.Types.ObjectId;
+  createdBy: mongoose.Types.ObjectId;
+  title: string;
+  reminderDate: string; // YYYY-MM-DD local calendar date
+  reminderTime: string; // HH:mm 24-hour format
+  partyType: 'Customer' | 'Supplier' | 'General';
+  partyName?: string;
+  category: string;
+  notes?: string;
+  ringtone: 'chime' | 'bell' | 'alert';
+  status: 'pending' | 'done';
+  completedAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const ReminderSchema = new Schema<IReminder>(
+  {
+    businessId: { type: Schema.Types.ObjectId, ref: 'Business', required: true, index: true },
+    createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    title: { type: String, required: true, trim: true },
+    reminderDate: { type: String, required: true, trim: true, index: true },
+    reminderTime: { type: String, default: '09:00', trim: true },
+    partyType: { type: String, enum: ['Customer', 'Supplier', 'General'], default: 'General' },
+    partyName: { type: String, trim: true },
+    category: { type: String, default: 'General', trim: true },
+    notes: { type: String, trim: true },
+    ringtone: { type: String, enum: ['chime', 'bell', 'alert'], default: 'chime' },
+    status: { type: String, enum: ['pending', 'done'], default: 'pending', index: true },
+    completedAt: { type: Date },
+  },
+  { timestamps: true }
+);
+
+ReminderSchema.index({ businessId: 1, status: 1, reminderDate: 1, reminderTime: 1 });
+
+export default mongoose.model<IReminder>('Reminder', ReminderSchema);

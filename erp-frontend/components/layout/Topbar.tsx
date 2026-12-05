@@ -6,6 +6,7 @@ import { LogOut, Loader2, CalendarDays, Bell, AlertTriangle, Clock } from 'lucid
 import { useAppSelector, useAppDispatch } from '../../hooks/useRedux';
 import { logout } from '../../store/slices/authSlice';
 import { businessApi, financialYearApi, purchasesApi, invoicesApi } from '../../lib/erp-api';
+import TopbarReminderPill from './TopbarReminderPill';
 import toast from 'react-hot-toast';
 import FinancialYearDropdown from './FinancialYearDropdown';
 import QuickPaymentModal from '../../app/dashboard/components/QuickPaymentModal';
@@ -121,6 +122,9 @@ export default function Topbar({ title }: { title?: string }) {
           </span>
         </div>
       </div>
+
+      {/* Center Active Reminder */}
+      <TopbarReminderPill />
 
       {/* Right */}
       <div className="flex items-center gap-3">
