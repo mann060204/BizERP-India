@@ -277,6 +277,9 @@ export const reportsApi = {
   getCashInvoiceReport: (params?: any) => api.get('/reports/sales/cash-invoice', { params }),
   getStockItemDetail: (params?: any) => api.get('/reports/inventory/stock-item-detail', { params }),
   getDiscountReport: (params?: any) => api.get('/reports/inventory/discount-report', { params }),
+  getMarginAnalysis: (params?: any) => api.get('/reports/management/margin-analysis', { params }),
+  getProductPerformance: (params?: any) => api.get('/reports/management/product-performance', { params }),
+  getAgingSummary: (params?: any) => api.get('/reports/management/aging-summary', { params }),
 };
 
 // ─── Business / Settings ──────────────────────────────────────────────────────

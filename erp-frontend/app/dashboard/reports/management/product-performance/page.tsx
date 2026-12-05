@@ -1,219 +1,365 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
-import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer
-} from 'recharts';
-import { RefreshCw, ArrowLeft, AlertCircle } from 'lucide-react';
-import Link from 'next/link';
-import { reportsApi } from '../../../../../lib/erp-api';
-import { safeINR, safePctStr, safeNum, extractArray } from '../../../../../lib/report-utils';
 
-const INR = safeINR;
-const CustomTooltip = ({ active, payload, label }: any) => {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="bg-slate-900 text-white text-xs rounded-lg px-3 py-2 shadow-xl">
-      <p className="font-semibold mb-1">{label}</p>
-      {payload.map((p: any, i: number) => <p key={i} style={{ color: p.color }}>{p.name}: {typeof p.value === 'number' && p.value > 1000 ? INR(p.value) : p.value}</p>)}
-    </div>
-  );
-};
+import { useState, useEffect, useCallback } from 'react';
+import DetailedReportShell from '../../../../../components/reports/DetailedReportShell';
+import { reportsApi } from '../../../../../lib/erp-api';
+import {
+  exportReportExcel,
+  exportReportPDF,
+  fmtINR,
+  fmtDate,
+  ExportColumn,
+} from '../../../../../lib/report-export';
+import { Search, Loader2, Package } from 'lucide-react';
+import toast from 'react-hot-toast';
 
 export default function ProductPerformancePage() {
-  const [loading, setLoading] = useState(true);
-  const [top100, setTop100] = useState<any[]>([]);
-  const [bottom100, setBottom100] = useState<any[]>([]);
-  const [abc, setAbc] = useState<any[]>([]);
   const [tab, setTab] = useState<'top' | 'bottom' | 'abc'>('top');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [search, setSearch] = useState('');
 
-  const [error, setError] = useState<string | null>(null);
+  const [topProducts, setTopProducts] = useState<any[]>([]);
+  const [bottomProducts, setBottomProducts] = useState<any[]>([]);
+  const [abcProducts, setAbcProducts] = useState<any[]>([]);
+  const [summary, setSummary] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
+  const fetchReport = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
-      const [topRes, botRes, abcRes] = await Promise.all([
-        reportsApi.getTop100Products(),
-        reportsApi.getBottom100Products(),
-        reportsApi.getAbcAnalysis(),
-      ]);
-      setTop100(extractArray(topRes));
-      setBottom100(extractArray(botRes));
-      setAbc(extractArray(abcRes));
-    } catch (e: any) {
-      setError(e?.response?.data?.message || e?.message || 'Failed to load report');
-    } finally { setLoading(false); }
-  }, []);
+      const res = await reportsApi.getProductPerformance({
+        fromDate: fromDate || undefined,
+        toDate: toDate || undefined,
+        search: search.trim() || undefined,
+      });
+      const payload = res.data?.data || {};
+      setTopProducts(payload.topProducts || []);
+      setBottomProducts(payload.bottomProducts || []);
+      setAbcProducts(payload.abcProducts || []);
+      setSummary(payload.summary || null);
+    } catch {
+      toast.error('Failed to load Product Performance report');
+      setTopProducts([]);
+      setBottomProducts([]);
+      setAbcProducts([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [fromDate, toDate, search]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    fetchReport();
+  }, [fetchReport]);
 
-  const abcSummary = ['A', 'B', 'C'].map(cls => ({
-    class: cls, count: abc.filter((r: any) => r.abcClass === cls).length,
-    revenue: abc.filter((r: any) => r.abcClass === cls).reduce((s: number, r: any) => s + (r.totalRevenue || 0), 0),
-  }));
+  const activeRows =
+    tab === 'top' ? topProducts : tab === 'bottom' ? bottomProducts : abcProducts;
+
+  const exportCols: ExportColumn[] =
+    tab === 'abc'
+      ? [
+          { label: 'Item Code', getValue: (r) => r.itemCode || '-' },
+          { label: 'Product Name', getValue: (r) => r.itemName || '-' },
+          { label: 'Category', getValue: (r) => r.category || '-' },
+          { label: 'ABC Class', getValue: (r) => `Class ${r.abcClass}` },
+          { label: 'Qty Sold', getValue: (r) => `${r.quantitySold} ${r.unit || ''}`.trim() },
+          { label: 'Revenue (Rs)', getValue: (r) => Number(r.revenue || 0).toFixed(2) },
+          { label: 'Contribution %', getValue: (r) => `${Number(r.contributionPct || 0).toFixed(1)}%` },
+          { label: 'Cumulative %', getValue: (r) => `${Number(r.cumulativePct || 0).toFixed(1)}%` },
+        ]
+      : [
+          { label: 'Item Code', getValue: (r) => r.itemCode || '-' },
+          { label: 'Product Name', getValue: (r) => r.itemName || '-' },
+          { label: 'Category', getValue: (r) => r.category || '-' },
+          { label: 'Qty Sold', getValue: (r) => `${r.quantitySold} ${r.unit || ''}`.trim() },
+          { label: 'Current Stock', getValue: (r) => `${r.currentStock ?? 0} ${r.unit || ''}`.trim() },
+          { label: 'Revenue (Rs)', getValue: (r) => Number(r.revenue || 0).toFixed(2) },
+          { label: 'Gross Profit (Rs)', getValue: (r) => Number(r.profit || 0).toFixed(2) },
+          { label: 'Margin %', getValue: (r) => `${Number(r.marginPct || 0).toFixed(1)}%` },
+          { label: 'Last Sold', getValue: (r) => fmtDate(r.lastSoldDate) },
+        ];
+
+  const handleExcel = () => {
+    if (!activeRows.length) {
+      toast.error('No records to export');
+      return;
+    }
+    exportReportExcel(`Product_Performance_${tab}`, `Product ${tab}`, exportCols, activeRows);
+  };
+
+  const handlePDF = () => {
+    if (!activeRows.length) {
+      toast.error('No records to export');
+      return;
+    }
+    const label =
+      tab === 'top' ? 'Top Selling Products' : tab === 'bottom' ? 'Slow / Bottom Movers' : 'ABC Classification';
+    exportReportPDF(
+      `Product_Performance_${tab}`,
+      `Product Performance — ${label}`,
+      `${fromDate || toDate ? `Period: ${fromDate || 'Start'} to ${toDate || 'Today'}` : 'All Dates'} | Total Revenue: ${fmtINR(summary?.totalRevenue || 0)}`,
+      exportCols,
+      activeRows
+    );
+  };
 
   return (
-    <div className="flex flex-col min-h-screen bg-slate-50">
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
-        <div className="flex items-center justify-between px-6 h-16 max-w-[1400px] mx-auto w-full">
-          <div className="flex items-center gap-4">
-            <Link href="/dashboard/reports" className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-500 transition"><ArrowLeft className="w-5 h-5" /></Link>
-            <div>
-              <span className="text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded bg-sky-50 text-sky-600">Management Analytics</span>
-              <h1 className="text-lg font-bold text-slate-900 leading-tight mt-0.5">Product Performance</h1>
+    <DetailedReportShell
+      title="Product Performance"
+      subtitle="Top selling products, slowest movers, and ABC revenue classification with live stock and margin %."
+      badge="Management Analytics"
+      onExportExcel={handleExcel}
+      onExportPDF={handlePDF}
+      onRefresh={fetchReport}
+      loading={loading}
+      filters={
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-1.5 pb-2 border-b border-slate-100">
+            {(
+              [
+                { k: 'top', label: `Top Selling (${topProducts.length})` },
+                { k: 'bottom', label: `Bottom / Slow Movers (${bottomProducts.length})` },
+                { k: 'abc', label: `ABC Analysis (${abcProducts.length})` },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.k}
+                type="button"
+                onClick={() => setTab(opt.k)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold border transition ${
+                  tab === opt.k
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+            <div className="md:col-span-3">
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">From Date</label>
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-purple-500"
+              />
+            </div>
+
+            <div className="md:col-span-3">
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">To Date</label>
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-purple-500"
+              />
+            </div>
+
+            <div className="md:col-span-6">
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Search</label>
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search product name, SKU/code, category..."
+                  className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-purple-500"
+                />
+              </div>
             </div>
           </div>
-          <button onClick={load} disabled={loading} className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition disabled:opacity-50">
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
-          </button>
         </div>
-      </header>
-
-      <main className="flex-1 p-6 max-w-[1400px] mx-auto w-full space-y-6">
-        {error && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-5 flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
-            <div className="flex-1"><p className="font-semibold text-red-800 text-sm">Unable to load this report.</p><p className="text-red-600 text-xs mt-0.5">{error}</p></div>
-            <button onClick={load} className="px-3 py-1.5 text-xs font-semibold bg-red-100 text-red-700 rounded-lg hover:bg-red-200 transition">Retry</button>
+      }
+      summaryCards={
+        summary && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+              <p className="text-[11px] font-semibold uppercase text-slate-500">
+                Active / Sold Products
+              </p>
+              <p className="text-xl font-bold text-slate-900 mt-1">
+                {summary.soldProductsCount || 0}{' '}
+                <span className="text-xs font-normal text-slate-500">
+                  / {summary.totalActiveProducts || 0}
+                </span>
+              </p>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+              <p className="text-[11px] font-semibold uppercase text-slate-500">Total Qty Sold</p>
+              <p className="text-xl font-bold text-indigo-700 mt-1">
+                {parseFloat(Number(summary.totalQtySold || 0).toFixed(3))}
+              </p>
+            </div>
+            <div className="bg-white border border-emerald-200 rounded-xl p-3.5 shadow-sm bg-emerald-50/20">
+              <p className="text-[11px] font-semibold uppercase text-emerald-700">Total Revenue</p>
+              <p className="text-xl font-bold text-emerald-700 mt-1">
+                {fmtINR(summary.totalRevenue || 0)}
+              </p>
+            </div>
+            <div className="bg-white border border-purple-200 rounded-xl p-3.5 shadow-sm bg-purple-50/20">
+              <p className="text-[11px] font-semibold uppercase text-purple-700">
+                ABC Mix / Avg Margin
+              </p>
+              <p className="text-sm font-bold text-purple-900 mt-1.5">
+                A: {summary.aCount || 0} · B: {summary.bCount || 0} · C: {summary.cCount || 0}{' '}
+                <span className="text-slate-500 font-semibold">
+                  ({Number(summary.avgMarginPct || 0).toFixed(1)}%)
+                </span>
+              </p>
+            </div>
+          </div>
+        )
+      }
+    >
+      <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        {loading ? (
+          <div className="flex justify-center py-16">
+            <Loader2 className="w-7 h-7 animate-spin text-purple-600" />
+          </div>
+        ) : activeRows.length === 0 ? (
+          <div className="p-14 text-center">
+            <Package className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+            <p className="text-sm font-semibold text-slate-700">No product performance data</p>
+            <p className="text-xs text-slate-500 mt-1">
+              Record sales or adjust your date/search filters.
+            </p>
+          </div>
+        ) : tab === 'abc' ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold">
+                  <th className="px-3 py-2.5 border-r border-slate-200 w-10 text-center">#</th>
+                  <th className="px-3 py-2.5 border-r border-slate-200">Product Name</th>
+                  <th className="px-3 py-2.5 border-r border-slate-200">Category</th>
+                  <th className="px-3 py-2.5 border-r border-slate-200 text-center">ABC Class</th>
+                  <th className="px-3 py-2.5 border-r border-slate-200 text-right">Qty Sold</th>
+                  <th className="px-3 py-2.5 border-r border-slate-200 text-right">Revenue</th>
+                  <th className="px-3 py-2.5 border-r border-slate-200 text-right">Share %</th>
+                  <th className="px-3 py-2.5 text-right">Cumulative %</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {abcProducts.map((r, i) => (
+                  <tr key={`${r.itemName}-${i}`} className="hover:bg-slate-50/80">
+                    <td className="px-3 py-2 border-r border-slate-200 text-center text-slate-500">
+                      {i + 1}
+                    </td>
+                    <td className="px-3 py-2 border-r border-slate-200 font-semibold text-slate-900">
+                      {r.itemName}
+                    </td>
+                    <td className="px-3 py-2 border-r border-slate-200 text-slate-600">
+                      {r.category}
+                    </td>
+                    <td className="px-3 py-2 border-r border-slate-200 text-center">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          r.abcClass === 'A'
+                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                            : r.abcClass === 'B'
+                              ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                              : 'bg-slate-100 text-slate-700 border border-slate-200'
+                        }`}
+                      >
+                        Class {r.abcClass}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 border-r border-slate-200 text-right">
+                      {parseFloat(Number(r.quantitySold || 0).toFixed(3))} {r.unit}
+                    </td>
+                    <td className="px-3 py-2 border-r border-slate-200 text-right font-bold text-slate-900">
+                      {fmtINR(r.revenue)}
+                    </td>
+                    <td className="px-3 py-2 border-r border-slate-200 text-right font-semibold text-indigo-700">
+                      {Number(r.contributionPct || 0).toFixed(1)}%
+                    </td>
+                    <td className="px-3 py-2 text-right text-slate-600">
+                      {Number(r.cumulativePct || 0).toFixed(1)}%
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold">
+                  <th className="px-3 py-2.5 border-r border-slate-200 w-10 text-center">#</th>
+                  <th className="px-3 py-2.5 border-r border-slate-200">Product Name</th>
+                  <th className="px-3 py-2.5 border-r border-slate-200">Category</th>
+                  <th className="px-3 py-2.5 border-r border-slate-200 text-right">Qty Sold</th>
+                  <th className="px-3 py-2.5 border-r border-slate-200 text-right">Current Stock</th>
+                  <th className="px-3 py-2.5 border-r border-slate-200 text-right">Revenue</th>
+                  <th className="px-3 py-2.5 border-r border-slate-200 text-right">Profit</th>
+                  <th className="px-3 py-2.5 border-r border-slate-200 text-right">Margin %</th>
+                  <th className="px-3 py-2.5 text-center">Last Sold</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {activeRows.map((r, i) => (
+                  <tr key={`${r.itemName}-${i}`} className="hover:bg-slate-50/80">
+                    <td className="px-3 py-2 border-r border-slate-200 text-center text-slate-500">
+                      {i + 1}
+                    </td>
+                    <td className="px-3 py-2 border-r border-slate-200 font-semibold text-slate-900">
+                      {r.itemName}
+                    </td>
+                    <td className="px-3 py-2 border-r border-slate-200 text-slate-600">
+                      {r.category}
+                    </td>
+                    <td className="px-3 py-2 border-r border-slate-200 text-right font-medium">
+                      {parseFloat(Number(r.quantitySold || 0).toFixed(3))} {r.unit}
+                    </td>
+                    <td className="px-3 py-2 border-r border-slate-200 text-right text-slate-700">
+                      {parseFloat(Number(r.currentStock || 0).toFixed(3))} {r.unit}
+                    </td>
+                    <td className="px-3 py-2 border-r border-slate-200 text-right font-bold text-slate-900">
+                      {fmtINR(r.revenue)}
+                    </td>
+                    <td
+                      className={`px-3 py-2 border-r border-slate-200 text-right font-bold ${
+                        (r.profit || 0) < 0 ? 'text-rose-600' : 'text-emerald-700'
+                      }`}
+                    >
+                      {fmtINR(r.profit)}
+                    </td>
+                    <td className="px-3 py-2 border-r border-slate-200 text-right font-semibold">
+                      {Number(r.marginPct || 0).toFixed(1)}%
+                    </td>
+                    <td className="px-3 py-2 text-center text-slate-600 whitespace-nowrap">
+                      {fmtDate(r.lastSoldDate)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="bg-slate-100 border-t-2 border-slate-300 font-bold text-slate-900">
+                  <td colSpan={3} className="px-3 py-2.5 text-right border-r border-slate-200">
+                    Total ({activeRows.length} products)
+                  </td>
+                  <td className="px-3 py-2.5 text-right border-r border-slate-200">
+                    {parseFloat(activeRows.reduce((s, r) => s + Number(r.quantitySold || 0), 0).toFixed(3))}
+                  </td>
+                  <td className="px-3 py-2.5 border-r border-slate-200" />
+                  <td className="px-3 py-2.5 text-right border-r border-slate-200">
+                    {fmtINR(activeRows.reduce((s, r) => s + Number(r.revenue || 0), 0))}
+                  </td>
+                  <td className="px-3 py-2.5 text-right border-r border-slate-200 text-emerald-700">
+                    {fmtINR(activeRows.reduce((s, r) => s + Number(r.profit || 0), 0))}
+                  </td>
+                  <td colSpan={2} className="px-3 py-2.5" />
+                </tr>
+              </tfoot>
+            </table>
           </div>
         )}
-        {loading ? (
-          <div className="flex items-center justify-center py-32"><RefreshCw className="w-8 h-8 text-purple-400 animate-spin" /></div>
-        ) : !error && (
-          <>
-            <div className="flex gap-1 bg-slate-100 rounded-xl p-1 w-fit">
-              {([['top', '🏆 Top 100 Products'], ['bottom', '📉 Bottom 100 Products'], ['abc', 'ABC Analysis']] as const).map(([t, label]) => (
-                <button key={t} onClick={() => setTab(t as any)}
-                  className={`px-4 py-1.5 text-sm font-semibold rounded-lg transition-all ${tab === t ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {tab === 'top' && (
-              <div className="space-y-6">
-                <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
-                  <h3 className="font-semibold text-slate-800 mb-4">Top Products by Revenue</h3>
-                  {top100.slice(0, 12).length > 0 ? (
-                    <ResponsiveContainer width="100%" height={280}>
-                      <BarChart data={top100.slice(0, 12)} layout="vertical">
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
-                        <XAxis type="number" tick={{ fontSize: 10 }} tickFormatter={v => `₹${(v/1000).toFixed(0)}K`} />
-                        {/* Backend field: product (not name) */}
-                        <YAxis type="category" dataKey="product" tick={{ fontSize: 10 }} width={130} />
-                        <Tooltip content={<CustomTooltip />} />
-                        {/* Backend field: revenue (not totalRevenue) */}
-                        <Bar dataKey="revenue" name="Revenue" fill="#8b5cf6" radius={[0, 4, 4, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  ) : <div className="text-center py-12 text-slate-400">No data</div>}
-                </div>
-                <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-                  <table className="w-full text-sm">
-                    <thead><tr className="text-xs text-slate-400 uppercase bg-slate-50 border-b">
-                      <th className="px-4 py-3 text-left">#</th>
-                      <th className="px-4 py-3 text-left">Product</th>
-                      <th className="px-4 py-3 text-left">Category</th>
-                      <th className="px-4 py-3 text-right">Revenue</th>
-                      <th className="px-4 py-3 text-right">Qty Sold</th>
-                      <th className="px-4 py-3 text-right">Margin %</th>
-                    </tr></thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {top100.length === 0 ? <tr><td colSpan={6} className="text-center py-8 text-slate-400">No data available</td></tr> :
-                      top100.map((r: any, i: number) => (
-                        <tr key={i} className="hover:bg-slate-50">
-                          <td className="px-4 py-3 text-slate-400 text-xs font-bold">{i + 1}</td>
-                          {/* Backend field: product */}
-                          <td className="px-4 py-3 font-medium">{r.product || r.name || '—'}</td>
-                          <td className="px-4 py-3 text-slate-500 text-xs">{r.category || '—'}</td>
-                          {/* Backend field: revenue */}
-                          <td className="px-4 py-3 text-right font-semibold">{safeINR(r.revenue || r.totalRevenue)}</td>
-                          {/* Backend field: quantitySold */}
-                          <td className="px-4 py-3 text-right">{safeNum(r.quantitySold || r.totalQty || r.qtySold).toFixed(0) || '—'}</td>
-                          <td className="px-4 py-3 text-right">{safeNum(r.margin || r.marginPct) > 0 ? safePctStr(r.margin || r.marginPct) : '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
-            {tab === 'bottom' && (
-              <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-                <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50">
-                  <h3 className="font-semibold text-slate-800">Bottom 100 Products — Slowest Movers</h3>
-                </div>
-                <table className="w-full text-sm">
-                  <thead><tr className="text-xs text-slate-400 uppercase bg-slate-50 border-b">
-                    <th className="px-4 py-3 text-left">#</th>
-                    <th className="px-4 py-3 text-left">Product</th>
-                    <th className="px-4 py-3 text-right">Revenue</th>
-                    <th className="px-4 py-3 text-right">Qty Sold</th>
-                    <th className="px-4 py-3 text-right">Stock</th>
-                  </tr></thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {bottom100.length === 0 ? <tr><td colSpan={5} className="text-center py-12 text-slate-400">No data</td></tr> :
-                      bottom100.map((r: any, i: number) => (
-                        <tr key={i} className="hover:bg-slate-50">
-                          <td className="px-4 py-3 text-slate-400 text-xs font-bold">{i + 1}</td>
-                          <td className="px-4 py-3 font-medium">{r.product || r.name || '—'}</td>
-                          <td className="px-4 py-3 text-right">{safeINR(r.revenue || r.totalRevenue)}</td>
-                          <td className="px-4 py-3 text-right">{safeNum(r.quantitySold || r.totalQty || r.qtySold).toFixed(0) || '—'}</td>
-                          <td className="px-4 py-3 text-right">{r.currentStock ?? '—'}</td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {tab === 'abc' && (
-              <div className="space-y-6">
-                {/* ABC Summary */}
-                <div className="grid grid-cols-3 gap-4">
-                  {abcSummary.map(cls => (
-                    <div key={cls.class} className={`rounded-xl border p-5 ${cls.class === 'A' ? 'bg-emerald-50 border-emerald-200' : cls.class === 'B' ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200'}`}>
-                      <div className={`text-2xl font-black mb-1 ${cls.class === 'A' ? 'text-emerald-700' : cls.class === 'B' ? 'text-amber-700' : 'text-slate-600'}`}>Class {cls.class}</div>
-                      <div className="text-sm text-slate-600">{cls.count} products</div>
-                      <div className="text-lg font-bold mt-2">{INR(cls.revenue)}</div>
-                      <div className="text-xs text-slate-400 mt-1">
-                        {cls.class === 'A' ? 'High value — top ~20% driving ~80% revenue' : cls.class === 'B' ? 'Mid value — moderate contributors' : 'Low value — slow movers'}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-                  <table className="w-full text-sm">
-                    <thead><tr className="text-xs text-slate-400 uppercase bg-slate-50 border-b">
-                      <th className="px-4 py-3 text-left">Product</th>
-                      <th className="px-4 py-3 text-center">Class</th>
-                      <th className="px-4 py-3 text-right">Revenue</th>
-                      <th className="px-4 py-3 text-right">% Contribution</th>
-                    </tr></thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {abc.length === 0 ? <tr><td colSpan={4} className="text-center py-12 text-slate-400">No ABC data</td></tr> :
-                        abc.map((r: any, i: number) => (
-                          <tr key={i} className="hover:bg-slate-50">
-                            <td className="px-4 py-3 font-medium">{r.name || '—'}</td>
-                            <td className="px-4 py-3 text-center">
-                              <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${r.abcClass === 'A' ? 'bg-emerald-100 text-emerald-700' : r.abcClass === 'B' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>
-                                {r.abcClass || '—'}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3 text-right font-semibold">{INR(r.totalRevenue || r.revenue)}</td>
-                            <td className="px-4 py-3 text-right">{r.pct ? `${r.pct.toFixed(1)}%` : '—'}</td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </main>
-    </div>
+      </div>
+    </DetailedReportShell>
   );
 }

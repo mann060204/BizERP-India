@@ -3,6 +3,7 @@ import * as reportsController from '../controllers/reports.controller';
 import * as advancedReportsController from '../controllers/reports.advanced.controller';
 import * as specialReportsController from '../controllers/reports.special.controller';
 import * as invCustReportsController from '../controllers/reports.inventoryCustomer.controller';
+import * as mgmtReportsController from '../controllers/reports.management.controller';
 import * as todayActivityController from '../controllers/todayActivity.controller';
 import * as reconciliationController from '../controllers/reconciliation.controller';
 import { protect, checkLockedFY } from '../middlewares/auth.middleware';
@@ -46,7 +47,7 @@ router.get('/sales/invoicewise-summary', reportsController.getSalesInvoicewiseSu
 router.get('/sales/customerwise-summary', reportsController.getSalesCustomerwiseSummary as any);
 router.get('/sales/itemwise-summary', reportsController.getSalesItemwiseSummary as any);
 router.get('/sales/gst', reportsController.getSalesGST as any);
-router.get('/sales/recurring', reportsController.getActiveRecurringInvoices as any);
+router.get('/sales/recurring', mgmtReportsController.getActiveRecurringInvoicesReport as any);
 
 // --- CASH INVOICE REPORT (NEW) ---
 router.get('/sales/cash-invoice', reportsController.getCashInvoiceReport as any);
@@ -126,6 +127,11 @@ router.get('/advanced/audit-trail', advancedReportsController.getAuditTrail as a
 
 // --- DISCOUNT IMPACT (NEW) ---
 router.get('/advanced/discount-impact', advancedReportsController.getDiscountImpact as any);
+
+// --- ENHANCED MANAGEMENT ANALYTICS REPORTS ---
+router.get('/management/margin-analysis', mgmtReportsController.getMarginAnalysisReport as any);
+router.get('/management/product-performance', mgmtReportsController.getProductPerformanceReport as any);
+router.get('/management/aging-summary', mgmtReportsController.getAgingSummaryReport as any);
 
 // --- SPECIAL REPORTS ---
 router.get('/special/inventory-wise-customer-summary', invCustReportsController.getItemReportByCustomer as any);

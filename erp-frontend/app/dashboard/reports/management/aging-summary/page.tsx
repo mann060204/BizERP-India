@@ -1,173 +1,342 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
-import { RefreshCw, ArrowLeft, AlertTriangle, AlertCircle } from 'lucide-react';
+
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import DetailedReportShell from '../../../../../components/reports/DetailedReportShell';
 import { reportsApi } from '../../../../../lib/erp-api';
-import { safeINR, safeNum, extractArray } from '../../../../../lib/report-utils';
+import {
+  exportReportExcel,
+  exportReportPDF,
+  fmtINR,
+  ExportColumn,
+} from '../../../../../lib/report-export';
+import { Search, Loader2, AlertTriangle } from 'lucide-react';
+import toast from 'react-hot-toast';
 
-const INR = safeINR;
-
-interface AgingBucket { label: string; key: string; color: string; headerColor: string }
-
-const BUCKETS: AgingBucket[] = [
-  { label: '0–30 days', key: 'b0_30', color: 'bg-emerald-50 text-emerald-800 border-emerald-200', headerColor: 'text-emerald-700' },
-  { label: '31–60 days', key: 'b31_60', color: 'bg-yellow-50 text-yellow-800 border-yellow-200', headerColor: 'text-yellow-700' },
-  { label: '61–90 days', key: 'b61_90', color: 'bg-orange-50 text-orange-800 border-orange-200', headerColor: 'text-orange-700' },
-  { label: '91–180 days', key: 'b91_180', color: 'bg-red-50 text-red-800 border-red-200', headerColor: 'text-red-700' },
-  { label: '180+ days', key: 'b180plus', color: 'bg-red-100 text-red-900 border-red-300', headerColor: 'text-red-900' },
-];
+const BUCKETS = [
+  { label: '0–30 days', key: 'b0_30', cardCls: 'border-emerald-200 bg-emerald-50/40 text-emerald-800' },
+  { label: '31–60 days', key: 'b31_60', cardCls: 'border-yellow-200 bg-yellow-50/40 text-yellow-800' },
+  { label: '61–90 days', key: 'b61_90', cardCls: 'border-orange-200 bg-orange-50/40 text-orange-800' },
+  { label: '91–180 days', key: 'b91_180', cardCls: 'border-rose-200 bg-rose-50/40 text-rose-800' },
+  { label: '180+ days', key: 'b180plus', cardCls: 'border-red-300 bg-red-50/60 text-red-900' },
+] as const;
 
 export default function AgingSummaryPage() {
-  const [loading, setLoading] = useState(true);
+  const [view, setView] = useState<'receivables' | 'payables'>('receivables');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [search, setSearch] = useState('');
+
   const [receivables, setReceivables] = useState<any[]>([]);
   const [payables, setPayables] = useState<any[]>([]);
-  const [view, setView] = useState<'receivables' | 'payables'>('receivables');
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
+  const fetchReport = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
-      const [recRes, payRes] = await Promise.all([
-        reportsApi.getOutstandingReceivables(),
-        reportsApi.getOutstandingPayables(),
-      ]);
-      const r = extractArray(recRes);
-      const p = extractArray(payRes);
-      setReceivables(Array.isArray(r) ? r : []);
-      setPayables(Array.isArray(p) ? p : []);
-    } catch (e: any) {
-      setError(e?.response?.data?.message || e?.message || 'Failed to load report');
-    } finally { setLoading(false); }
-  }, []);
+      const res = await reportsApi.getAgingSummary({
+        fromDate: fromDate || undefined,
+        toDate: toDate || undefined,
+        search: search.trim() || undefined,
+      });
+      const payload = res.data?.data || {};
+      setReceivables(payload.receivables || []);
+      setPayables(payload.payables || []);
+    } catch {
+      toast.error('Failed to load Receivable & Payable Aging report');
+      setReceivables([]);
+      setPayables([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [fromDate, toDate, search]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    fetchReport();
+  }, [fetchReport]);
 
-  const rawData = view === 'receivables' ? receivables : payables;
-  const activeData = Array.isArray(rawData) ? rawData : [];
+  const activeRows = view === 'receivables' ? receivables : payables;
 
-  const totals = BUCKETS.reduce((acc, b) => {
-    acc[b.key] = activeData.reduce((s: number, r: any) => s + (r[b.key] || r[b.label] || 0), 0);
-    return acc;
-  }, {} as Record<string, number>);
+  const bucketTotals = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const b of BUCKETS) {
+      out[b.key] = activeRows.reduce((s, r) => s + Number(r[b.key] || 0), 0);
+    }
+    return out;
+  }, [activeRows]);
 
-  const grandTotal = Object.values(totals).reduce((a, b) => a + b, 0);
+  const grandTotal = useMemo(
+    () => activeRows.reduce((s, r) => s + Number(r.totalOutstanding || 0), 0),
+    [activeRows]
+  );
+
+  const exportCols: ExportColumn[] = [
+    { label: view === 'receivables' ? 'Customer' : 'Supplier', getValue: (r) => r.partyName || '-' },
+    { label: 'Pending Bills', getValue: (r) => r.billCount || 0 },
+    { label: '0–30 days (Rs)', getValue: (r) => Number(r.b0_30 || 0).toFixed(2) },
+    { label: '31–60 days (Rs)', getValue: (r) => Number(r.b31_60 || 0).toFixed(2) },
+    { label: '61–90 days (Rs)', getValue: (r) => Number(r.b61_90 || 0).toFixed(2) },
+    { label: '91–180 days (Rs)', getValue: (r) => Number(r.b91_180 || 0).toFixed(2) },
+    { label: '180+ days (Rs)', getValue: (r) => Number(r.b180plus || 0).toFixed(2) },
+    { label: 'Total Outstanding (Rs)', getValue: (r) => Number(r.totalOutstanding || 0).toFixed(2) },
+  ];
+
+  const handleExcel = () => {
+    if (!activeRows.length) {
+      toast.error('No aging records to export');
+      return;
+    }
+    exportReportExcel(
+      `Aging_${view}`,
+      view === 'receivables' ? 'Receivables Aging' : 'Payables Aging',
+      exportCols,
+      activeRows,
+      [
+        'TOTAL',
+        activeRows.reduce((s, r) => s + Number(r.billCount || 0), 0),
+        Number(bucketTotals.b0_30 || 0).toFixed(2),
+        Number(bucketTotals.b31_60 || 0).toFixed(2),
+        Number(bucketTotals.b61_90 || 0).toFixed(2),
+        Number(bucketTotals.b91_180 || 0).toFixed(2),
+        Number(bucketTotals.b180plus || 0).toFixed(2),
+        Number(grandTotal).toFixed(2),
+      ]
+    );
+  };
+
+  const handlePDF = () => {
+    if (!activeRows.length) {
+      toast.error('No aging records to export');
+      return;
+    }
+    exportReportPDF(
+      `Aging_${view}`,
+      view === 'receivables' ? 'Outstanding Receivables Aging' : 'Outstanding Payables Aging',
+      `Total Outstanding: ${fmtINR(grandTotal)}`,
+      exportCols,
+      activeRows,
+      [
+        'TOTAL',
+        activeRows.reduce((s, r) => s + Number(r.billCount || 0), 0),
+        fmtINR(bucketTotals.b0_30 || 0),
+        fmtINR(bucketTotals.b31_60 || 0),
+        fmtINR(bucketTotals.b61_90 || 0),
+        fmtINR(bucketTotals.b91_180 || 0),
+        fmtINR(bucketTotals.b180plus || 0),
+        fmtINR(grandTotal),
+      ]
+    );
+  };
 
   return (
-    <div className="flex flex-col min-h-screen bg-slate-50">
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
-        <div className="flex items-center justify-between px-6 h-16 max-w-[1400px] mx-auto w-full">
-          <div className="flex items-center gap-4">
-            <Link href="/dashboard/reports" className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-500 transition"><ArrowLeft className="w-5 h-5" /></Link>
-            <div>
-              <span className="text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded bg-sky-50 text-sky-600">Management Analytics</span>
-              <h1 className="text-lg font-bold text-slate-900 leading-tight mt-0.5">Receivable & Payable Aging</h1>
+    <DetailedReportShell
+      title="Receivable & Payable Aging"
+      subtitle="Customer receivable & supplier payable overdue buckets (0–30, 31–60, 61–90, 91–180, 180+ days)."
+      badge="Management Analytics"
+      onExportExcel={handleExcel}
+      onExportPDF={handlePDF}
+      onRefresh={fetchReport}
+      loading={loading}
+      filters={
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-2 pb-2 border-b border-slate-100">
+            <button
+              type="button"
+              onClick={() => setView('receivables')}
+              className={`px-4 py-1.5 rounded-lg text-xs font-bold border transition ${
+                view === 'receivables'
+                  ? 'bg-blue-600 text-white border-blue-600'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Outstanding Receivables ({receivables.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('payables')}
+              className={`px-4 py-1.5 rounded-lg text-xs font-bold border transition ${
+                view === 'payables'
+                  ? 'bg-amber-600 text-white border-amber-600'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Outstanding Payables ({payables.length})
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+            <div className="md:col-span-3">
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Bill From Date
+              </label>
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-blue-500"
+              />
+            </div>
+
+            <div className="md:col-span-3">
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Bill To Date
+              </label>
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-blue-500"
+              />
+            </div>
+
+            <div className="md:col-span-6">
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Search</label>
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={`Search ${view === 'receivables' ? 'customer' : 'supplier'} name or mobile...`}
+                  className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+              </div>
             </div>
           </div>
-          <button onClick={load} disabled={loading} className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition disabled:opacity-50">
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
-          </button>
         </div>
-      </header>
+      }
+      summaryCards={
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            {BUCKETS.map((b) => (
+              <div key={b.key} className={`rounded-xl border p-3.5 shadow-sm ${b.cardCls}`}>
+                <p className="text-[11px] font-bold uppercase tracking-wider">{b.label}</p>
+                <p className="text-lg font-bold mt-1">{fmtINR(bucketTotals[b.key] || 0)}</p>
+                <p className="text-[11px] opacity-75 mt-0.5">
+                  {grandTotal > 0
+                    ? `${(((bucketTotals[b.key] || 0) / grandTotal) * 100).toFixed(1)}% of total`
+                    : '0%'}
+                </p>
+              </div>
+            ))}
+          </div>
 
-      <main className="flex-1 p-6 max-w-[1400px] mx-auto w-full space-y-6">
-        {error && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-5 flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
-            <div className="flex-1"><p className="font-semibold text-red-800 text-sm">Unable to load this report.</p><p className="text-red-600 text-xs mt-0.5">{error}</p></div>
-            <button onClick={load} className="px-3 py-1.5 text-xs font-semibold bg-red-100 text-red-700 rounded-lg hover:bg-red-200 transition">Retry</button>
+          <div
+            className={`rounded-xl border px-4 py-3 flex items-center justify-between ${
+              view === 'receivables'
+                ? 'bg-amber-50/70 border-amber-200 text-amber-900'
+                : 'bg-rose-50/70 border-rose-200 text-rose-900'
+            }`}
+          >
+            <div className="flex items-center gap-2 text-xs font-bold">
+              <AlertTriangle className="w-4 h-4" />
+              Total {view === 'receivables' ? 'Receivable' : 'Payable'} Outstanding Across{' '}
+              {activeRows.length} {view === 'receivables' ? 'Customer(s)' : 'Supplier(s)'}
+            </div>
+            <span className="text-lg font-extrabold">{fmtINR(grandTotal)}</span>
+          </div>
+        </div>
+      }
+    >
+      <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        {loading ? (
+          <div className="flex justify-center py-16">
+            <Loader2 className="w-7 h-7 animate-spin text-blue-600" />
+          </div>
+        ) : activeRows.length === 0 ? (
+          <div className="p-14 text-center">
+            <AlertTriangle className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+            <p className="text-sm font-semibold text-slate-700">
+              No outstanding {view === 'receivables' ? 'receivables' : 'payables'} found
+            </p>
+            <p className="text-xs text-slate-500 mt-1">
+              All pending balances in this filter have been settled.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold">
+                  <th className="px-3 py-2.5 border-r border-slate-200">
+                    {view === 'receivables' ? 'Customer' : 'Supplier'}
+                  </th>
+                  <th className="px-3 py-2.5 border-r border-slate-200 text-center">Bills</th>
+                  {BUCKETS.map((b) => (
+                    <th key={b.key} className="px-3 py-2.5 border-r border-slate-200 text-right">
+                      {b.label}
+                    </th>
+                  ))}
+                  <th className="px-3 py-2.5 text-right">Total Outstanding</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {activeRows.map((r, i) => (
+                  <tr key={`${r.partyName}-${i}`} className="hover:bg-slate-50/80">
+                    <td className="px-3 py-2 border-r border-slate-200 font-semibold text-slate-900">
+                      {r.partyId ? (
+                        <Link
+                          href={
+                            view === 'receivables'
+                              ? `/dashboard/reports/customers/customer-360?customerId=${r.partyId}`
+                              : `/dashboard/reports/suppliers/supplier-360?supplierId=${r.partyId}`
+                          }
+                          className={
+                            view === 'receivables'
+                              ? 'text-blue-700 hover:underline'
+                              : 'text-amber-700 hover:underline'
+                          }
+                        >
+                          {r.partyName}
+                        </Link>
+                      ) : (
+                        r.partyName
+                      )}
+                      {r.mobile && (
+                        <span className="ml-1.5 text-[10px] font-normal text-slate-400">
+                          ({r.mobile})
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 border-r border-slate-200 text-center font-medium text-slate-600">
+                      {r.billCount}
+                    </td>
+                    {BUCKETS.map((b) => (
+                      <td
+                        key={b.key}
+                        className={`px-3 py-2 border-r border-slate-200 text-right ${
+                          (r[b.key] || 0) > 0 ? 'font-semibold text-slate-800' : 'text-slate-300'
+                        }`}
+                      >
+                        {(r[b.key] || 0) > 0 ? fmtINR(r[b.key]) : '-'}
+                      </td>
+                    ))}
+                    <td className="px-3 py-2 text-right font-bold text-slate-900">
+                      {fmtINR(r.totalOutstanding)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="bg-slate-100 border-t-2 border-slate-300 font-bold text-slate-900">
+                  <td className="px-3 py-2.5 border-r border-slate-200">
+                    Total ({activeRows.length})
+                  </td>
+                  <td className="px-3 py-2.5 border-r border-slate-200 text-center">
+                    {activeRows.reduce((s, r) => s + Number(r.billCount || 0), 0)}
+                  </td>
+                  {BUCKETS.map((b) => (
+                    <td key={b.key} className="px-3 py-2.5 border-r border-slate-200 text-right">
+                      {fmtINR(bucketTotals[b.key] || 0)}
+                    </td>
+                  ))}
+                  <td className="px-3 py-2.5 text-right text-rose-700">{fmtINR(grandTotal)}</td>
+                </tr>
+              </tfoot>
+            </table>
           </div>
         )}
-        {loading ? (
-          <div className="flex items-center justify-center py-32"><RefreshCw className="w-8 h-8 text-sky-400 animate-spin" /></div>
-        ) : (
-          <>
-            {/* Toggle */}
-            <div className="flex gap-1 bg-slate-100 rounded-xl p-1 w-fit">
-              <button onClick={() => setView('receivables')} className={`px-5 py-2 text-sm font-semibold rounded-lg transition-all ${view === 'receivables' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
-                📥 Outstanding Receivables
-              </button>
-              <button onClick={() => setView('payables')} className={`px-5 py-2 text-sm font-semibold rounded-lg transition-all ${view === 'payables' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
-                📤 Outstanding Payables
-              </button>
-            </div>
-
-            {/* Aging Summary Cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-              {BUCKETS.map(b => (
-                <div key={b.key} className={`rounded-xl border p-4 shadow-sm ${b.color}`}>
-                  <div className={`text-xs font-bold uppercase tracking-wider mb-2 ${b.headerColor}`}>{b.label}</div>
-                  <div className="text-xl font-bold">{INR(totals[b.key])}</div>
-                  <div className="text-xs mt-1 opacity-70">
-                    {grandTotal > 0 ? `${((totals[b.key] / grandTotal) * 100).toFixed(1)}% of total` : '—'}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Grand Total */}
-            <div className={`rounded-xl border-2 p-5 flex items-center justify-between ${view === 'receivables' ? 'bg-amber-50 border-amber-200' : 'bg-red-50 border-red-200'}`}>
-              <div className="flex items-center gap-2">
-                <AlertTriangle className={`w-5 h-5 ${view === 'receivables' ? 'text-amber-600' : 'text-red-600'}`} />
-                <span className="font-bold text-slate-800">
-                  Total {view === 'receivables' ? 'Receivable' : 'Payable'} Outstanding
-                </span>
-              </div>
-              <span className={`text-2xl font-bold ${view === 'receivables' ? 'text-amber-700' : 'text-red-700'}`}>{INR(grandTotal)}</span>
-            </div>
-
-            {/* Detail Table */}
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
-                <h3 className="font-semibold text-slate-800">
-                  {view === 'receivables' ? 'Customer-wise Receivables' : 'Supplier-wise Payables'}
-                  <span className="text-xs text-slate-400 ml-2">({activeData.length} records)</span>
-                </h3>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-xs text-slate-500 uppercase bg-slate-50 border-b border-slate-100">
-                      <th className="px-4 py-3 text-left">{view === 'receivables' ? 'Customer' : 'Supplier'}</th>
-                      <th className="px-4 py-3 text-right">Total Outstanding</th>
-                      {BUCKETS.map(b => <th key={b.key} className="px-4 py-3 text-right">{b.label}</th>)}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {activeData.length === 0 ? (
-                      <tr><td colSpan={7} className="text-center py-12 text-slate-400">
-                        {view === 'receivables' ? 'No outstanding receivables found' : 'No outstanding payables found'}
-                      </td></tr>
-                    ) : activeData.map((r: any, i: number) => {
-                      const rowTotal = BUCKETS.reduce((s, b) => s + (r[b.key] || 0), 0);
-                      return (
-                        <tr key={i} className="hover:bg-slate-50">
-                          <td className="px-4 py-3 font-medium">{r.customerName || r.supplierName || r.name || '—'}</td>
-                          <td className="px-4 py-3 text-right font-bold">{INR(r.totalOutstanding || rowTotal)}</td>
-                          {BUCKETS.map(b => (
-                            <td key={b.key} className={`px-4 py-3 text-right ${(r[b.key] || 0) > 0 ? 'font-semibold' : 'text-slate-300'}`}>
-                              {(r[b.key] || 0) > 0 ? INR(r[b.key]) : '—'}
-                            </td>
-                          ))}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                  {activeData.length > 0 && (
-                    <tfoot className="bg-slate-50 border-t border-slate-200">
-                      <tr>
-                        <td className="px-4 py-3 font-bold text-xs text-slate-600 uppercase">Total</td>
-                        <td className="px-4 py-3 text-right font-bold">{INR(grandTotal)}</td>
-                        {BUCKETS.map(b => <td key={b.key} className="px-4 py-3 text-right font-bold">{INR(totals[b.key])}</td>)}
-                      </tr>
-                    </tfoot>
-                  )}
-                </table>
-              </div>
-            </div>
-          </>
-        )}
-      </main>
-    </div>
+      </div>
+    </DetailedReportShell>
   );
 }
