@@ -19,9 +19,12 @@ export interface ReminderRecord {
   title: string;
   reminderDate: string;
   reminderTime: string;
-  partyType?: 'Customer' | 'Supplier' | 'General';
+  partyType?: 'Customer' | 'Supplier' | 'Bill' | 'General';
   partyName?: string;
   category?: string;
+  amount?: number;
+  consumerNo?: string;
+  recurrence?: 'none' | 'monthly' | 'quarterly' | 'yearly';
   notes?: string;
   ringtone?: RingtoneStyle;
   status: 'pending' | 'done';
@@ -31,10 +34,14 @@ export interface ReminderRecord {
 const formatDisplayTitle = (r: ReminderRecord): string => {
   const party = (r.partyName || '').trim();
   const title = (r.title || '').trim();
+  let base = title || party || 'Reminder';
   if (party && !title.toLowerCase().includes(party.toLowerCase())) {
-    return `${party} - ${title}`;
+    base = `${title} (${party})`;
   }
-  return title || party || 'Reminder';
+  if (r.amount && r.amount > 0) {
+    return `${base} • ₹${r.amount.toLocaleString('en-IN')}`;
+  }
+  return base;
 };
 
 /**
@@ -181,13 +188,14 @@ export default function TopbarReminderPill() {
     try {
       setMarkingId(rem._id);
       if (ringingId === rem._id) stopRinging();
-      await remindersApi.markDone(rem._id, 'done');
-      toast.success('Reminder marked done');
-      setActiveList((prev) => {
-        const next = prev.filter((item) => item._id !== rem._id);
-        setActiveIdx((idx) => (idx >= next.length ? Math.max(0, next.length - 1) : idx));
-        return next;
-      });
+      const res = await remindersApi.markDone(rem._id, 'done');
+      const nextRem = res.data?.nextReminder;
+      if (nextRem?.reminderDate) {
+        toast.success(`Marked done! Next cycle set for ${nextRem.reminderDate}`);
+      } else {
+        toast.success('Reminder marked done');
+      }
+      await fetchReminders();
       window.dispatchEvent(new Event('erp:refresh-reminders'));
     } catch {
       toast.error('Failed to mark reminder done');

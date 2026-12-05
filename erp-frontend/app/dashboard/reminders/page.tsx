@@ -25,19 +25,98 @@ import {
   Truck,
   Tag,
   X,
+  Zap,
+  Flame,
+  Droplets,
+  Wifi,
+  Home,
+  Landmark,
+  Smartphone,
+  Receipt,
+  Repeat,
+  IndianRupee,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { ReminderRecord } from '../../../components/layout/TopbarReminderPill';
 
-type TabKey = 'today' | 'overdue' | 'upcoming' | 'pending' | 'done';
+type TabKey = 'today' | 'overdue' | 'upcoming' | 'bills' | 'pending' | 'done';
+type PartyType = 'General' | 'Customer' | 'Supplier' | 'Bill';
+type RecurrenceType = 'none' | 'monthly' | 'quarterly' | 'yearly';
 
-const CATEGORIES = ['Measurement', 'Follow-up', 'Payment', 'Delivery', 'Meeting', 'General'];
+const BILL_CATEGORIES = [
+  'Electricity Bill',
+  'Gas Bill',
+  'Water Bill',
+  'Internet / Wi-Fi',
+  'Phone / Mobile',
+  'Shop / Office Rent',
+  'Loan / EMI',
+  'Insurance',
+  'GST / Tax',
+  'Maintenance',
+  'Salary',
+  'Credit Card',
+  'Subscription',
+  'Other Bill',
+];
+
+const GENERAL_CATEGORIES = [
+  'Measurement',
+  'Follow-up',
+  'Payment',
+  'Delivery',
+  'Meeting',
+  'General',
+];
+
+const ALL_CATEGORIES = [...BILL_CATEGORIES, ...GENERAL_CATEGORIES];
+
+const BILL_PRESETS: {
+  label: string;
+  title: string;
+  category: string;
+  recurrence: RecurrenceType;
+  icon: typeof Zap;
+}[] = [
+  { label: 'Electricity Bill', title: 'Electricity Bill Payment', category: 'Electricity Bill', recurrence: 'monthly', icon: Zap },
+  { label: 'Gas Bill', title: 'Gas Bill Payment', category: 'Gas Bill', recurrence: 'monthly', icon: Flame },
+  { label: 'Water Bill', title: 'Water Bill Payment', category: 'Water Bill', recurrence: 'monthly', icon: Droplets },
+  { label: 'Internet / Wi-Fi', title: 'Internet / Wi-Fi Bill', category: 'Internet / Wi-Fi', recurrence: 'monthly', icon: Wifi },
+  { label: 'Mobile / Phone', title: 'Phone / Mobile Recharge', category: 'Phone / Mobile', recurrence: 'monthly', icon: Smartphone },
+  { label: 'Rent', title: 'Shop / Office Rent', category: 'Shop / Office Rent', recurrence: 'monthly', icon: Home },
+  { label: 'Loan / EMI', title: 'Loan / EMI Payment', category: 'Loan / EMI', recurrence: 'monthly', icon: Landmark },
+  { label: 'GST / Tax', title: 'GST / Tax Filing & Payment', category: 'GST / Tax', recurrence: 'monthly', icon: Receipt },
+];
+
+const COMMON_BILLERS = [
+  'Torrent Power',
+  'MSEB / Mahavitaran',
+  'Tata Power',
+  'Adani Electricity',
+  'DGVCL / MGVCL / UGVCL / PGVCL',
+  'Adani Gas',
+  'Gujarat Gas',
+  'Mahanagar Gas (MGL)',
+  'Indraprastha Gas (IGL)',
+  'HP Gas / Bharat Gas / Indane',
+  'JioFiber',
+  'Airtel Xstream',
+  'BSNL',
+  'Municipal Water Board',
+];
 
 const RINGTONE_OPTIONS: { value: RingtoneStyle; label: string }[] = [
   { value: 'chime', label: 'Gentle Chime' },
   { value: 'bell', label: 'Classic Bell' },
   { value: 'alert', label: 'Loud Alert' },
 ];
+
+const RECURRENCE_LABELS: Record<RecurrenceType, string> = {
+  none: 'One-time',
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  yearly: 'Yearly',
+};
 
 function getDefaultTimeHHMM(): string {
   const d = new Date();
@@ -74,9 +153,12 @@ export default function RemindersPage() {
     title: string;
     reminderDate: string;
     reminderTime: string;
-    partyType: 'General' | 'Customer' | 'Supplier';
+    partyType: PartyType;
     partyName: string;
     category: string;
+    amount: string;
+    consumerNo: string;
+    recurrence: RecurrenceType;
     ringtone: RingtoneStyle;
     notes: string;
   }>({
@@ -86,6 +168,9 @@ export default function RemindersPage() {
     partyType: 'General',
     partyName: '',
     category: 'Measurement',
+    amount: '',
+    consumerNo: '',
+    recurrence: 'none',
     ringtone: 'chime',
     notes: '',
   });
@@ -128,9 +213,22 @@ export default function RemindersPage() {
       partyType: 'General',
       partyName: '',
       category: 'Measurement',
+      amount: '',
+      consumerNo: '',
+      recurrence: 'none',
       ringtone: 'chime',
       notes: '',
     });
+  };
+
+  const applyBillPreset = (preset: (typeof BILL_PRESETS)[number]) => {
+    setForm((f) => ({
+      ...f,
+      partyType: 'Bill',
+      category: preset.category,
+      recurrence: preset.recurrence,
+      title: preset.title,
+    }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -146,6 +244,7 @@ export default function RemindersPage() {
 
     setSaving(true);
     try {
+      const numericAmount = form.amount.trim() ? Number(form.amount) : undefined;
       const payload = {
         title: form.title.trim(),
         reminderDate: form.reminderDate,
@@ -153,6 +252,9 @@ export default function RemindersPage() {
         partyType: form.partyType,
         partyName: form.partyName.trim(),
         category: form.category.trim() || 'General',
+        amount: numericAmount && numericAmount > 0 ? numericAmount : undefined,
+        consumerNo: form.consumerNo.trim(),
+        recurrence: form.recurrence,
         ringtone: form.ringtone,
         notes: form.notes.trim(),
       };
@@ -181,9 +283,12 @@ export default function RemindersPage() {
       title: rem.title || '',
       reminderDate: rem.reminderDate || getLocalYMD(),
       reminderTime: rem.reminderTime || '12:00',
-      partyType: (rem.partyType as 'General' | 'Customer' | 'Supplier') || 'General',
+      partyType: (rem.partyType as PartyType) || 'General',
       partyName: rem.partyName || '',
       category: rem.category || 'General',
+      amount: rem.amount && rem.amount > 0 ? String(rem.amount) : '',
+      consumerNo: rem.consumerNo || '',
+      recurrence: (rem.recurrence as RecurrenceType) || 'none',
       ringtone: (rem.ringtone as RingtoneStyle) || 'chime',
       notes: rem.notes || '',
     });
@@ -193,8 +298,13 @@ export default function RemindersPage() {
   const handleToggleDone = async (rem: ReminderRecord) => {
     const nextStatus = rem.status === 'done' ? 'pending' : 'done';
     try {
-      await remindersApi.markDone(rem._id, nextStatus);
-      toast.success(nextStatus === 'done' ? 'Reminder marked done' : 'Reminder reopened');
+      const res = await remindersApi.markDone(rem._id, nextStatus);
+      const nextRem = res.data?.nextReminder;
+      if (nextStatus === 'done' && nextRem?.reminderDate) {
+        toast.success(`Marked done! Next cycle set for ${nextRem.reminderDate}`);
+      } else {
+        toast.success(nextStatus === 'done' ? 'Reminder marked done' : 'Reminder reopened');
+      }
       await fetchAll();
       window.dispatchEvent(new Event('erp:refresh-reminders'));
     } catch {
@@ -241,10 +351,11 @@ export default function RemindersPage() {
 
   const todayYMD = getLocalYMD();
 
-  const { todayList, overdueList, upcomingList, pendingList, doneList } = useMemo(() => {
+  const { todayList, overdueList, upcomingList, billList, pendingList, doneList } = useMemo(() => {
     const todayItems: ReminderRecord[] = [];
     const overdueItems: ReminderRecord[] = [];
     const upcomingItems: ReminderRecord[] = [];
+    const billItems: ReminderRecord[] = [];
     const pendingItems: ReminderRecord[] = [];
     const doneItems: ReminderRecord[] = [];
 
@@ -254,6 +365,9 @@ export default function RemindersPage() {
         continue;
       }
       pendingItems.push(r);
+      if (r.partyType === 'Bill' || BILL_CATEGORIES.includes(r.category || '')) {
+        billItems.push(r);
+      }
       if (r.reminderDate === todayYMD) {
         todayItems.push(r);
       } else if (r.reminderDate < todayYMD) {
@@ -267,6 +381,7 @@ export default function RemindersPage() {
       todayList: todayItems,
       overdueList: overdueItems,
       upcomingList: upcomingItems,
+      billList: billItems,
       pendingList: pendingItems,
       doneList: doneItems,
     };
@@ -280,20 +395,29 @@ export default function RemindersPage() {
           ? overdueList
           : activeTab === 'upcoming'
             ? upcomingList
-            : activeTab === 'pending'
-              ? pendingList
-              : doneList;
+            : activeTab === 'bills'
+              ? billList
+              : activeTab === 'pending'
+                ? pendingList
+                : doneList;
 
     const q = search.trim().toLowerCase();
     if (!q) return base;
     return base.filter((r) =>
-      `${r.title} ${r.partyName || ''} ${r.category || ''} ${r.notes || ''}`
+      `${r.title} ${r.partyName || ''} ${r.category || ''} ${r.consumerNo || ''} ${r.notes || ''}`
         .toLowerCase()
         .includes(q)
     );
-  }, [activeTab, todayList, overdueList, upcomingList, pendingList, doneList, search]);
+  }, [activeTab, todayList, overdueList, upcomingList, billList, pendingList, doneList, search]);
 
-  const partySuggestions = form.partyType === 'Customer' ? customers : suppliers;
+  const partySuggestions =
+    form.partyType === 'Customer'
+      ? customers.map((c) => c.name)
+      : form.partyType === 'Supplier'
+        ? suppliers.map((s) => s.name)
+        : form.partyType === 'Bill'
+          ? COMMON_BILLERS
+          : [];
 
   return (
     <div className="flex flex-col min-h-screen bg-[#f8fafc]">
@@ -301,7 +425,7 @@ export default function RemindersPage() {
 
       <div className="p-6 space-y-6 max-w-6xl w-full mx-auto">
         {/* KPI Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
           <button
             type="button"
             onClick={() => setActiveTab('today')}
@@ -316,6 +440,22 @@ export default function RemindersPage() {
             </p>
             <p className="text-2xl font-bold text-slate-900 mt-1">{todayList.length}</p>
             <p className="text-[11px] text-slate-500 mt-0.5">Shown in topbar all day</p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('bills')}
+            className={`text-left rounded-2xl p-4 border transition-all bg-white shadow-sm ${
+              activeTab === 'bills'
+                ? 'border-orange-400 ring-2 ring-orange-200/70'
+                : 'border-slate-200 hover:border-orange-300'
+            }`}
+          >
+            <p className="text-xs font-semibold uppercase tracking-wider text-orange-600">
+              Bill Payments
+            </p>
+            <p className="text-2xl font-bold text-slate-900 mt-1">{billList.length}</p>
+            <p className="text-[11px] text-slate-500 mt-0.5">Electricity, Gas, Rent, EMI</p>
           </button>
 
           <button
@@ -379,7 +519,7 @@ export default function RemindersPage() {
               </div>
               <div>
                 <h2 className="text-sm font-bold text-slate-900">
-                  {editingId ? 'Edit Reminder' : 'Schedule New Reminder'}
+                  {editingId ? 'Edit Reminder' : 'Schedule New Reminder or Bill Payment'}
                 </h2>
                 <p className="text-xs text-slate-500">
                   Plays the selected ringtone at exact date &amp; time and stays in the top bar all
@@ -398,22 +538,51 @@ export default function RemindersPage() {
             )}
           </div>
 
+          {/* Quick Bill Payment Presets */}
+          <div className="pt-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
+              Quick Bill Payment Presets
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {BILL_PRESETS.map((preset) => {
+                const Icon = preset.icon;
+                const isSelected =
+                  form.partyType === 'Bill' && form.category === preset.category;
+                return (
+                  <button
+                    key={preset.category}
+                    type="button"
+                    onClick={() => applyBillPreset(preset)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                      isSelected
+                        ? 'bg-amber-100 border-amber-400 text-amber-900'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-amber-50 hover:border-amber-300'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 text-amber-600" />
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
             <div className="md:col-span-5">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Reminder Title *
+                Reminder / Bill Title *
               </label>
               <input
                 type="text"
                 value={form.title}
                 onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                placeholder="e.g. Anand Sharma - Measurement"
+                placeholder="e.g. Anand Sharma - Measurement or Electricity Bill Payment"
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-amber-400"
               />
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Date *</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Due Date *</label>
               <input
                 type="date"
                 value={form.reminderDate}
@@ -460,18 +629,19 @@ export default function RemindersPage() {
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Party Type</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Type</label>
               <select
                 value={form.partyType}
                 onChange={(e) =>
                   setForm((f) => ({
                     ...f,
-                    partyType: e.target.value as 'General' | 'Customer' | 'Supplier',
+                    partyType: e.target.value as PartyType,
                   }))
                 }
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-amber-400"
               >
                 <option value="General">General</option>
+                <option value="Bill">Bill / Utility</option>
                 <option value="Customer">Customer</option>
                 <option value="Supplier">Supplier</option>
               </select>
@@ -479,7 +649,7 @@ export default function RemindersPage() {
 
             <div className="md:col-span-3">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Party / Contact Name
+                {form.partyType === 'Bill' ? 'Provider / Biller Name' : 'Party / Contact Name'}
               </label>
               <input
                 type="text"
@@ -487,16 +657,18 @@ export default function RemindersPage() {
                 value={form.partyName}
                 onChange={(e) => setForm((f) => ({ ...f, partyName: e.target.value }))}
                 placeholder={
-                  form.partyType === 'General'
-                    ? 'Optional person or firm'
-                    : `Search ${form.partyType.toLowerCase()}...`
+                  form.partyType === 'Bill'
+                    ? 'e.g. Torrent Power, Adani Gas'
+                    : form.partyType === 'General'
+                      ? 'Optional person or firm'
+                      : `Search ${form.partyType.toLowerCase()}...`
                 }
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-amber-400"
               />
-              {form.partyType !== 'General' && (
+              {partySuggestions.length > 0 && (
                 <datalist id="reminder-party-options">
-                  {partySuggestions.map((p) => (
-                    <option key={p._id} value={p.name} />
+                  {partySuggestions.map((name, idx) => (
+                    <option key={`${name}-${idx}`} value={name} />
                   ))}
                 </datalist>
               )}
@@ -509,21 +681,74 @@ export default function RemindersPage() {
                 onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-amber-400"
               >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
+                <optgroup label="Bill Payments">
+                  {BILL_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="General & Business">
+                  {GENERAL_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </div>
 
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Bill Amount (₹)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={form.amount}
+                onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
+                placeholder="Optional e.g. 2450"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-amber-400"
+              />
+            </div>
+
             <div className="md:col-span-3">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Consumer / Account No.
+              </label>
+              <input
+                type="text"
+                value={form.consumerNo}
+                onChange={(e) => setForm((f) => ({ ...f, consumerNo: e.target.value }))}
+                placeholder="Optional Meter / Policy / ID"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-amber-400"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Repeat</label>
+              <select
+                value={form.recurrence}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, recurrence: e.target.value as RecurrenceType }))
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-amber-400"
+              >
+                <option value="none">One-time</option>
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="yearly">Yearly</option>
+              </select>
+            </div>
+
+            <div className="md:col-span-8">
               <label className="block text-xs font-semibold text-slate-700 mb-1">Notes</label>
               <input
                 type="text"
                 value={form.notes}
                 onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-                placeholder="Optional site address / details..."
+                placeholder="Optional site address, UPI / portal note, or details..."
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-amber-400"
               />
             </div>
@@ -552,6 +777,7 @@ export default function RemindersPage() {
               {(
                 [
                   { key: 'today', label: `Today (${todayList.length})` },
+                  { key: 'bills', label: `Bills & Utilities (${billList.length})` },
                   { key: 'overdue', label: `Overdue (${overdueList.length})` },
                   { key: 'upcoming', label: `Upcoming (${upcomingList.length})` },
                   { key: 'pending', label: `All Pending (${pendingList.length})` },
@@ -579,7 +805,7 @@ export default function RemindersPage() {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search reminders..."
+                placeholder="Search title, biller, consumer no..."
                 className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-amber-400"
               />
             </div>
@@ -594,7 +820,7 @@ export default function RemindersPage() {
               <BellRing className="w-10 h-10 text-slate-300 mx-auto mb-3" />
               <p className="text-sm font-semibold text-slate-700">No reminders in this view</p>
               <p className="text-xs text-slate-500 mt-1">
-                Schedule a reminder above with your preferred date, time, and ringtone.
+                Pick a bill preset or schedule a reminder above with your date, time, and ringtone.
               </p>
             </div>
           ) : (
@@ -603,6 +829,9 @@ export default function RemindersPage() {
                 const isDone = rem.status === 'done';
                 const isToday = !isDone && rem.reminderDate === todayYMD;
                 const isOverdue = !isDone && rem.reminderDate < todayYMD;
+                const isBill =
+                  rem.partyType === 'Bill' || BILL_CATEGORIES.includes(rem.category || '');
+                const rec = (rem.recurrence || 'none') as RecurrenceType;
 
                 return (
                   <div
@@ -639,6 +868,23 @@ export default function RemindersPage() {
                             {rem.title}
                           </span>
 
+                          {isBill && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 text-orange-800 border border-orange-200">
+                              <Receipt className="w-3 h-3" /> Bill
+                            </span>
+                          )}
+                          {rem.amount && rem.amount > 0 ? (
+                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-800 border border-slate-200">
+                              <IndianRupee className="w-2.5 h-2.5" />
+                              {rem.amount.toLocaleString('en-IN')}
+                            </span>
+                          ) : null}
+                          {rec !== 'none' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                              <Repeat className="w-2.5 h-2.5" />
+                              {RECURRENCE_LABELS[rec]}
+                            </span>
+                          )}
                           {isToday && (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
                               Today
@@ -669,12 +915,21 @@ export default function RemindersPage() {
                             <span className="inline-flex items-center gap-1">
                               {rem.partyType === 'Supplier' ? (
                                 <Truck className="w-3.5 h-3.5 text-slate-400" />
+                              ) : rem.partyType === 'Bill' ? (
+                                <Receipt className="w-3.5 h-3.5 text-orange-500" />
                               ) : (
                                 <User className="w-3.5 h-3.5 text-slate-400" />
                               )}
-                              {rem.partyType && rem.partyType !== 'General'
-                                ? `${rem.partyType}: ${rem.partyName}`
-                                : rem.partyName}
+                              {rem.partyType === 'Bill'
+                                ? `Biller: ${rem.partyName}`
+                                : rem.partyType && rem.partyType !== 'General'
+                                  ? `${rem.partyType}: ${rem.partyName}`
+                                  : rem.partyName}
+                            </span>
+                          )}
+                          {rem.consumerNo && (
+                            <span className="text-xs font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">
+                              No: {rem.consumerNo}
                             </span>
                           )}
                           {rem.category && (

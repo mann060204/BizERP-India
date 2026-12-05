@@ -10,6 +10,19 @@ function getServerLocalYMD(): string {
   return `${y}-${m}-${d}`;
 }
 
+function addMonthsYMD(ymd: string, monthsToAdd: number): string {
+  const [yStr, mStr, dStr] = ymd.split('-');
+  const y = Number(yStr) || new Date().getFullYear();
+  const m = Number(mStr) || 1;
+  const d = Number(dStr) || 1;
+  const targetMonthIdx = m - 1 + monthsToAdd;
+  const targetYear = y + Math.floor(targetMonthIdx / 12);
+  const normalizedMonthIdx = ((targetMonthIdx % 12) + 12) % 12;
+  const maxDay = new Date(targetYear, normalizedMonthIdx + 1, 0).getDate();
+  const clampedDay = Math.min(d, maxDay);
+  return `${targetYear}-${String(normalizedMonthIdx + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+}
+
 // GET /api/v1/reminders
 export const getReminders = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -47,7 +60,17 @@ export const getReminders = async (req: AuthRequest, res: Response): Promise<voi
 export const createReminder = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const {
-      title, reminderDate, reminderTime, partyType, partyName, category, notes, ringtone,
+      title,
+      reminderDate,
+      reminderTime,
+      partyType,
+      partyName,
+      category,
+      amount,
+      consumerNo,
+      recurrence,
+      notes,
+      ringtone,
     } = req.body;
 
     if (!title?.trim()) {
@@ -59,6 +82,8 @@ export const createReminder = async (req: AuthRequest, res: Response): Promise<v
       return;
     }
 
+    const parsedAmount = amount !== undefined && amount !== '' && Number(amount) > 0 ? Number(amount) : undefined;
+
     const reminder = await Reminder.create({
       businessId: req.user!.businessId,
       createdBy: req.user!.userId,
@@ -68,6 +93,9 @@ export const createReminder = async (req: AuthRequest, res: Response): Promise<v
       partyType: partyType || 'General',
       partyName: partyName?.trim() || undefined,
       category: category || 'General',
+      amount: parsedAmount,
+      consumerNo: consumerNo?.trim() || undefined,
+      recurrence: recurrence || 'none',
       notes: notes?.trim() || undefined,
       ringtone: ringtone || 'chime',
       status: 'pending',
@@ -83,7 +111,18 @@ export const createReminder = async (req: AuthRequest, res: Response): Promise<v
 export const updateReminder = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const {
-      title, reminderDate, reminderTime, partyType, partyName, category, notes, ringtone, status,
+      title,
+      reminderDate,
+      reminderTime,
+      partyType,
+      partyName,
+      category,
+      amount,
+      consumerNo,
+      recurrence,
+      notes,
+      ringtone,
+      status,
     } = req.body;
 
     const updateDoc: any = {};
@@ -93,6 +132,11 @@ export const updateReminder = async (req: AuthRequest, res: Response): Promise<v
     if (partyType !== undefined) updateDoc.partyType = partyType;
     if (partyName !== undefined) updateDoc.partyName = String(partyName).trim();
     if (category !== undefined) updateDoc.category = category;
+    if (amount !== undefined) {
+      updateDoc.amount = amount !== '' && amount !== null && Number(amount) > 0 ? Number(amount) : undefined;
+    }
+    if (consumerNo !== undefined) updateDoc.consumerNo = String(consumerNo).trim();
+    if (recurrence !== undefined) updateDoc.recurrence = recurrence || 'none';
     if (notes !== undefined) updateDoc.notes = String(notes).trim();
     if (ringtone !== undefined) updateDoc.ringtone = ringtone;
     if (status !== undefined) {
@@ -121,23 +165,54 @@ export const updateReminder = async (req: AuthRequest, res: Response): Promise<v
 export const markReminderDone = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const nextStatus = req.body?.status === 'pending' ? 'pending' : 'done';
-    const reminder = await Reminder.findOneAndUpdate(
-      { _id: req.params.id, businessId: req.user!.businessId },
-      {
-        $set: {
-          status: nextStatus,
-          completedAt: nextStatus === 'done' ? new Date() : undefined,
-        },
-      },
-      { new: true }
-    );
+    const existing = await Reminder.findOne({
+      _id: req.params.id,
+      businessId: req.user!.businessId,
+    });
 
-    if (!reminder) {
+    if (!existing) {
       res.status(404).json({ message: 'Reminder not found' });
       return;
     }
 
-    res.json({ message: nextStatus === 'done' ? 'Reminder marked done' : 'Reminder reopened', reminder });
+    const wasPending = existing.status !== 'done';
+    existing.status = nextStatus;
+    existing.completedAt = nextStatus === 'done' ? new Date() : undefined;
+    await existing.save();
+
+    let nextReminder = null;
+    if (wasPending && nextStatus === 'done' && existing.recurrence && existing.recurrence !== 'none') {
+      const monthsMap: Record<string, number> = {
+        monthly: 1,
+        quarterly: 3,
+        yearly: 12,
+      };
+      const monthsToAdd = monthsMap[existing.recurrence] || 0;
+      if (monthsToAdd > 0) {
+        nextReminder = await Reminder.create({
+          businessId: existing.businessId,
+          createdBy: req.user!.userId,
+          title: existing.title,
+          reminderDate: addMonthsYMD(existing.reminderDate, monthsToAdd),
+          reminderTime: existing.reminderTime,
+          partyType: existing.partyType,
+          partyName: existing.partyName,
+          category: existing.category,
+          amount: existing.amount,
+          consumerNo: existing.consumerNo,
+          recurrence: existing.recurrence,
+          notes: existing.notes,
+          ringtone: existing.ringtone,
+          status: 'pending',
+        });
+      }
+    }
+
+    res.json({
+      message: nextStatus === 'done' ? 'Reminder marked done' : 'Reminder reopened',
+      reminder: existing,
+      nextReminder,
+    });
   } catch (e: any) {
     res.status(500).json({ message: e.message });
   }

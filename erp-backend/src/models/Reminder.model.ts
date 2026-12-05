@@ -6,9 +6,12 @@ export interface IReminder extends Document {
   title: string;
   reminderDate: string; // YYYY-MM-DD local calendar date
   reminderTime: string; // HH:mm 24-hour format
-  partyType: 'Customer' | 'Supplier' | 'General';
+  partyType: 'Customer' | 'Supplier' | 'Bill' | 'General';
   partyName?: string;
   category: string;
+  amount?: number;
+  consumerNo?: string;
+  recurrence: 'none' | 'monthly' | 'quarterly' | 'yearly';
   notes?: string;
   ringtone: 'chime' | 'bell' | 'alert';
   status: 'pending' | 'done';
@@ -24,9 +27,12 @@ const ReminderSchema = new Schema<IReminder>(
     title: { type: String, required: true, trim: true },
     reminderDate: { type: String, required: true, trim: true, index: true },
     reminderTime: { type: String, default: '09:00', trim: true },
-    partyType: { type: String, enum: ['Customer', 'Supplier', 'General'], default: 'General' },
+    partyType: { type: String, enum: ['Customer', 'Supplier', 'Bill', 'General'], default: 'General' },
     partyName: { type: String, trim: true },
     category: { type: String, default: 'General', trim: true },
+    amount: { type: Number, min: 0 },
+    consumerNo: { type: String, trim: true },
+    recurrence: { type: String, enum: ['none', 'monthly', 'quarterly', 'yearly'], default: 'none' },
     notes: { type: String, trim: true },
     ringtone: { type: String, enum: ['chime', 'bell', 'alert'], default: 'chime' },
     status: { type: String, enum: ['pending', 'done'], default: 'pending', index: true },
