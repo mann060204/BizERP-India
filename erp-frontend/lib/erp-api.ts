@@ -230,7 +230,7 @@ export const reportsApi = {
   getAuditTrail: () => api.get('/reports/advanced/audit-trail'),
 
   // --- SPECIAL REPORTS ---
-  getInventoryWiseCustomerSummary: () => api.get('/reports/special/inventory-wise-customer-summary'),
+  getInventoryWiseCustomerSummary: (params?: any) => api.get('/reports/special/inventory-wise-customer-summary', { params }),
   getInventoryWiseSupplierSummary: () => api.get('/reports/special/inventory-wise-supplier-summary'),
   getSupplierWiseBillSummary: () => api.get('/reports/special/supplier-wise-bill-summary'),
   getGroupWiseProfitAndLoss: () => api.get('/reports/special/group-wise-profit-loss'),
@@ -253,11 +253,11 @@ export const reportsApi = {
   getForecastSalesPlanning: () => api.get('/reports/special/forecast-sales-planning'),
   
   getCityWiseCustomerReport: () => api.get('/reports/special/city-wise-customer-report'),
-  getCustomerLedgerReport: () => api.get('/reports/special/customer-ledger-report'),
+  getCustomerLedgerReport: (params?: any) => api.get('/reports/special/customer-ledger-report', { params }),
   getCustomerPurchaseFrequency: () => api.get('/reports/special/customer-purchase-frequency'),
   getTop50Customers: () => api.get('/reports/special/top-50-customers'),
-  getCustomerWiseItemSales: () => api.get('/reports/special/customer-wise-item-sales'),
-  getSupplierLedgerReport: () => api.get('/reports/special/supplier-ledger-report'),
+  getCustomerWiseItemSales: (params?: any) => api.get('/reports/special/customer-wise-item-sales', { params }),
+  getSupplierLedgerReport: (params?: any) => api.get('/reports/special/supplier-ledger-report', { params }),
   getSpecialSupplierPaymentHistory: () => api.get('/reports/special/supplier-payment-history'),
   getSupplierWisePurchase: () => api.get('/reports/special/supplier-wise-purchase'),
   getSupplierRateComparison: () => api.get('/reports/special/supplier-rate-comparison'),
@@ -275,6 +275,8 @@ export const reportsApi = {
   // --- DISCOUNT IMPACT & CASH INVOICE (NEW) ---
   getDiscountImpact: (params?: any) => api.get('/reports/advanced/discount-impact', { params }),
   getCashInvoiceReport: (params?: any) => api.get('/reports/sales/cash-invoice', { params }),
+  getStockItemDetail: (params?: any) => api.get('/reports/inventory/stock-item-detail', { params }),
+  getDiscountReport: (params?: any) => api.get('/reports/inventory/discount-report', { params }),
 };
 
 // ─── Business / Settings ──────────────────────────────────────────────────────

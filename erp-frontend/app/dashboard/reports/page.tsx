@@ -75,6 +75,8 @@ const REPORTS: ReportSection[] = [
       { name: 'Available Serials',     desc: 'Available serial/batch numbers',               icon: Hash,             href: '/dashboard/reports/inventory/available-serials' },
       { name: 'Inventory Valuation',   desc: 'Total stock value at current cost',            icon: DollarSign,       href: '/dashboard/reports/advanced-inventory/inventory-valuation', badge: 'IMPROVED' },
       { name: 'Stock Movement',        desc: 'Historical log of all stock in/out',           icon: History,          href: '/dashboard/reports/advanced-inventory/stock-movement', badge: 'IMPROVED' },
+      { name: 'Item Batch / Stock Report', desc: 'Opening, In/Out, Closing qty, shade, rack & movement history', icon: Layers, href: '/dashboard/reports/inventory/stock-item-detail', badge: 'NEW' },
+      { name: 'Discount Report',       desc: 'Customer sales discounts vs supplier purchase discounts', icon: Tag,     href: '/dashboard/reports/inventory/discount-report', badge: 'NEW' },
       { name: 'Warehouse-wise Stock',  desc: 'Inventory by physical location',               icon: Boxes,            href: '/dashboard/reports/advanced-inventory/warehouse-stock' },
       { name: 'Dead Stock Analysis',   desc: 'Unsold capital & liquidation recommendations', icon: TrendingDown,     href: '/dashboard/reports/advanced-inventory/dead-stock-advanced', badge: 'CONSOLIDATED' },
       { name: 'Expiry Items',          desc: 'Monitor expiring batches',                     icon: AlertTriangle,    href: '/dashboard/reports/advanced-inventory/expiry-items' },
@@ -117,10 +119,12 @@ const REPORTS: ReportSection[] = [
     icon: Users,
     items: [
       { name: 'Customer Account Balances', desc: 'All customer ledger balances',              icon: Wallet,     href: '/dashboard/reports/customers/account-balances' },
+      { name: 'Customer Ledger',           desc: 'Account statement with debit, credit & running balance', icon: BookOpen, href: '/dashboard/reports/special/customer-ledger-report', badge: 'IMPROVED' },
       { name: 'Customer Payment History',  desc: 'Payment records from all customers',        icon: History,    href: '/dashboard/reports/customers/payment-history' },
       { name: 'Customer 360°',             desc: 'Sales, outstanding, ledger, returns & buying history per customer', icon: Compass, href: '/dashboard/reports/customers/customer-360', badge: 'NEW' },
-      { name: 'Customer Wise Item Sales',  desc: 'Products bought by each customer',          icon: ShoppingCart, href: '/dashboard/reports/special/customer-wise-item-sales' },
-      { name: 'Inv. Wise Customer',        desc: 'Which customers bought specific items',     icon: Users,      href: '/dashboard/reports/special/inventory-wise-customer-summary' },
+      { name: 'Customer Report by Item',   desc: 'Items purchased per customer with batch, shade & discount', icon: ShoppingCart, href: '/dashboard/reports/special/customer-wise-item-sales', badge: 'IMPROVED' },
+      { name: 'Item Report by Customer',   desc: 'Select an item to view all customers who bought it', icon: Users, href: '/dashboard/reports/special/inventory-wise-customer-summary', badge: 'IMPROVED' },
+      { name: 'Stock Detail & Item Detail', desc: 'Date-wise stock opening/in/out/closing & party history', icon: Package, href: '/dashboard/reports/inventory/stock-item-detail', badge: 'NEW' },
     ],
   },
   {
@@ -128,6 +132,7 @@ const REPORTS: ReportSection[] = [
     icon: Truck,
     items: [
       { name: 'Supplier Account Balances', desc: 'Supplier ledger balance sheet',             icon: Wallet,    href: '/dashboard/reports/suppliers/account-balances' },
+      { name: 'Supplier Ledger',           desc: 'Account statement with purchases, payments & running balance', icon: BookOpen, href: '/dashboard/reports/special/supplier-ledger-report', badge: 'IMPROVED' },
       { name: 'Supplier Payment History',  desc: 'Payments made to suppliers',                icon: History,   href: '/dashboard/reports/suppliers/payment-history' },
       { name: 'Supplier 360°',             desc: 'Purchase history, ledger, rate history & performance per supplier', icon: Compass, href: '/dashboard/reports/suppliers/supplier-360', badge: 'NEW' },
       { name: 'Supplier Rate Comparison',  desc: 'Compare item rates across suppliers',       icon: GitMerge,  href: '/dashboard/reports/special/supplier-rate-comparison' },

@@ -2,6 +2,7 @@ import express from 'express';
 import * as reportsController from '../controllers/reports.controller';
 import * as advancedReportsController from '../controllers/reports.advanced.controller';
 import * as specialReportsController from '../controllers/reports.special.controller';
+import * as invCustReportsController from '../controllers/reports.inventoryCustomer.controller';
 import * as todayActivityController from '../controllers/todayActivity.controller';
 import * as reconciliationController from '../controllers/reconciliation.controller';
 import { protect, checkLockedFY } from '../middlewares/auth.middleware';
@@ -31,6 +32,8 @@ router.get('/inventory/fast-moving', reportsController.getFastMovingItems as any
 router.get('/inventory/slow-moving', reportsController.getSlowMovingItems as any);
 router.get('/inventory/available-serials', reportsController.getAvailableSerials as any);
 router.get('/inventory/item-list', reportsController.getItemList as any);
+router.get('/inventory/stock-item-detail', invCustReportsController.getStockItemDetailReport as any);
+router.get('/inventory/discount-report', invCustReportsController.getDiscountReport as any);
 
 // --- SALES REPORTS ---
 router.get('/sales/aging', reportsController.getSalesAging as any);
@@ -125,7 +128,7 @@ router.get('/advanced/audit-trail', advancedReportsController.getAuditTrail as a
 router.get('/advanced/discount-impact', advancedReportsController.getDiscountImpact as any);
 
 // --- SPECIAL REPORTS ---
-router.get('/special/inventory-wise-customer-summary', specialReportsController.getInventoryWiseCustomerSummary as any);
+router.get('/special/inventory-wise-customer-summary', invCustReportsController.getItemReportByCustomer as any);
 router.get('/special/inventory-wise-supplier-summary', specialReportsController.getInventoryWiseSupplierSummary as any);
 router.get('/special/supplier-wise-bill-summary', specialReportsController.getSupplierWiseBillSummary as any);
 router.get('/special/group-wise-profit-loss', specialReportsController.getGroupWiseProfitAndLoss as any);
@@ -148,11 +151,11 @@ router.get('/special/forecast-purchase-planning', specialReportsController.getFo
 router.get('/special/forecast-sales-planning', specialReportsController.getForecastSalesPlanning as any);
 
 router.get('/special/city-wise-customer-report', specialReportsController.getCityWiseCustomerReport as any);
-router.get('/special/customer-ledger-report', specialReportsController.getCustomerLedgerReport as any);
+router.get('/special/customer-ledger-report', invCustReportsController.getCustomerLedgerDetailed as any);
 router.get('/special/customer-purchase-frequency', specialReportsController.getCustomerPurchaseFrequency as any);
 router.get('/special/top-50-customers', specialReportsController.getTop50Customers as any);
-router.get('/special/customer-wise-item-sales', specialReportsController.getCustomerWiseItemSales as any);
-router.get('/special/supplier-ledger-report', specialReportsController.getSupplierLedgerReport as any);
+router.get('/special/customer-wise-item-sales', invCustReportsController.getCustomerReportByItem as any);
+router.get('/special/supplier-ledger-report', invCustReportsController.getSupplierLedgerDetailed as any);
 router.get('/special/supplier-payment-history', specialReportsController.getSupplierPaymentHistory as any);
 router.get('/special/supplier-wise-purchase', specialReportsController.getSupplierWisePurchase as any);
 router.get('/special/supplier-rate-comparison', specialReportsController.getSupplierRateComparison as any);
