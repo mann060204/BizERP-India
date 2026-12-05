@@ -7,7 +7,7 @@ import {
 import { RefreshCw, ArrowLeft, TrendingUp, TrendingDown, AlertCircle } from 'lucide-react';
 import Link from 'next/link';
 import { reportsApi } from '../../../../../lib/erp-api';
-import { safeINR, safePctStr, safeNum, extractArray, getBillHref } from '../../../../../lib/report-utils';
+import { safeINR, safePctStr, safeNum, extractArray, getBillHref, getPartyHref } from '../../../../../lib/report-utils';
 
 const INR = safeINR;
 
@@ -161,11 +161,16 @@ export default function MarginAnalysisPage() {
                     ) : sorted.map((r: any, i: number) => {
                       const margin = r[dim.marginKey] || ((r[dim.profitKey] / (r[dim.salesKey] || 1)) * 100);
                       const billHref = dim.id === 'invoice' ? getBillHref(r, 'invoiceNumber') : null;
+                      const partyHref = !billHref && dim.id === 'customer' ? getPartyHref(r, 'customerName', 'Customers') : null;
                       return (
                         <tr key={i} className="hover:bg-slate-50">
                           <td className="px-4 py-3 font-medium">
                             {billHref ? (
                               <Link href={billHref} className="font-mono font-semibold text-indigo-600 hover:text-indigo-800 hover:underline">
+                                {r[dim.nameKey] || '—'}
+                              </Link>
+                            ) : partyHref ? (
+                              <Link href={partyHref} className="font-semibold text-indigo-600 hover:text-indigo-800 hover:underline">
                                 {r[dim.nameKey] || '—'}
                               </Link>
                             ) : (r[dim.nameKey] || '—')}

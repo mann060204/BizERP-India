@@ -1,8 +1,8 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { RefreshCw, ArrowLeft, Search, Users, IndianRupee, AlertTriangle, Package, AlertCircle, Download } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { customersApi, reportsApi } from '../../../../../lib/erp-api';
 import { safeINR, extractArray, getBillHref } from '../../../../../lib/report-utils';
 
@@ -39,8 +39,12 @@ function exportCSV(filename: string, headers: string[], rows: any[][]) {
   a.click();
 }
 
-export default function Customer360Page() {
+function Customer360Content() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const qCustomerId = searchParams.get('customerId');
+  const qCustomerName = searchParams.get('name');
+  const autoLoadedRef = useRef<string | null>(null);
   const [customers, setCustomers] = useState<any[]>([]);
   const [selected, setSelected] = useState<any>(null);
   const [ledger, setLedger] = useState<any[]>([]);
@@ -80,9 +84,54 @@ export default function Customer360Page() {
 
   const filtered = customers.filter(c =>
     (c.name || '').toLowerCase().includes(search.toLowerCase()) ||
-    (c.phone || '').includes(search) ||
+    (c.mobile || c.phone || '').includes(search) ||
     (c.city || '').toLowerCase().includes(search.toLowerCase())
   );
+
+  useEffect(() => {
+    const queryKey = qCustomerId ? `id:${qCustomerId}` : qCustomerName ? `name:${qCustomerName}` : null;
+    if (!queryKey || autoLoadedRef.current === queryKey) return;
+
+    if (qCustomerId) {
+      const match = customers.find(c => String(c._id) === String(qCustomerId));
+      if (match) {
+        autoLoadedRef.current = queryKey;
+        loadCustomerDetail(match);
+        return;
+      }
+      if (!loadingCustomers) {
+        autoLoadedRef.current = queryKey;
+        customersApi.get(qCustomerId).then(res => {
+          const cust = (res as any)?.data?.customer || (res as any)?.data;
+          if (cust?._id) {
+            setCustomers(prev => prev.some(x => x._id === cust._id) ? prev : [cust, ...prev]);
+            loadCustomerDetail(cust);
+          }
+        }).catch(console.error);
+      }
+      return;
+    }
+
+    if (qCustomerName && customers.length > 0) {
+      const target = qCustomerName.trim().toLowerCase();
+      const exact = customers.find(c => (c.name || '').trim().toLowerCase() === target)
+        || customers.find(c => (c.name || '').trim().toLowerCase().includes(target));
+      if (exact) {
+        autoLoadedRef.current = queryKey;
+        loadCustomerDetail(exact);
+      } else if (!loadingCustomers) {
+        autoLoadedRef.current = queryKey;
+        customersApi.list({ search: qCustomerName, limit: 10 }).then(res => {
+          const list = (res as any)?.data?.customers || (res as any)?.data || [];
+          const found = list[0];
+          if (found?._id) {
+            setCustomers(prev => prev.some(x => x._id === found._id) ? prev : [found, ...prev]);
+            loadCustomerDetail(found);
+          }
+        }).catch(console.error);
+      }
+    }
+  }, [qCustomerId, qCustomerName, customers, loadingCustomers, loadCustomerDetail]);
 
   const safeInvoices = Array.isArray(invoices) ? invoices : [];
   const safeLedger = Array.isArray(ledger) ? ledger : [];
@@ -453,5 +502,13 @@ export default function Customer360Page() {
         </div>
       </main>
     </div>
+  );
+}
+
+export default function Customer360Page() {
+  return (
+    <Suspense fallback={<div className="flex items-center justify-center min-h-screen text-slate-400 text-sm">Loading Customer 360°...</div>}>
+      <Customer360Content />
+    </Suspense>
   );
 }

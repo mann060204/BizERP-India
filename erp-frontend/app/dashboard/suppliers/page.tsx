@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Topbar from '../../../components/layout/Topbar';
 import { suppliersApi } from '../../../lib/erp-api';
@@ -124,10 +125,26 @@ export default function SuppliersPage() {
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-3">
                           <div className="w-8 h-8 rounded-lg bg-orange-400/20 flex items-center justify-center text-orange-600 text-orange-400 font-bold">{s.name.charAt(0).toUpperCase()}</div>
-                          <span className="text-slate-900 font-medium">{s.name}</span>
+                          <Link
+                            href={`/dashboard/reports/suppliers/supplier-360?supplierId=${s._id}`}
+                            className="text-slate-900 font-medium hover:text-indigo-600 hover:underline transition"
+                            title="Open Supplier 360° Report"
+                          >
+                            {s.name}
+                          </Link>
                         </div>
                       </td>
-                      <td className="px-5 py-4 text-slate-600">{s.mobile || '—'}</td>
+                      <td className="px-5 py-4 text-slate-600">
+                        {s.mobile ? (
+                          <Link
+                            href={`/dashboard/reports/suppliers/supplier-360?supplierId=${s._id}`}
+                            className="text-slate-700 hover:text-indigo-600 hover:underline transition"
+                            title="Open Supplier 360° Report"
+                          >
+                            {s.mobile}
+                          </Link>
+                        ) : '—'}
+                      </td>
                       <td className="px-5 py-4 text-slate-600">{s.email || '—'}</td>
                       <td className="px-5 py-4 text-slate-600 font-mono text-xs">{s.gstin || '—'}</td>
                       <td className="px-5 py-4 text-slate-600">{[s.address?.city, s.address?.state].filter(Boolean).join(', ') || '—'}</td>

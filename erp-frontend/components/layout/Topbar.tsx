@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { LogOut, Loader2, CalendarDays, Bell, AlertTriangle, Clock } from 'lucide-react';
 import { useAppSelector, useAppDispatch } from '../../hooks/useRedux';
 import { logout } from '../../store/slices/authSlice';
-import { businessApi, financialYearApi, purchasesApi } from '../../lib/erp-api';
+import { businessApi, financialYearApi, purchasesApi, invoicesApi } from '../../lib/erp-api';
 import toast from 'react-hot-toast';
 import FinancialYearDropdown from './FinancialYearDropdown';
 import QuickPaymentModal from '../../app/dashboard/components/QuickPaymentModal';
@@ -18,16 +18,23 @@ export default function Topbar({ title }: { title?: string }) {
   const [businessName, setBusinessName] = useState('My Business');
   const [currentTime, setCurrentTime] = useState<Date | null>(null);
 
-  // Persistent purchase payment due notifications (cannot be dismissed until paid)
+  // Persistent payment due notifications (Customers & Suppliers — cannot be dismissed until paid)
   const [dueAlerts, setDueAlerts] = useState<any[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
   const [payTarget, setPayTarget] = useState<any>(null);
+  const [payMode, setPayMode] = useState<'IN' | 'OUT'>('OUT');
   const notifRef = useRef<HTMLDivElement>(null);
 
   const fetchDueAlerts = useCallback(() => {
-    purchasesApi.dueAlerts()
-      .then(res => setDueAlerts(res.data?.dueAlerts || []))
-      .catch(() => {});
+    Promise.all([
+      invoicesApi.dueAlerts().catch(() => ({ data: { dueAlerts: [] } })),
+      purchasesApi.dueAlerts().catch(() => ({ data: { dueAlerts: [] } })),
+    ]).then(([custRes, suppRes]) => {
+      const custs = (custRes.data?.dueAlerts || []).map((c: any) => ({ ...c, _partyType: 'customer' }));
+      const supps = (suppRes.data?.dueAlerts || []).map((s: any) => ({ ...s, _partyType: 'supplier' }));
+      const combined = [...custs, ...supps].sort((a, b) => Math.abs(a.daysLeft) - Math.abs(b.daysLeft) || b.balance - a.balance);
+      setDueAlerts(combined);
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -117,19 +124,19 @@ export default function Topbar({ title }: { title?: string }) {
 
       {/* Right */}
       <div className="flex items-center gap-3">
-        {/* Persistent Purchase Due Notifications Bell */}
+        {/* Persistent Customer & Purchase Due Notifications Bell */}
         <div className="relative" ref={notifRef}>
           <button
             type="button"
             onClick={() => setNotifOpen(o => !o)}
-            aria-label={`Purchase payment due notifications (${dueAlerts.length})`}
+            aria-label={`Payment due notifications (${dueAlerts.length})`}
             aria-expanded={notifOpen}
             className={`relative p-2 rounded-xl border transition ${
               dueAlerts.length > 0
                 ? 'bg-red-50 border-red-200 text-red-600 hover:bg-red-100'
                 : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'
             }`}
-            title={dueAlerts.length > 0 ? `${dueAlerts.length} purchase payment(s) due` : 'No purchase payments due today'}
+            title={dueAlerts.length > 0 ? `${dueAlerts.length} payment(s) due` : 'No payments due today'}
           >
             <Bell className="w-4 h-4" />
             {dueAlerts.length > 0 && (
@@ -143,8 +150,8 @@ export default function Topbar({ title }: { title?: string }) {
             <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl z-50 overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-bold text-slate-900">Purchase Payment Due Alerts</p>
-                  <p className="text-[10px] text-slate-500">Persistent until paid in full (cannot be dismissed)</p>
+                  <p className="text-xs font-bold text-slate-900">Customer &amp; Supplier Due Alerts</p>
+                  <p className="text-[10px] text-slate-500">Persistent until paid in full</p>
                 </div>
                 {dueAlerts.length > 0 && (
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700">
@@ -156,25 +163,39 @@ export default function Topbar({ title }: { title?: string }) {
               <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
                 {dueAlerts.length === 0 ? (
                   <div className="p-6 text-center text-xs text-slate-500">
-                    No purchase payments due today or overdue.
+                    No customer or supplier payments due today or overdue.
                   </div>
-                ) : dueAlerts.map((b: any) => (
-                  <div key={b._id} className="p-3.5 hover:bg-slate-50 transition flex items-start justify-between gap-3">
+                ) : dueAlerts.map((b: any) => {
+                  const isCust = b._partyType === 'customer';
+                  const partyName = isCust ? b.customerName : b.supplierName;
+                  const partyId = isCust ? b.customerId : b.supplierId;
+                  const partyHref = isCust
+                    ? (partyId ? `/dashboard/reports/customers/customer-360?customerId=${partyId}` : `/dashboard/reports/customers/customer-360?name=${encodeURIComponent(partyName || '')}`)
+                    : (partyId ? `/dashboard/reports/suppliers/supplier-360?supplierId=${partyId}` : `/dashboard/reports/suppliers/supplier-360?name=${encodeURIComponent(partyName || '')}`);
+                  const billHref = isCust ? `/dashboard/sales/${b._id}/edit` : `/dashboard/purchases/${b._id}/edit`;
+                  const billNo = isCust ? b.invoiceNumber : b.billNumber;
+                  return (
+                  <div key={`${b._partyType}-${b._id}`} className="p-3.5 hover:bg-slate-50 transition flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         {b.daysLeft < 0
                           ? <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0" />
                           : <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
-                        <p className="text-xs font-bold text-slate-900 truncate">{b.supplierName}</p>
+                        <span className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded ${isCust ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
+                          {isCust ? 'Customer' : 'Supplier'}
+                        </span>
+                        <Link href={partyHref} onClick={() => setNotifOpen(false)} className="text-xs font-bold text-slate-900 hover:text-indigo-600 hover:underline truncate">
+                          {partyName}
+                        </Link>
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Bill{' '}
+                        {isCust ? 'Inv' : 'Bill'}{' '}
                         <Link
-                          href={`/dashboard/purchases/${b._id}/edit`}
+                          href={billHref}
                           onClick={() => setNotifOpen(false)}
                           className="font-mono font-semibold text-indigo-600 hover:text-indigo-800 hover:underline"
                         >
-                          {b.billNumber}
+                          {billNo}
                         </Link>{' '}
                         • Due {new Date(b.dueDate).toLocaleDateString('en-IN')}
                       </p>
@@ -195,18 +216,22 @@ export default function Topbar({ title }: { title?: string }) {
                       type="button"
                       onClick={() => {
                         setNotifOpen(false);
-                        if (b.supplier) {
+                        if (isCust && b.customer) {
+                          setPayMode('IN');
+                          setPayTarget(b);
+                        } else if (!isCust && b.supplier) {
+                          setPayMode('OUT');
                           setPayTarget(b);
                         } else {
-                          router.push(`/dashboard/purchases/${b._id}/edit`);
+                          router.push(billHref);
                         }
                       }}
-                      className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold shrink-0 transition"
+                      className={`px-2.5 py-1.5 rounded-lg text-white text-[11px] font-bold shrink-0 transition ${isCust ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}
                     >
-                      Pay Now
+                      {isCust ? 'Receive' : 'Pay Now'}
                     </button>
                   </div>
-                ))}
+                );})}
               </div>
             </div>
           )}
@@ -289,8 +314,8 @@ export default function Topbar({ title }: { title?: string }) {
       )}
       {payTarget && (
         <QuickPaymentModal
-          mode="OUT"
-          initialEntity={payTarget.supplier}
+          mode={payMode}
+          initialEntity={payTarget.customer || payTarget.supplier}
           initialBill={payTarget}
           onSuccess={fetchDueAlerts}
           onClose={() => setPayTarget(null)}

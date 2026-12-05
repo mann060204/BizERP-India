@@ -210,6 +210,10 @@ export default function DashboardPage() {
   const [dueAlerts, setDueAlerts] = useState<any[]>([]);
   const [allPendingBills, setAllPendingBills] = useState<any[]>([]);
   const [dueSummary, setDueSummary] = useState<any>(null);
+  const [customerDueAlerts, setCustomerDueAlerts] = useState<any[]>([]);
+  const [allPendingInvoices, setAllPendingInvoices] = useState<any[]>([]);
+  const [customerDueSummary, setCustomerDueSummary] = useState<any>(null);
+  const [dueBannerTab, setDueBannerTab] = useState<'today' | 'overdue'>('today');
   const [dueLoading, setDueLoading] = useState(true);
 
   const loadPendingAndDue = useCallback(() => {
@@ -219,12 +223,16 @@ export default function DashboardPage() {
       dashboardApi.customerPending().catch(() => ({ data: [] })),
       dashboardApi.supplierPending().catch(() => ({ data: [] })),
       purchasesApi.dueAlerts().catch(() => ({ data: { dueAlerts: [], allPendingBills: [], summary: null } })),
-    ]).then(([cust, supp, dueRes]) => {
+      invoicesApi.dueAlerts().catch(() => ({ data: { dueAlerts: [], allPendingBills: [], summary: null } })),
+    ]).then(([cust, supp, dueRes, custDueRes]) => {
       setPendingCustomers(cust.data || []);
       setPendingSuppliers(supp.data || []);
       setDueAlerts(dueRes.data?.dueAlerts || []);
       setAllPendingBills(dueRes.data?.allPendingBills || []);
       setDueSummary(dueRes.data?.summary || null);
+      setCustomerDueAlerts(custDueRes.data?.dueAlerts || []);
+      setAllPendingInvoices(custDueRes.data?.allPendingBills || []);
+      setCustomerDueSummary(custDueRes.data?.summary || null);
     }).finally(() => {
       setPendingLoading(false);
       setDueLoading(false);
@@ -394,57 +402,174 @@ export default function DashboardPage() {
           {/* LEFT: KPIs + Charts (main area) */}
           <div className="flex-1 min-w-0 space-y-4">
 
-            {/* Persistent Purchase Payment Due Banner (cannot be dismissed until paid) */}
-            {dueAlerts.length > 0 && (
-              <div className="rounded-2xl p-4 bg-gradient-to-r from-red-50 via-amber-50 to-red-50 border border-red-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-red-100 text-red-700 flex items-center justify-center shrink-0">
-                    <Bell className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-sm font-bold text-red-900">
-                        Purchase Payment Due Alert ({dueAlerts.length} {dueAlerts.length === 1 ? 'Bill' : 'Bills'})
-                      </h3>
-                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-red-600 text-white">
-                        Active Until Paid
-                      </span>
+            {/* Unified Today's Due Date & Persistent Due Bills Panel (Customers + Suppliers) */}
+            {(dueAlerts.length > 0 || customerDueAlerts.length > 0) && (() => {
+              const taggedCustomers = customerDueAlerts.map((c: any) => ({ ...c, _partyType: 'customer' }));
+              const taggedSuppliers = dueAlerts.map((s: any) => ({ ...s, _partyType: 'supplier' }));
+              const combined = [...taggedCustomers, ...taggedSuppliers].sort((a, b) => a.daysLeft - b.daysLeft || b.balance - a.balance);
+              const todayDue = combined.filter(x => x.daysLeft === 0);
+              const overdueList = combined.filter(x => x.daysLeft < 0);
+              const activeRows = dueBannerTab === 'today' ? todayDue : overdueList;
+
+              return (
+                <div className="rounded-2xl p-4 bg-gradient-to-r from-red-50/90 via-amber-50/90 to-red-50/90 border border-red-200 shadow-sm space-y-3">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-red-100 text-red-700 flex items-center justify-center shrink-0">
+                        <Bell className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-sm font-bold text-red-950">
+                            Today&apos;s Due Date — Customer &amp; Supplier Pending Bills
+                          </h3>
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-red-600 text-white">
+                            Active Until Paid
+                          </span>
+                        </div>
+                        <p className="text-xs text-red-900/80 mt-0.5">
+                          <strong>{todayDue.length}</strong> due today ({todayDue.filter(x => x._partyType === 'customer').length} Customer • {todayDue.filter(x => x._partyType === 'supplier').length} Supplier)
+                          {' • '}
+                          <strong>{overdueList.length}</strong> overdue ({overdueList.filter(x => x._partyType === 'customer').length} Customer • {overdueList.filter(x => x._partyType === 'supplier').length} Supplier)
+                        </p>
+                      </div>
                     </div>
-                    <p className="text-xs text-red-800 mt-0.5">
-                      {dueSummary?.dueTodayCount > 0 && <strong>{dueSummary.dueTodayCount} due today</strong>}
-                      {dueSummary?.dueTodayCount > 0 && dueSummary?.overdueCount > 0 && ' • '}
-                      {dueSummary?.overdueCount > 0 && <strong>{dueSummary.overdueCount} overdue</strong>}
-                      {' — '}Total unpaid alert balance: <strong>{renderAmount(dueSummary?.totalAlertAmount || 0)}</strong>
-                    </p>
+
+                    <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setDueBannerTab('today')}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition border ${
+                          dueBannerTab === 'today'
+                            ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-amber-50'
+                        }`}
+                      >
+                        Today&apos;s Due ({todayDue.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDueBannerTab('overdue')}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition border ${
+                          dueBannerTab === 'overdue'
+                            ? 'bg-red-600 text-white border-red-600 shadow-sm'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-red-50'
+                        }`}
+                      >
+                        Overdue ({overdueList.length})
+                      </button>
+                      <Link
+                        href="/dashboard/reports/financial/outstanding-receivables"
+                        className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-indigo-700 hover:bg-indigo-50 text-xs font-semibold transition"
+                      >
+                        Receivables
+                      </Link>
+                      <Link
+                        href="/dashboard/reports/financial/outstanding-payables"
+                        className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold transition"
+                      >
+                        Payables
+                      </Link>
+                    </div>
                   </div>
+
+                  {activeRows.length === 0 ? (
+                    <div className="bg-white/80 border border-amber-200/80 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-700">
+                        {dueBannerTab === 'today'
+                          ? 'No customer or supplier bills have a due date matching today.'
+                          : 'No overdue customer or supplier bills pending.'}
+                      </span>
+                      {dueBannerTab === 'today' && overdueList.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setDueBannerTab('overdue')}
+                          className="text-xs font-bold text-red-700 hover:underline"
+                        >
+                          View {overdueList.length} Overdue Bills →
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="bg-white/95 rounded-xl border border-red-100 overflow-x-auto max-h-56">
+                      <table className="w-full text-xs">
+                        <thead className="sticky top-0 bg-slate-50 border-b border-slate-100 z-10">
+                          <tr>
+                            <th className="text-left py-2 px-3 text-[10px] font-bold uppercase text-slate-500">Type</th>
+                            <th className="text-left py-2 px-3 text-[10px] font-bold uppercase text-slate-500">Customer / Supplier</th>
+                            <th className="text-left py-2 px-3 text-[10px] font-bold uppercase text-slate-500">Bill / Invoice #</th>
+                            <th className="text-left py-2 px-3 text-[10px] font-bold uppercase text-slate-500">Bill Date</th>
+                            <th className="text-left py-2 px-3 text-[10px] font-bold uppercase text-slate-500">Due Date</th>
+                            <th className="text-center py-2 px-3 text-[10px] font-bold uppercase text-slate-500">Status</th>
+                            <th className="text-right py-2 px-3 text-[10px] font-bold uppercase text-slate-500">Pending</th>
+                            <th className="text-right py-2 px-3 text-[10px] font-bold uppercase text-slate-500">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {activeRows.map((item: any) => {
+                            const isCust = item._partyType === 'customer';
+                            const partyName = isCust ? item.customerName : item.supplierName;
+                            const partyId = isCust ? item.customerId : item.supplierId;
+                            const partyHref = isCust
+                              ? (partyId ? `/dashboard/reports/customers/customer-360?customerId=${partyId}` : `/dashboard/reports/customers/customer-360?name=${encodeURIComponent(partyName || '')}`)
+                              : (partyId ? `/dashboard/reports/suppliers/supplier-360?supplierId=${partyId}` : `/dashboard/reports/suppliers/supplier-360?name=${encodeURIComponent(partyName || '')}`);
+                            const billHref = isCust ? `/dashboard/sales/${item._id}/edit` : `/dashboard/purchases/${item._id}/edit`;
+                            const billNo = isCust ? item.invoiceNumber : item.billNumber;
+                            const billDt = isCust ? item.invoiceDate : item.billDate;
+                            return (
+                              <tr key={`${item._partyType}-${item._id}`} className="hover:bg-slate-50/80 transition">
+                                <td className="py-2 px-3">
+                                  <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${isCust ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}`}>
+                                    {isCust ? 'Customer' : 'Supplier'}
+                                  </span>
+                                </td>
+                                <td className="py-2 px-3 font-semibold">
+                                  <Link href={partyHref} className="text-slate-800 hover:text-indigo-600 hover:underline">
+                                    {partyName}
+                                  </Link>
+                                </td>
+                                <td className="py-2 px-3 font-mono font-semibold">
+                                  <Link href={billHref} className="text-indigo-600 hover:text-indigo-800 hover:underline">
+                                    {billNo}
+                                  </Link>
+                                </td>
+                                <td className="py-2 px-3 text-slate-500">{billDt ? new Date(billDt).toLocaleDateString('en-IN') : '—'}</td>
+                                <td className="py-2 px-3 text-slate-600">{new Date(item.dueDate).toLocaleDateString('en-IN')}</td>
+                                <td className="py-2 px-3 text-center">
+                                  <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${item.daysLeft < 0 ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}>
+                                    {item.dueLabel}
+                                  </span>
+                                </td>
+                                <td className="py-2 px-3 text-right font-bold text-slate-900">{renderAmount(item.balance)}</td>
+                                <td className="py-2 px-3 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (isCust && item.customer) {
+                                        setPayBillTarget(item);
+                                        setPaymentModalMode('IN');
+                                      } else if (!isCust && item.supplier) {
+                                        setPayBillTarget(item);
+                                        setPaymentModalMode('OUT');
+                                      } else {
+                                        router.push(billHref);
+                                      }
+                                    }}
+                                    className={`px-2.5 py-1 rounded-lg text-white text-[11px] font-bold transition ${isCust ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}
+                                  >
+                                    {isCust ? 'Receive' : 'Pay'}
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <Link
-                    href="/dashboard/reports/financial/outstanding-payables"
-                    className="px-3 py-2 rounded-xl bg-white border border-red-200 text-red-800 hover:bg-red-100 text-xs font-semibold transition"
-                  >
-                    View Payables Report
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const first = dueAlerts[0];
-                      if (first?.supplier) {
-                        setPayBillTarget(first);
-                        setPaymentModalMode('OUT');
-                      } else if (first?._id) {
-                        router.push(`/dashboard/purchases/${first._id}/edit`);
-                      } else {
-                        setPaymentModalMode('OUT');
-                      }
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition shadow-sm"
-                  >
-                    Pay Due Bill
-                  </button>
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* KPI Strip */}
             {kpiLoading
@@ -702,7 +827,11 @@ export default function DashboardPage() {
                           {pendingCustomers.map((c, i) => (
                             <tr key={c._id} className="border-b border-slate-50 hover:bg-slate-50 transition">
                               <td className="py-1.5 px-2 text-slate-400">{i + 1}</td>
-                              <td className="py-1.5 px-2 font-semibold text-slate-700">{c.name}</td>
+                              <td className="py-1.5 px-2 font-semibold">
+                                <Link href={`/dashboard/reports/customers/customer-360?customerId=${c._id}`} className="text-slate-700 hover:text-indigo-600 hover:underline">
+                                  {c.name}
+                                </Link>
+                              </td>
                               <td className={`py-1.5 px-2 text-right font-bold ${formatAccountingBalance(c.currentBalance, 'customer').colorClass}`}>{formatAccountingBalance(c.currentBalance, 'customer').text}</td>
                             </tr>
                           ))}
@@ -740,7 +869,11 @@ export default function DashboardPage() {
                           {pendingSuppliers.map((s, i) => (
                             <tr key={s._id} className="border-b border-slate-50 hover:bg-slate-50 transition">
                               <td className="py-1.5 px-2 text-slate-400">{i + 1}</td>
-                              <td className="py-1.5 px-2 font-semibold text-slate-700">{s.name}</td>
+                              <td className="py-1.5 px-2 font-semibold">
+                                <Link href={`/dashboard/reports/suppliers/supplier-360?supplierId=${s._id}`} className="text-slate-700 hover:text-indigo-600 hover:underline">
+                                  {s.name}
+                                </Link>
+                              </td>
                               <td className={`py-1.5 px-2 text-right font-bold ${formatAccountingBalance(s.currentBalance, 'supplier').colorClass}`}>{formatAccountingBalance(s.currentBalance, 'supplier').text}</td>
                             </tr>
                           ))}
@@ -758,7 +891,81 @@ export default function DashboardPage() {
                   )}
               </ChartCard>
 
-              {/* Purchase Payment Due Schedule (with Days Left) */}
+              {/* Customer Payment Due Schedule (with Days Left Timer & Invoice Date) */}
+              <ChartCard span={2} title="Customer Payment Due Dates & Days Left" icon={<Clock className="w-5 h-5 text-indigo-500" />} filter={null} loading={dueLoading}>
+                {allPendingInvoices.length === 0 ? (
+                  <div className="flex items-center gap-2 p-3 rounded-lg" style={{ background: 'var(--success-light)', border: '0.5px solid var(--success)' }}>
+                    <span className="text-xs font-medium" style={{ color: 'var(--success)' }}>✓ No unpaid customer invoices with pending dues!</span>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto overflow-y-auto max-h-80">
+                    <table className="w-full text-xs">
+                      <thead className="sticky top-0 bg-white shadow-sm z-10">
+                        <tr className="border-b border-slate-100">
+                          <th className="text-left py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Invoice #</th>
+                          <th className="text-left py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Customer</th>
+                          <th className="text-left py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Bill Date</th>
+                          <th className="text-left py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Due Date</th>
+                          <th className="text-center py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Days Left</th>
+                          <th className="text-right py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Pending</th>
+                          <th className="text-right py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {allPendingInvoices.map((inv: any) => (
+                          <tr key={inv._id} className={`border-b border-slate-50 transition ${inv.daysLeft <= 0 ? 'bg-amber-50/40 hover:bg-amber-50/70' : 'hover:bg-slate-50'}`}>
+                            <td className="py-2 px-2 font-mono font-semibold">
+                              <Link href={`/dashboard/sales/${inv._id}/edit`} className="text-indigo-600 hover:text-indigo-800 hover:underline">
+                                {inv.invoiceNumber}
+                              </Link>
+                            </td>
+                            <td className="py-2 px-2 font-semibold">
+                              <Link
+                                href={inv.customerId ? `/dashboard/reports/customers/customer-360?customerId=${inv.customerId}` : `/dashboard/reports/customers/customer-360?name=${encodeURIComponent(inv.customerName || '')}`}
+                                className="text-slate-700 hover:text-indigo-600 hover:underline"
+                              >
+                                {inv.customerName}
+                              </Link>
+                            </td>
+                            <td className="py-2 px-2 text-slate-500">{inv.invoiceDate ? new Date(inv.invoiceDate).toLocaleDateString('en-IN') : '—'}</td>
+                            <td className="py-2 px-2 text-slate-600">{new Date(inv.dueDate).toLocaleDateString('en-IN')}</td>
+                            <td className="py-2 px-2 text-center">
+                              <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                inv.daysLeft < 0
+                                  ? 'bg-red-100 text-red-700 border border-red-200'
+                                  : inv.daysLeft === 0
+                                    ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              }`}>
+                                {inv.dueLabel}
+                              </span>
+                            </td>
+                            <td className="py-2 px-2 text-right font-bold text-indigo-700">{renderAmount(inv.balance)}</td>
+                            <td className="py-2 px-2 text-right">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (inv.customer) {
+                                    setPayBillTarget(inv);
+                                    setPaymentModalMode('IN');
+                                  } else {
+                                    router.push(`/dashboard/sales/${inv._id}/edit`);
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition"
+                              >
+                                Receive
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </ChartCard>
+
+              {/* Purchase Payment Due Schedule (with Days Left & Purchase Date) */}
               <ChartCard span={2} title="Purchase Payment Due Dates & Days Left" icon={<Clock className="w-5 h-5 text-rose-500" />} filter={null} loading={dueLoading}>
                 {allPendingBills.length === 0 ? (
                   <div className="flex items-center gap-2 p-3 rounded-lg" style={{ background: 'var(--success-light)', border: '0.5px solid var(--success)' }}>
@@ -771,6 +978,7 @@ export default function DashboardPage() {
                         <tr className="border-b border-slate-100">
                           <th className="text-left py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Bill #</th>
                           <th className="text-left py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Supplier</th>
+                          <th className="text-left py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Purchase Date</th>
                           <th className="text-left py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Due Date</th>
                           <th className="text-center py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Days Left</th>
                           <th className="text-right py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Balance</th>
@@ -785,7 +993,15 @@ export default function DashboardPage() {
                                 {b.billNumber}
                               </Link>
                             </td>
-                            <td className="py-2 px-2 font-semibold text-slate-700">{b.supplierName}</td>
+                            <td className="py-2 px-2 font-semibold">
+                              <Link
+                                href={b.supplierId ? `/dashboard/reports/suppliers/supplier-360?supplierId=${b.supplierId}` : `/dashboard/reports/suppliers/supplier-360?name=${encodeURIComponent(b.supplierName || '')}`}
+                                className="text-slate-700 hover:text-indigo-600 hover:underline"
+                              >
+                                {b.supplierName}
+                              </Link>
+                            </td>
+                            <td className="py-2 px-2 text-slate-500">{b.billDate ? new Date(b.billDate).toLocaleDateString('en-IN') : '—'}</td>
                             <td className="py-2 px-2 text-slate-600">{new Date(b.dueDate).toLocaleDateString('en-IN')}</td>
                             <td className="py-2 px-2 text-center">
                               <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
@@ -966,7 +1182,7 @@ export default function DashboardPage() {
       {paymentModalMode && (
         <QuickPaymentModal
           mode={paymentModalMode}
-          initialEntity={payBillTarget?.supplier}
+          initialEntity={payBillTarget?.customer || payBillTarget?.supplier}
           initialBill={payBillTarget}
           onSuccess={loadPendingAndDue}
           onClose={() => { setPaymentModalMode(null); setPayBillTarget(null); }}
@@ -1079,7 +1295,27 @@ function KpiModal({ kpi, onClose }: { kpi: any; onClose: () => void }) {
             ) : (
               <p className="font-semibold text-slate-800">{item.invoiceNumber || item.billNumber}</p>
             )}
-            <p className="text-xs text-slate-500">{item.customerId?.name || item.supplierId?.name || 'Walk-in'} • {new Date(item.invoiceDate || item.billDate).toLocaleDateString()}</p>
+            <p className="text-xs text-slate-500">
+              {item.customerId?.name ? (
+                <Link
+                  href={`/dashboard/reports/customers/customer-360?customerId=${item.customerId?._id || item.customerId}`}
+                  onClick={onClose}
+                  className="hover:text-indigo-600 hover:underline font-medium"
+                >
+                  {item.customerId.name}
+                </Link>
+              ) : item.supplierId?.name ? (
+                <Link
+                  href={`/dashboard/reports/suppliers/supplier-360?supplierId=${item.supplierId?._id || item.supplierId}`}
+                  onClick={onClose}
+                  className="hover:text-indigo-600 hover:underline font-medium"
+                >
+                  {item.supplierId.name}
+                </Link>
+              ) : 'Walk-in'}
+              {' • '}
+              {new Date(item.invoiceDate || item.billDate).toLocaleDateString()}
+            </p>
           </div>
           <div className="text-right">
             <p className="font-bold text-slate-900">{fmtFull(item.grandTotal)}</p>

@@ -665,3 +665,76 @@ export const getSalesSummary = async (req: AuthRequest, res: Response): Promise<
     });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
 };
+
+// GET /api/v1/invoices/due-alerts
+// Returns persistent due alerts for unpaid/partial customer invoices whose dueDate <= today,
+// plus all pending invoices with invoiceDate, dueDate, and daysLeft timer.
+export const getInvoiceDueAlerts = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const businessId = req.user!.businessId;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const invoices = await Invoice.find({
+      businessId,
+      status: { $nin: ['paid', 'cancelled', 'draft'] },
+      balance: { $gt: 0.05 },
+    })
+      .populate('customerId', 'name mobile currentBalance')
+      .sort({ dueDate: 1, invoiceDate: 1 })
+      .lean();
+
+    const mapped = invoices.map((inv: any) => {
+      const effectiveDue = inv.dueDate ? new Date(inv.dueDate) : new Date(inv.invoiceDate);
+      const dueMid = new Date(effectiveDue);
+      dueMid.setHours(0, 0, 0, 0);
+      const daysLeft = Math.round((dueMid.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      const dueStatus = daysLeft < 0 ? 'overdue' : daysLeft === 0 ? 'due_today' : 'upcoming';
+      const dueLabel =
+        daysLeft < 0
+          ? `Overdue by ${Math.abs(daysLeft)} day${Math.abs(daysLeft) === 1 ? '' : 's'}`
+          : daysLeft === 0
+            ? 'Due Today'
+            : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`;
+
+      return {
+        _id: inv._id,
+        invoiceNumber: inv.invoiceNumber,
+        invoiceDate: inv.invoiceDate,
+        dueDate: effectiveDue,
+        customerId: inv.customerId?._id || inv.customerId || null,
+        customer: inv.customerId && typeof inv.customerId === 'object' ? inv.customerId : null,
+        customerName: inv.customerId?.name || inv.customerSnapshot?.name || 'Walk-in Customer',
+        customerMobile: inv.customerId?.mobile || inv.customerSnapshot?.mobile || inv.contactNo || '',
+        grandTotal: inv.grandTotal || 0,
+        amountReceived: inv.amountReceived || 0,
+        balance: inv.balance || 0,
+        status: inv.status,
+        daysLeft,
+        dueStatus,
+        dueLabel,
+      };
+    });
+
+    const dueAlerts = mapped.filter(b => b.daysLeft <= 0);
+    const dueTodayBills = dueAlerts.filter(b => b.daysLeft === 0);
+    const overdueBills = dueAlerts.filter(b => b.daysLeft < 0);
+
+    res.json({
+      dueAlerts,
+      dueTodayAlerts: dueTodayBills,
+      overdueAlerts: overdueBills,
+      allPendingBills: mapped,
+      summary: {
+        dueTodayCount: dueTodayBills.length,
+        overdueCount: overdueBills.length,
+        dueTodayAmount: dueTodayBills.reduce((s, b) => s + b.balance, 0),
+        overdueAmount: overdueBills.reduce((s, b) => s + b.balance, 0),
+        totalAlertCount: dueAlerts.length,
+        totalAlertAmount: dueAlerts.reduce((s, b) => s + b.balance, 0),
+        totalPendingCount: mapped.length,
+        totalPendingAmount: mapped.reduce((s, b) => s + b.balance, 0),
+      },
+    });
+  } catch (e: any) { res.status(500).json({ message: e.message }); }
+};

@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, ArrowLeft, Banknote, AlertCircle, Download } from 'lucide-react';
 import Link from 'next/link';
 import { reportsApi } from '../../../../../lib/erp-api';
-import { safeINR, safePctStr, safeNum, safeDate, getPresetRange, formatDateForAPI, currentFYStart, extractArray } from '../../../../../lib/report-utils';
+import { safeINR, safePctStr, safeNum, safeDate, getPresetRange, formatDateForAPI, currentFYStart, extractArray, getPartyHref } from '../../../../../lib/report-utils';
 
 const STATUS_COLORS: Record<string, string> = {
   paid: 'bg-emerald-50 text-emerald-700',
@@ -247,7 +247,16 @@ export default function CashInvoiceReportPage() {
                           ) : (r.invoiceNumber || '—')}
                         </td>
                         <td className="px-4 py-2.5 text-slate-500 text-xs whitespace-nowrap">{safeDate(r.invoiceDate)}</td>
-                        <td className="px-4 py-2.5 font-medium max-w-[160px] truncate">{r.customerName || 'Cash Customer'}</td>
+                        <td className="px-4 py-2.5 font-medium max-w-[160px] truncate">
+                          {(() => {
+                            const partyHref = getPartyHref(r, 'customerName', 'Sales');
+                            return partyHref ? (
+                              <Link href={partyHref} className="text-slate-900 hover:text-indigo-600 hover:underline">
+                                {r.customerName}
+                              </Link>
+                            ) : (r.customerName || 'Cash Customer');
+                          })()}
+                        </td>
                         <td className="px-4 py-2.5 text-center">
                           <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">{r.invoiceType}</span>
                         </td>

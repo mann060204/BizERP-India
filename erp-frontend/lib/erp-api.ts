@@ -36,6 +36,7 @@ export const invoicesApi = {
   cancel: (id: string) => api.delete(`/invoices/${id}`),
   hardDelete: (id: string) => api.delete(`/invoices/${id}/hard`),
   summary: (params?: any) => api.get('/invoices/analytics/summary', { params }),
+  dueAlerts: () => api.get('/invoices/due-alerts'),
   getNextNumber: (type: 'GST' | 'NON-GST') => api.get('/invoices/next-number', { params: { type } }),
   getLastPrice: (customerId: string, productId: string) => api.get('/invoices/last-price', { params: { customerId, productId } }),
 };

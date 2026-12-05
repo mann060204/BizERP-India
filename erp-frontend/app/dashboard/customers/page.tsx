@@ -114,10 +114,26 @@ export default function CustomersPage() {
                           ) : (
                             <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center text-slate-900 text-xs font-bold">{c.name.charAt(0).toUpperCase()}</div>
                           )}
-                          <span className="text-slate-900 font-medium">{c.name}</span>
+                          <Link
+                            href={`/dashboard/reports/customers/customer-360?customerId=${c._id}`}
+                            className="text-slate-900 font-medium hover:text-indigo-600 hover:underline transition"
+                            title="Open Customer 360° Report"
+                          >
+                            {c.name}
+                          </Link>
                         </div>
                       </td>
-                      <td className="px-5 py-4 text-slate-600">{c.mobile || '—'}</td>
+                      <td className="px-5 py-4 text-slate-600">
+                        {c.mobile ? (
+                          <Link
+                            href={`/dashboard/reports/customers/customer-360?customerId=${c._id}`}
+                            className="text-slate-700 hover:text-indigo-600 hover:underline transition"
+                            title="Open Customer 360° Report"
+                          >
+                            {c.mobile}
+                          </Link>
+                        ) : '—'}
+                      </td>
                       <td className="px-5 py-4 text-slate-600">{c.email || '—'}</td>
                       <td className="px-5 py-4 text-slate-600 font-mono text-xs">{c.gstin || '—'}</td>
                       <td className="px-5 py-4 text-slate-600">{[c.billingAddress?.city, c.billingAddress?.state].filter(Boolean).join(', ') || '—'}</td>

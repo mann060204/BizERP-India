@@ -4,6 +4,7 @@ import { Download, RefreshCw, FileText, ArrowLeft, Loader2 } from 'lucide-react'
 import Link from 'next/link';
 import ReportHeader from '../../../../../components/reports/ReportHeader';
 import { reportsApi } from '../../../../../lib/erp-api';
+import { getPartyHref } from '../../../../../lib/report-utils';
 
 export default function GSTR1Page() {
   const [data, setData] = useState<any>(null);
@@ -120,7 +121,16 @@ export default function GSTR1Page() {
                           ) : row.invoiceNumber}
                         </td>
                         <td className="px-4 py-2">{new Date(row.invoiceDate).toLocaleDateString()}</td>
-                        <td className="px-4 py-2">{row.customerName}</td>
+                        <td className="px-4 py-2">
+                          {(() => {
+                            const partyHref = getPartyHref(row, 'customerName', 'GSTR');
+                            return partyHref ? (
+                              <Link href={partyHref} className="font-medium text-slate-900 hover:text-indigo-600 hover:underline">
+                                {row.customerName}
+                              </Link>
+                            ) : row.customerName;
+                          })()}
+                        </td>
                         <td className="px-4 py-2">{row.gstin}</td>
                         <td className="px-4 py-2">{row.state}</td>
                         <td className="px-4 py-2 text-right">₹{row.taxableValue.toFixed(2)}</td>

@@ -124,7 +124,19 @@ export default function PurchaseOrdersPage() {
                       <tr key={ord._id} className="hover:bg-[#F1F5F9] transition-colors group">
                         <td className="px-5 py-4 font-mono text-xs text-slate-700 font-semibold">{ord.orderNumber}</td>
                         <td className="px-5 py-4 text-slate-600">{new Date(ord.orderDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
-                        <td className="px-5 py-4 text-slate-900 font-medium">{ord.supplierSnapshot?.name}</td>
+                        <td className="px-5 py-4 text-slate-900 font-medium">
+                          {((ord as any).supplierId || ord.supplierSnapshot?.name) ? (
+                            <Link
+                              href={(ord as any).supplierId
+                                ? `/dashboard/reports/suppliers/supplier-360?supplierId=${typeof (ord as any).supplierId === 'object' ? (ord as any).supplierId._id : (ord as any).supplierId}`
+                                : `/dashboard/reports/suppliers/supplier-360?name=${encodeURIComponent(ord.supplierSnapshot?.name || '')}`}
+                              className="hover:text-indigo-600 hover:underline transition"
+                              title="Open Supplier 360° Report"
+                            >
+                              {ord.supplierSnapshot?.name}
+                            </Link>
+                          ) : ord.supplierSnapshot?.name}
+                        </td>
                         <td className="px-5 py-4 text-slate-900 font-semibold">₹{ord.grandTotal.toFixed(2)}</td>
                         <td className="px-5 py-4">
                           <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${sc.color}`}>

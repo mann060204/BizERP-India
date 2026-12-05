@@ -400,6 +400,7 @@ const COUNTRY_CODES: Record<string, string> = {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mb-4">
                 <button className="py-2 text-xs border border-slate-200 rounded text-slate-600 hover:text-slate-900 hover:bg-[#F1F5F9] transition bg-white">New Purchase Bill</button>
                 <button className="py-2 text-xs border border-slate-200 rounded text-slate-600 hover:text-slate-900 hover:bg-[#F1F5F9] transition bg-white">New Purchase Order</button>
+                <button onClick={() => router.push(`/dashboard/reports/suppliers/supplier-360?supplierId=${id}`)} className="col-span-full py-2 text-xs font-semibold border border-indigo-200 rounded text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition">Open Supplier 360° Report</button>
                 <button onClick={() => toast.success('SMS service not configured yet')} className="py-2 text-xs border border-slate-200 rounded text-slate-600 hover:text-slate-900 hover:bg-[#F1F5F9] transition bg-white">Send SMS</button>
                 <button onClick={() => toast.success('Email service not configured yet')} className="py-2 text-xs border border-slate-200 rounded text-slate-600 hover:text-slate-900 hover:bg-[#F1F5F9] transition bg-white">Send Email</button>
               </div>

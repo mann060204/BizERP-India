@@ -314,36 +314,54 @@ export const getOutstandingReceivables = async (req: AuthRequest, res: Response)
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
     
     const invoices = await Invoice.find({ businessId, balance: { $gt: 0 }, status: { $nin: ['cancelled', 'draft'] } })
-      .populate('customerId', 'name')
+      .populate('customerId', 'name mobile')
       .lean();
 
     let totalReceivables = 0;
     let overdueAmount = 0;
-    const now = new Date();
+    let dueTodayReceivables = 0;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
 
     const data = invoices.map((inv: any) => {
       totalReceivables += inv.balance;
       const dueDate = inv.dueDate || inv.invoiceDate;
-      const diff = Math.floor((now.getTime() - new Date(dueDate).getTime()) / (1000 * 60 * 60 * 24));
-      
-      if (diff > 0) overdueAmount += inv.balance;
+      const dueMid = new Date(dueDate);
+      dueMid.setHours(0, 0, 0, 0);
+      const daysLeft = Math.round((dueMid.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      const overdueDays = Math.max(0, -daysLeft);
+
+      if (daysLeft < 0) overdueAmount += inv.balance;
+      else if (daysLeft === 0) dueTodayReceivables += inv.balance;
+
+      const dueStatusLabel =
+        daysLeft < 0
+          ? `Overdue by ${Math.abs(daysLeft)} day${Math.abs(daysLeft) === 1 ? '' : 's'}`
+          : daysLeft === 0
+            ? 'Due Today'
+            : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`;
 
       return {
         _id: inv._id,
         invoiceId: inv._id,
-        customer: inv.customerSnapshot?.name || 'Cash',
+        customerId: inv.customerId?._id || inv.customerId || null,
+        customer: inv.customerId?.name || inv.customerSnapshot?.name || 'Cash',
         invoice: inv.invoiceNumber,
+        invoiceDate: inv.invoiceDate,
         dueDate,
         outstandingAmount: inv.balance,
-        agingDays: Math.max(0, diff)
+        agingDays: overdueDays,
+        daysLeft,
+        dueStatusLabel,
       };
-    }).sort((a, b) => b.outstandingAmount - a.outstandingAmount);
+    }).sort((a, b) => a.daysLeft - b.daysLeft || b.outstandingAmount - a.outstandingAmount);
 
     res.status(200).json({
       success: true,
       data: {
         summary: {
           totalReceivables,
+          dueTodayReceivables,
           overdueAmount,
           currentReceivables: totalReceivables - overdueAmount,
           collectionEfficiency: totalReceivables > 0 ? ((totalReceivables - overdueAmount) / totalReceivables) * 100 : 100
@@ -359,7 +377,7 @@ export const getOutstandingPayables = async (req: AuthRequest, res: Response) =>
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
     
     const bills = await PurchaseBill.find({ businessId, balance: { $gt: 0 }, status: { $nin: ['cancelled', 'draft'] } })
-      .populate('supplierId', 'name')
+      .populate('supplierId', 'name mobile')
       .lean();
 
     let totalPayables = 0;
@@ -389,8 +407,10 @@ export const getOutstandingPayables = async (req: AuthRequest, res: Response) =>
       return {
         _id: bill._id,
         purchaseId: bill._id,
+        supplierId: bill.supplierId?._id || bill.supplierId || null,
         supplier: bill.supplierId?.name || bill.supplierSnapshot?.name || 'Cash',
         billNumber: bill.billNumber,
+        billDate: bill.billDate,
         dueDate,
         outstandingAmount: bill.balance,
         agingDays: overdueDays,
@@ -1110,6 +1130,7 @@ export const getEInvoiceRegister = async (req: AuthRequest, res: Response) => {
       return {
         _id: inv._id,
         invoiceId: inv._id,
+        customerId: inv.customerId?._id || inv.customerId || null,
         invoiceNumber: inv.invoiceNumber,
         irn: inv.irn || '-',
         date: inv.irnDate || inv.invoiceDate,
@@ -1154,6 +1175,7 @@ export const getEwayBillRegister = async (req: AuthRequest, res: Response) => {
       return {
         _id: inv._id,
         invoiceId: inv._id,
+        customerId: inv.customerId || null,
         ewbNumber: inv.ewbNumber,
         invoiceNumber: inv.invoiceNumber,
         vehicleNumber: '-', // Field not yet implemented

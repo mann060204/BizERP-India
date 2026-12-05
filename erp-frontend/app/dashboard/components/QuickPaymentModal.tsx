@@ -218,8 +218,25 @@ export default function QuickPaymentModal({ mode, onClose, initialEntity, initia
                           {isCustomer ? <User className="w-5 h-5" /> : <Briefcase className="w-5 h-5" />}
                         </div>
                         <div>
-                          <p className="font-bold text-slate-900 group-hover:text-indigo-600 transition">{ent.name}</p>
-                          <p className="text-xs text-slate-500 font-medium">{ent.mobile || 'No mobile'}</p>
+                          <Link
+                            href={isCustomer ? `/dashboard/reports/customers/customer-360?customerId=${ent._id}` : `/dashboard/reports/suppliers/supplier-360?supplierId=${ent._id}`}
+                            onClick={(e) => { e.stopPropagation(); onClose(); }}
+                            className="font-bold text-slate-900 group-hover:text-indigo-600 hover:underline transition block"
+                            title="Open 360° Report"
+                          >
+                            {ent.name}
+                          </Link>
+                          {ent.mobile ? (
+                            <Link
+                              href={isCustomer ? `/dashboard/reports/customers/customer-360?customerId=${ent._id}` : `/dashboard/reports/suppliers/supplier-360?supplierId=${ent._id}`}
+                              onClick={(e) => { e.stopPropagation(); onClose(); }}
+                              className="text-xs text-slate-500 font-medium hover:text-indigo-600 hover:underline transition block"
+                            >
+                              {ent.mobile}
+                            </Link>
+                          ) : (
+                            <p className="text-xs text-slate-500 font-medium">No mobile</p>
+                          )}
                         </div>
                       </div>
                       <div className="text-right">
@@ -243,8 +260,23 @@ export default function QuickPaymentModal({ mode, onClose, initialEntity, initia
               <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Selected {isCustomer ? 'Customer' : 'Supplier'}</p>
-                  <p className="font-bold text-lg text-slate-900">{selectedEntity.name}</p>
-                  <p className="text-sm font-medium text-slate-500">{selectedEntity.mobile}</p>
+                  <Link
+                    href={isCustomer ? `/dashboard/reports/customers/customer-360?customerId=${selectedEntity._id}` : `/dashboard/reports/suppliers/supplier-360?supplierId=${selectedEntity._id}`}
+                    onClick={onClose}
+                    className="font-bold text-lg text-slate-900 hover:text-indigo-600 hover:underline transition block"
+                    title="Open 360° Report"
+                  >
+                    {selectedEntity.name}
+                  </Link>
+                  {selectedEntity.mobile && (
+                    <Link
+                      href={isCustomer ? `/dashboard/reports/customers/customer-360?customerId=${selectedEntity._id}` : `/dashboard/reports/suppliers/supplier-360?supplierId=${selectedEntity._id}`}
+                      onClick={onClose}
+                      className="text-sm font-medium text-slate-500 hover:text-indigo-600 hover:underline transition block"
+                    >
+                      {selectedEntity.mobile}
+                    </Link>
+                  )}
                 </div>
                 <button 
                   onClick={() => { setSelectedEntity(null); setPaymentView('LIST'); }}

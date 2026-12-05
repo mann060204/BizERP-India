@@ -225,3 +225,77 @@ export function getBillHref(row: any, colKey?: string): string | null {
 
   return null;
 }
+
+const CUSTOMER_PARTY_KEYS = new Set(['customer', 'customerName', 'customerCode', 'customerMobile']);
+const SUPPLIER_PARTY_KEYS = new Set(['supplier', 'supplierName', 'supplierCode', 'vendorSupplier', 'supplierMobile']);
+const GENERIC_NAME_OR_MOBILE_KEYS = new Set(['name', 'mobile', 'phone', 'contact']);
+const GENERIC_PARTY_KEYS = new Set(['party', 'partyName']);
+const INVALID_PARTY_NAMES = new Set([
+  '', '-', '—', 'n/a', 'all', 'total', 'walk-in', 'walk-in customer',
+  'cash', 'cash customer', 'cash / walk-in', 'unknown', 'unknown customer', 'unknown supplier',
+]);
+
+const isUsablePartyLabel = (val: unknown): string | null => {
+  if (val === null || val === undefined) return null;
+  const s = String(val).trim();
+  if (!s || INVALID_PARTY_NAMES.has(s.toLowerCase())) return null;
+  return s;
+};
+
+/**
+ * Resolves a Customer 360° or Supplier 360° report URL from a table/report row.
+ * Supports Customer/Supplier Name columns, Mobile columns, and shared Party columns.
+ */
+export function getPartyHref(row: any, colKey?: string, category?: string): string | null {
+  if (!row || typeof row !== 'object' || !colKey) return null;
+
+  const buildCustomerHref = (): string | null => {
+    const custId =
+      asObjectId(row.customerId?._id ?? row.customerId) ||
+      (category === 'Customers' ? asObjectId(row._id) : null);
+    if (custId) return `/dashboard/reports/customers/customer-360?customerId=${custId}`;
+    const nameLabel = isUsablePartyLabel(row.customerName ?? row.customer ?? row.name ?? row.party ?? row.partyName);
+    return nameLabel ? `/dashboard/reports/customers/customer-360?name=${encodeURIComponent(nameLabel)}` : null;
+  };
+
+  const buildSupplierHref = (): string | null => {
+    const suppId =
+      asObjectId(row.supplierId?._id ?? row.supplierId) ||
+      (category === 'Suppliers' ? asObjectId(row._id) : null);
+    if (suppId) return `/dashboard/reports/suppliers/supplier-360?supplierId=${suppId}`;
+    const nameLabel = isUsablePartyLabel(row.supplierName ?? row.supplier ?? row.vendorSupplier ?? row.name ?? row.party ?? row.partyName);
+    return nameLabel ? `/dashboard/reports/suppliers/supplier-360?name=${encodeURIComponent(nameLabel)}` : null;
+  };
+
+  if (CUSTOMER_PARTY_KEYS.has(colKey)) {
+    return buildCustomerHref();
+  }
+
+  if (SUPPLIER_PARTY_KEYS.has(colKey)) {
+    return buildSupplierHref();
+  }
+
+  if (GENERIC_NAME_OR_MOBILE_KEYS.has(colKey)) {
+    if (category === 'Customers' || asObjectId(row.customerId?._id ?? row.customerId) || row.customerName !== undefined) {
+      return buildCustomerHref();
+    }
+    if (category === 'Suppliers' || asObjectId(row.supplierId?._id ?? row.supplierId) || row.supplierName !== undefined) {
+      return buildSupplierHref();
+    }
+    return null;
+  }
+
+  if (GENERIC_PARTY_KEYS.has(colKey)) {
+    const typeStr = String(row.type || row.voucherType || row.referenceType || row.partyType || '');
+    if (asObjectId(row.customerId?._id ?? row.customerId) || /^(customer|sale|sales|invoice|receipt)/i.test(typeStr)) {
+      return buildCustomerHref();
+    }
+    if (asObjectId(row.supplierId?._id ?? row.supplierId) || /^(supplier|purchase|payment)/i.test(typeStr)) {
+      return buildSupplierHref();
+    }
+    if (category === 'Customers' || category === 'Sales') return buildCustomerHref();
+    if (category === 'Suppliers' || category === 'Purchases') return buildSupplierHref();
+  }
+
+  return null;
+}

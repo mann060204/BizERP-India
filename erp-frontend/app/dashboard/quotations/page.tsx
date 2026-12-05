@@ -169,7 +169,19 @@ Thank you for your business!`;
                       <tr key={inv._id} className="hover:bg-[#F1F5F9] transition-colors group">
                         <td className="px-5 py-4 font-mono text-xs text-slate-700 font-semibold">{inv.quotationNumber}</td>
                         <td className="px-5 py-4 text-slate-600">{new Date(inv.quotationDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
-                        <td className="px-5 py-4 text-slate-900 font-medium">{inv.customerSnapshot?.name || 'Walk-in Customer'}</td>
+                        <td className="px-5 py-4 text-slate-900 font-medium">
+                          {((inv as any).customerId || (inv.customerSnapshot?.name && !['Walk-in Customer', 'Cash', 'Cash Customer'].includes(inv.customerSnapshot.name))) ? (
+                            <Link
+                              href={(inv as any).customerId
+                                ? `/dashboard/reports/customers/customer-360?customerId=${typeof (inv as any).customerId === 'object' ? (inv as any).customerId._id : (inv as any).customerId}`
+                                : `/dashboard/reports/customers/customer-360?name=${encodeURIComponent(inv.customerSnapshot?.name || '')}`}
+                              className="hover:text-indigo-600 hover:underline transition"
+                              title="Open Customer 360° Report"
+                            >
+                              {inv.customerSnapshot?.name || 'Walk-in Customer'}
+                            </Link>
+                          ) : (inv.customerSnapshot?.name || 'Walk-in Customer')}
+                        </td>
                         <td className="px-5 py-4 text-slate-900 font-semibold">₹{(inv.grandTotal || 0).toFixed(2)}</td>
                         <td className="px-5 py-4 text-green-400">₹{(inv.amountReceived || 0).toFixed(2)}</td>
                         <td className="px-5 py-4"><span className={(inv.balance || 0) > 0 ? 'text-red-400 font-medium' : 'text-slate-600'}>₹{(inv.balance || 0).toFixed(2)}</span></td>

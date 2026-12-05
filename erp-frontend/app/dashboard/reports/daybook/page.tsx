@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import Topbar from '../../../../components/layout/Topbar';
 import { reportsApi } from '../../../../lib/erp-api';
-import { getBillHref } from '../../../../lib/report-utils';
+import { getBillHref, getPartyHref } from '../../../../lib/report-utils';
 import { Loader2, ArrowUpRight, ArrowDownRight, BookOpen, RefreshCw } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -144,7 +144,16 @@ export default function DaybookPage() {
                                 </Link>
                               ) : (t.ref || '—')}
                             </td>
-                            <td className="px-5 py-4 text-slate-900 font-medium">{t.party || '—'}</td>
+                            <td className="px-5 py-4 text-slate-900 font-medium">
+                              {(() => {
+                                const partyHref = t.type === 'Sale' || t.type === 'Purchase' ? getPartyHref(t, 'party') : null;
+                                return partyHref ? (
+                                  <Link href={partyHref} className="hover:text-indigo-600 hover:underline transition" title="Open 360° Report">
+                                    {t.party}
+                                  </Link>
+                                ) : (t.party || '—');
+                              })()}
+                            </td>
                             <td className="px-5 py-4 text-slate-500 text-xs">{t.mode || 'Cash'}</td>
                             <td className="px-5 py-4 font-semibold text-green-600">
                               {isInflow ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(t.received || 0)) : '—'}

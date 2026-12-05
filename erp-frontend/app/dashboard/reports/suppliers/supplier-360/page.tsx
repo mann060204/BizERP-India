@@ -1,8 +1,8 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { RefreshCw, ArrowLeft, Search, Truck, IndianRupee, AlertTriangle, Package, AlertCircle } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { suppliersApi, reportsApi } from '../../../../../lib/erp-api';
 import { safeINR, safeNum, extractArray, getBillHref } from '../../../../../lib/report-utils';
 
@@ -11,8 +11,12 @@ const INR = safeINR;
 const TABS = ['Overview', 'Ledger', 'Purchase History', 'Rate History', 'Aging'] as const;
 type Tab = typeof TABS[number];
 
-export default function Supplier360Page() {
+function Supplier360Content() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const qSupplierId = searchParams.get('supplierId');
+  const qSupplierName = searchParams.get('name');
+  const autoLoadedRef = useRef<string | null>(null);
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [selected, setSelected] = useState<any>(null);
   const [ledger, setLedger] = useState<any[]>([]);
@@ -51,8 +55,53 @@ export default function Supplier360Page() {
 
   const filtered = (Array.isArray(suppliers) ? suppliers : []).filter(s =>
     (s.name || '').toLowerCase().includes(search.toLowerCase()) ||
-    (s.phone || '').includes(search)
+    (s.mobile || s.phone || '').includes(search)
   );
+
+  useEffect(() => {
+    const queryKey = qSupplierId ? `id:${qSupplierId}` : qSupplierName ? `name:${qSupplierName}` : null;
+    if (!queryKey || autoLoadedRef.current === queryKey) return;
+
+    if (qSupplierId) {
+      const match = suppliers.find(s => String(s._id) === String(qSupplierId));
+      if (match) {
+        autoLoadedRef.current = queryKey;
+        loadDetail(match);
+        return;
+      }
+      if (!loadingSuppliers) {
+        autoLoadedRef.current = queryKey;
+        suppliersApi.get(qSupplierId).then(res => {
+          const supp = (res as any)?.data?.supplier || (res as any)?.data;
+          if (supp?._id) {
+            setSuppliers(prev => prev.some(x => x._id === supp._id) ? prev : [supp, ...prev]);
+            loadDetail(supp);
+          }
+        }).catch(console.error);
+      }
+      return;
+    }
+
+    if (qSupplierName && suppliers.length > 0) {
+      const target = qSupplierName.trim().toLowerCase();
+      const exact = suppliers.find(s => (s.name || '').trim().toLowerCase() === target)
+        || suppliers.find(s => (s.name || '').trim().toLowerCase().includes(target));
+      if (exact) {
+        autoLoadedRef.current = queryKey;
+        loadDetail(exact);
+      } else if (!loadingSuppliers) {
+        autoLoadedRef.current = queryKey;
+        suppliersApi.list({ search: qSupplierName, limit: 10 }).then(res => {
+          const list = (res as any)?.data?.suppliers || (res as any)?.data || [];
+          const found = list[0];
+          if (found?._id) {
+            setSuppliers(prev => prev.some(x => x._id === found._id) ? prev : [found, ...prev]);
+            loadDetail(found);
+          }
+        }).catch(console.error);
+      }
+    }
+  }, [qSupplierId, qSupplierName, suppliers, loadingSuppliers, loadDetail]);
 
   // Always-safe arrays — never crash on .reduce/.map/.filter
   const safePurchases = Array.isArray(purchases) ? purchases : [];
@@ -327,5 +376,13 @@ export default function Supplier360Page() {
         </div>
       </main>
     </div>
+  );
+}
+
+export default function Supplier360Page() {
+  return (
+    <Suspense fallback={<div className="flex items-center justify-center min-h-screen text-slate-400 text-sm">Loading Supplier 360°...</div>}>
+      <Supplier360Content />
+    </Suspense>
   );
 }
