@@ -169,6 +169,7 @@ export const reportsApi = {
   getSalesItemwiseSummary: (params?: any) => api.get('/reports/sales/itemwise-summary', { params }),
   getSalesGST: (params?: any) => api.get('/reports/sales/gst', { params }),
   getActiveRecurring: (params?: any) => api.get('/reports/sales/recurring', { params }),
+  getAreaWiseSales: (params?: any) => api.get('/reports/sales/area-wise', { params }),
 
   // --- Customers ---
   getCustomerAmountDue: (params?: any) => api.get('/reports/customers/amount-due', { params }),
@@ -191,6 +192,7 @@ export const reportsApi = {
   // --- Expenses ---
   getExpensesSearch: (params?: any) => api.get('/reports/expenses/search', { params }),
   getIndirectExpenses: (params?: any) => api.get('/reports/expenses/indirect', { params }),
+  getMonthlyExpenses: (params?: any) => api.get('/reports/expenses/monthly', { params }),
 
   // --- Extended GSTR ---
   getGSTR1: (params?: any) => api.get('/reports/gstr/gstr1', { params }),

@@ -48,6 +48,7 @@ router.get('/sales/customerwise-summary', reportsController.getSalesCustomerwise
 router.get('/sales/itemwise-summary', reportsController.getSalesItemwiseSummary as any);
 router.get('/sales/gst', reportsController.getSalesGST as any);
 router.get('/sales/recurring', mgmtReportsController.getActiveRecurringInvoicesReport as any);
+router.get('/sales/area-wise', mgmtReportsController.getAreaWiseSalesReport as any);
 
 // --- CASH INVOICE REPORT (NEW) ---
 router.get('/sales/cash-invoice', reportsController.getCashInvoiceReport as any);
@@ -73,6 +74,7 @@ router.get('/suppliers/payment-history', reportsController.getSupplierPaymentHis
 // --- EXPENSE REPORTS ---
 router.get('/expenses/search', reportsController.getExpensesSearch as any);
 router.get('/expenses/indirect', reportsController.getIndirectExpenses as any);
+router.get('/expenses/monthly', mgmtReportsController.getMonthlyExpenseReport as any);
 
 // --- EXTENDED GSTR ---
 router.get('/gstr/gstr1', reportsController.getGSTR1 as any);

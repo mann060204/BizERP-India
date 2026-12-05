@@ -99,6 +99,7 @@ const REPORTS: ReportSection[] = [
       { name: 'Active Recurring',        desc: 'All unpaid recurring invoices',                icon: ArrowDownCircle, href: '/dashboard/reports/sales/recurring' },
       { name: 'Salesperson Performance', desc: 'Sales, targets & margin by salesperson',      icon: Users,       href: '/dashboard/reports/advanced-sales/salesperson-performance', badge: 'IMPROVED' },
       { name: 'Cash Invoice Report',     desc: 'All cash sales invoices with payment & discount details', icon: Banknote, href: '/dashboard/reports/sales/cash-invoice', badge: 'NEW' },
+      { name: 'Area-wise Sales (World Map)', desc: 'World map area locator with regional revenue, pending & customer drill-down', icon: Globe, href: '/dashboard/reports/sales/area-wise', badge: 'NEW' },
     ],
   },
   {
@@ -145,6 +146,7 @@ const REPORTS: ReportSection[] = [
     category: 'Expenses',
     icon: Receipt,
     items: [
+      { name: 'Monthly Expense Report', desc: 'Month-wise expense breakdown with category spectrum graphs', icon: BarChart3, href: '/dashboard/reports/expenses/monthly', badge: 'NEW' },
       { name: 'Search Expenses', desc: 'Filterable expense list',                              icon: Receipt, href: '/dashboard/reports/expenses/search' },
       { name: 'Expense Analysis', desc: 'Category-wise expense breakdown & trends',            icon: PieChart, href: '/dashboard/reports/expenses/indirect', badge: 'IMPROVED' },
     ],

@@ -7,6 +7,8 @@ import Product from '../models/Product.model';
 import Batch from '../models/Batch.model';
 import Reminder from '../models/Reminder.model';
 import BOM from '../models/BOM.model';
+import Expense from '../models/Expense.model';
+import Customer from '../models/Customer.model';
 
 const round2 = (n: number) => Math.round((n || 0) * 100) / 100;
 
@@ -607,6 +609,480 @@ export const getActiveRecurringInvoicesReport = async (req: AuthRequest, res: Re
           upcomingRenewals: overdueCount,
         },
         data: rows,
+      },
+    });
+  } catch (e: any) {
+    res.status(500).json({ success: false, message: e.message });
+  }
+};
+
+// ─── 5. MONTHLY EXPENSE-WISE REPORT (WITH CATEGORY SPECTRUM) ─────────────────
+export const getMonthlyExpenseReport = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
+    const { fromDate, toDate, category, paymentMode, search } = req.query as Record<string, string>;
+    const { from, to } = parseDateBounds(fromDate, toDate);
+
+    const match: any = { businessId };
+    if (from || to) {
+      match.date = {};
+      if (from) match.date.$gte = from;
+      if (to) match.date.$lte = to;
+    }
+
+    const allExpenses = await Expense.find(match).sort({ date: -1 }).lean();
+
+    const categorySet = new Set<string>();
+    const paymentModeSet = new Set<string>();
+    allExpenses.forEach((e: any) => {
+      categorySet.add((e.category || 'Uncategorized').trim());
+      paymentModeSet.add((e.paymentMode || 'Cash').trim());
+    });
+
+    const q = (search || '').trim().toLowerCase();
+    const filteredExpenses = allExpenses.filter((e: any) => {
+      const cat = (e.category || 'Uncategorized').trim();
+      const mode = (e.paymentMode || 'Cash').trim();
+      if (category && category !== 'ALL' && cat.toLowerCase() !== category.toLowerCase()) return false;
+      if (paymentMode && paymentMode !== 'ALL' && mode.toLowerCase() !== paymentMode.toLowerCase()) return false;
+      if (q) {
+        const hit =
+          cat.toLowerCase().includes(q) ||
+          (e.vendorName || '').toLowerCase().includes(q) ||
+          (e.notes || '').toLowerCase().includes(q) ||
+          mode.toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    interface MonthBucket {
+      monthKey: string;
+      monthLabel: string;
+      monthShort: string;
+      totalAmount: number;
+      baseAmount: number;
+      taxAmount: number;
+      count: number;
+      byCategory: Record<string, number>;
+    }
+
+    const monthMap = new Map<string, MonthBucket>();
+    const catTotalMap = new Map<string, { category: string; totalAmount: number; baseAmount: number; taxAmount: number; count: number }>();
+    const monthCatMap = new Map<string, {
+      monthKey: string;
+      monthLabel: string;
+      category: string;
+      count: number;
+      baseAmount: number;
+      taxAmount: number;
+      totalAmount: number;
+      modes: Set<string>;
+    }>();
+
+    let totalSpend = 0;
+    let totalBase = 0;
+    let totalTax = 0;
+
+    const entries: any[] = [];
+
+    for (const e of filteredExpenses as any[]) {
+      const d = new Date(e.date);
+      if (isNaN(d.getTime())) continue;
+      const yyyy = d.getFullYear();
+      const mm = d.getMonth();
+      const monthKey = `${yyyy}-${String(mm + 1).padStart(2, '0')}`;
+      const monthLabel = `${monthNames[mm]} ${yyyy}`;
+      const monthShort = `${monthNames[mm]} '${String(yyyy).slice(-2)}`;
+
+      const cat = (e.category || 'Uncategorized').trim();
+      const mode = (e.paymentMode || 'Cash').trim();
+      const base = Number(e.amount || 0);
+      const tax = Number(e.cgst || 0) + Number(e.sgst || 0) + Number(e.igst || 0);
+      const total = Number(e.totalWithTax ?? (base + tax));
+
+      totalSpend += total;
+      totalBase += base;
+      totalTax += tax;
+
+      if (!monthMap.has(monthKey)) {
+        monthMap.set(monthKey, {
+          monthKey,
+          monthLabel,
+          monthShort,
+          totalAmount: 0,
+          baseAmount: 0,
+          taxAmount: 0,
+          count: 0,
+          byCategory: {},
+        });
+      }
+      const mb = monthMap.get(monthKey)!;
+      mb.totalAmount = round2(mb.totalAmount + total);
+      mb.baseAmount = round2(mb.baseAmount + base);
+      mb.taxAmount = round2(mb.taxAmount + tax);
+      mb.count += 1;
+      mb.byCategory[cat] = round2((mb.byCategory[cat] || 0) + total);
+
+      if (!catTotalMap.has(cat)) {
+        catTotalMap.set(cat, { category: cat, totalAmount: 0, baseAmount: 0, taxAmount: 0, count: 0 });
+      }
+      const ct = catTotalMap.get(cat)!;
+      ct.totalAmount = round2(ct.totalAmount + total);
+      ct.baseAmount = round2(ct.baseAmount + base);
+      ct.taxAmount = round2(ct.taxAmount + tax);
+      ct.count += 1;
+
+      const mcKey = `${monthKey}__${cat}`;
+      if (!monthCatMap.has(mcKey)) {
+        monthCatMap.set(mcKey, {
+          monthKey,
+          monthLabel,
+          category: cat,
+          count: 0,
+          baseAmount: 0,
+          taxAmount: 0,
+          totalAmount: 0,
+          modes: new Set<string>(),
+        });
+      }
+      const mc = monthCatMap.get(mcKey)!;
+      mc.count += 1;
+      mc.baseAmount = round2(mc.baseAmount + base);
+      mc.taxAmount = round2(mc.taxAmount + tax);
+      mc.totalAmount = round2(mc.totalAmount + total);
+      mc.modes.add(mode);
+
+      if (entries.length < 500) {
+        entries.push({
+          _id: String(e._id),
+          voucherNumber: `EXP-${String(e._id).slice(-6).toUpperCase()}`,
+          date: e.date,
+          monthKey,
+          monthLabel,
+          category: cat,
+          vendorName: e.vendorName || '-',
+          paymentMode: mode,
+          baseAmount: round2(base),
+          taxAmount: round2(tax),
+          totalAmount: round2(total),
+          notes: e.notes || '-',
+        });
+      }
+    }
+
+    const months = Array.from(monthMap.values())
+      .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
+      .map((m, idx, arr) => {
+        const sortedCats = Object.entries(m.byCategory).sort((a, b) => b[1] - a[1]);
+        const prev = idx > 0 ? arr[idx - 1].totalAmount : 0;
+        const growthPct = idx > 0 && prev > 0 ? round2(((m.totalAmount - prev) / prev) * 100) : 0;
+        return {
+          ...m,
+          topCategory: sortedCats[0]?.[0] || '-',
+          topCategoryAmount: round2(sortedCats[0]?.[1] || 0),
+          growthPct,
+        };
+      });
+
+    const categoryTotals = Array.from(catTotalMap.values())
+      .sort((a, b) => b.totalAmount - a.totalAmount)
+      .map((c) => ({
+        ...c,
+        sharePct: totalSpend > 0 ? round2((c.totalAmount / totalSpend) * 100) : 0,
+      }));
+
+    const rows = Array.from(monthCatMap.values())
+      .sort((a, b) => b.monthKey.localeCompare(a.monthKey) || b.totalAmount - a.totalAmount)
+      .map((r) => {
+        const mTotal = monthMap.get(r.monthKey)?.totalAmount || 0;
+        return {
+          monthKey: r.monthKey,
+          monthLabel: r.monthLabel,
+          category: r.category,
+          count: r.count,
+          baseAmount: r.baseAmount,
+          taxAmount: r.taxAmount,
+          totalAmount: r.totalAmount,
+          shareOfMonthPct: mTotal > 0 ? round2((r.totalAmount / mTotal) * 100) : 0,
+          shareOfTotalPct: totalSpend > 0 ? round2((r.totalAmount / totalSpend) * 100) : 0,
+          paymentModes: Array.from(r.modes).join(', '),
+        };
+      });
+
+    const peakMonth = months.reduce(
+      (best, m) => (m.totalAmount > best.totalAmount ? m : best),
+      { monthLabel: '-', totalAmount: 0 } as any
+    );
+
+    res.json({
+      success: true,
+      data: {
+        summary: {
+          totalSpend: round2(totalSpend),
+          totalBase: round2(totalBase),
+          totalTax: round2(totalTax),
+          totalEntries: filteredExpenses.length,
+          activeMonths: months.length,
+          monthlyAverage: months.length > 0 ? round2(totalSpend / months.length) : 0,
+          peakMonthLabel: peakMonth.monthLabel,
+          peakMonthAmount: round2(peakMonth.totalAmount || 0),
+          topCategory: categoryTotals[0]?.category || '-',
+          topCategoryAmount: round2(categoryTotals[0]?.totalAmount || 0),
+        },
+        categories: categoryTotals.map((c) => c.category),
+        allCategories: Array.from(categorySet).sort(),
+        allPaymentModes: Array.from(paymentModeSet).sort(),
+        categoryTotals,
+        months,
+        rows,
+        entries,
+      },
+    });
+  } catch (e: any) {
+    res.status(500).json({ success: false, message: e.message });
+  }
+};
+
+// ─── 6. AREA-WISE SALES REPORT (GEO / WORLD MAP DATA) ────────────────────────
+export const getAreaWiseSalesReport = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
+    const { fromDate, toDate, country, state, search } = req.query as Record<string, string>;
+    const { from, to } = parseDateBounds(fromDate, toDate);
+
+    const invMatch: any = { businessId, status: { $nin: ['cancelled', 'draft'] } };
+    if (from || to) {
+      invMatch.invoiceDate = {};
+      if (from) invMatch.invoiceDate.$gte = from;
+      if (to) invMatch.invoiceDate.$lte = to;
+    }
+
+    const [invoices, customers] = await Promise.all([
+      Invoice.find(invMatch).sort({ invoiceDate: -1 }).lean(),
+      Customer.find({ businessId }).select('name billingAddress mobile gstin').lean(),
+    ]);
+
+    const customerMap = new Map<string, any>();
+    (customers as any[]).forEach((c) => customerMap.set(String(c._id), c));
+
+    const countrySet = new Set<string>();
+    const stateSet = new Set<string>();
+
+    const cleanPart = (val?: string) => (val || '').replace(/\s+/g, ' ').trim();
+
+    const extractCityFromAddress = (addr?: string, fallbackState?: string): string => {
+      const s = cleanPart(addr);
+      if (!s) return '';
+      const parts = s
+        .split(',')
+        .map((p) => p.replace(/\b\d{5,6}\b/g, '').trim())
+        .filter((p) => p.length > 1 && !/^(india|gujarat|maharashtra|delhi|rajasthan|karnataka|tamil nadu|telangana|uttar pradesh)$/i.test(p));
+      if (parts.length === 0) return '';
+      // Prefer last meaningful segment that isn't identical to state
+      for (let i = parts.length - 1; i >= 0; i--) {
+        if (!fallbackState || parts[i].toLowerCase() !== fallbackState.toLowerCase()) {
+          return parts[i];
+        }
+      }
+      return parts[parts.length - 1];
+    };
+
+    interface AreaBucket {
+      areaKey: string;
+      city: string;
+      state: string;
+      country: string;
+      areaLabel: string;
+      invoiceCount: number;
+      customerIds: Set<string>;
+      customerSales: Map<string, { id: string; name: string; sales: number; invoices: number }>;
+      productQty: Map<string, number>;
+      totalQty: number;
+      taxableAmount: number;
+      gstAmount: number;
+      discountAmount: number;
+      totalSales: number;
+      totalReceived: number;
+      outstanding: number;
+      lastSaleDate: Date | null;
+      recentInvoices: any[];
+    }
+
+    const areaMap = new Map<string, AreaBucket>();
+    const q = (search || '').trim().toLowerCase();
+
+    for (const inv of invoices as any[]) {
+      const cust = inv.customerId ? customerMap.get(String(inv.customerId)) : null;
+      const ctry = cleanPart(cust?.billingAddress?.country) || 'India';
+      const st = cleanPart(cust?.billingAddress?.state) || cleanPart(inv.placeOfSupply) || 'Unspecified';
+      const parsedCity =
+        cleanPart(cust?.billingAddress?.city) ||
+        extractCityFromAddress(inv.shippingAddress, st) ||
+        extractCityFromAddress(inv.customerSnapshot?.address, st) ||
+        (st !== 'Unspecified' ? st : 'Local / Walk-in');
+
+      countrySet.add(ctry);
+      stateSet.add(st);
+
+      if (country && country !== 'ALL' && ctry.toLowerCase() !== country.toLowerCase()) continue;
+      if (state && state !== 'ALL' && st.toLowerCase() !== state.toLowerCase()) continue;
+
+      const areaLabel = parsedCity.toLowerCase() === st.toLowerCase() ? `${st}, ${ctry}` : `${parsedCity}, ${st}`;
+      if (q) {
+        const hit =
+          areaLabel.toLowerCase().includes(q) ||
+          ctry.toLowerCase().includes(q) ||
+          st.toLowerCase().includes(q) ||
+          parsedCity.toLowerCase().includes(q) ||
+          (inv.customerSnapshot?.name || '').toLowerCase().includes(q) ||
+          (inv.invoiceNumber || '').toLowerCase().includes(q);
+        if (!hit) continue;
+      }
+
+      const areaKey = `${ctry.toLowerCase()}|${st.toLowerCase()}|${parsedCity.toLowerCase()}`;
+      if (!areaMap.has(areaKey)) {
+        areaMap.set(areaKey, {
+          areaKey,
+          city: parsedCity,
+          state: st,
+          country: ctry,
+          areaLabel,
+          invoiceCount: 0,
+          customerIds: new Set<string>(),
+          customerSales: new Map(),
+          productQty: new Map(),
+          totalQty: 0,
+          taxableAmount: 0,
+          gstAmount: 0,
+          discountAmount: 0,
+          totalSales: 0,
+          totalReceived: 0,
+          outstanding: 0,
+          lastSaleDate: null,
+          recentInvoices: [],
+        });
+      }
+
+      const b = areaMap.get(areaKey)!;
+      const grandTotal = Number(inv.grandTotal || 0);
+      const received = Number(inv.amountReceived || 0);
+      const balance = Math.max(0, Number(inv.balance ?? grandTotal - received));
+      const invQty = (inv.lineItems || []).reduce((s: number, li: any) => s + Number(li.quantity || 0), 0);
+
+      b.invoiceCount += 1;
+      b.totalQty = round2(b.totalQty + invQty);
+      b.taxableAmount = round2(b.taxableAmount + Number(inv.totalTaxableAmount || inv.subtotal || 0));
+      b.gstAmount = round2(b.gstAmount + Number(inv.totalGST || 0));
+      b.discountAmount = round2(b.discountAmount + Number(inv.totalDiscount || inv.discountAmount || 0));
+      b.totalSales = round2(b.totalSales + grandTotal);
+      b.totalReceived = round2(b.totalReceived + received);
+      b.outstanding = round2(b.outstanding + balance);
+
+      const invDate = inv.invoiceDate ? new Date(inv.invoiceDate) : null;
+      if (invDate && (!b.lastSaleDate || invDate > b.lastSaleDate)) {
+        b.lastSaleDate = invDate;
+      }
+
+      const custId = inv.customerId ? String(inv.customerId) : `cash:${inv.customerSnapshot?.name || 'Walk-in'}`;
+      const custName = inv.customerSnapshot?.name || cust?.name || 'Cash Customer';
+      b.customerIds.add(custId);
+
+      const cs = b.customerSales.get(custId) || { id: inv.customerId ? String(inv.customerId) : '', name: custName, sales: 0, invoices: 0 };
+      cs.sales = round2(cs.sales + grandTotal);
+      cs.invoices += 1;
+      b.customerSales.set(custId, cs);
+
+      for (const li of inv.lineItems || []) {
+        const pName = li.productName || 'Item';
+        b.productQty.set(pName, round2((b.productQty.get(pName) || 0) + Number(li.quantity || 0)));
+      }
+
+      if (b.recentInvoices.length < 15) {
+        b.recentInvoices.push({
+          _id: String(inv._id),
+          invoiceNumber: inv.invoiceNumber,
+          invoiceDate: inv.invoiceDate,
+          customerId: inv.customerId ? String(inv.customerId) : undefined,
+          customerName: custName,
+          grandTotal: round2(grandTotal),
+          balance: round2(balance),
+          status: inv.status,
+        });
+      }
+    }
+
+    const totalSalesAll = Array.from(areaMap.values()).reduce((s, a) => s + a.totalSales, 0);
+    const totalReceivedAll = Array.from(areaMap.values()).reduce((s, a) => s + a.totalReceived, 0);
+    const totalOutstandingAll = Array.from(areaMap.values()).reduce((s, a) => s + a.outstanding, 0);
+    const totalInvoicesAll = Array.from(areaMap.values()).reduce((s, a) => s + a.invoiceCount, 0);
+    const uniqueCountries = new Set<string>();
+    const uniqueStates = new Set<string>();
+    const uniqueCustAll = new Set<string>();
+
+    const areas = Array.from(areaMap.values())
+      .map((a) => {
+        uniqueCountries.add(a.country);
+        uniqueStates.add(a.state);
+        a.customerIds.forEach((id) => uniqueCustAll.add(id));
+        const topProdEntry = Array.from(a.productQty.entries()).sort((x, y) => y[1] - x[1])[0];
+        const topCustomers = Array.from(a.customerSales.values()).sort((x, y) => y.sales - x.sales).slice(0, 8);
+        return {
+          areaKey: a.areaKey,
+          areaLabel: a.areaLabel,
+          city: a.city,
+          state: a.state,
+          country: a.country,
+          invoiceCount: a.invoiceCount,
+          customerCount: a.customerIds.size,
+          totalQty: a.totalQty,
+          taxableAmount: a.taxableAmount,
+          gstAmount: a.gstAmount,
+          discountAmount: a.discountAmount,
+          totalSales: a.totalSales,
+          totalReceived: a.totalReceived,
+          outstanding: a.outstanding,
+          avgOrderValue: a.invoiceCount > 0 ? round2(a.totalSales / a.invoiceCount) : 0,
+          sharePct: totalSalesAll > 0 ? round2((a.totalSales / totalSalesAll) * 100) : 0,
+          topProduct: topProdEntry?.[0] || '-',
+          lastSaleDate: a.lastSaleDate,
+          topCustomers,
+          recentInvoices: a.recentInvoices,
+        };
+      })
+      .sort((a, b) => b.totalSales - a.totalSales);
+
+    const countryRollupMap = new Map<string, { country: string; sales: number; invoices: number; areas: number }>();
+    areas.forEach((a) => {
+      const cur = countryRollupMap.get(a.country) || { country: a.country, sales: 0, invoices: 0, areas: 0 };
+      cur.sales = round2(cur.sales + a.totalSales);
+      cur.invoices += a.invoiceCount;
+      cur.areas += 1;
+      countryRollupMap.set(a.country, cur);
+    });
+
+    res.json({
+      success: true,
+      data: {
+        summary: {
+          totalAreas: areas.length,
+          totalStates: uniqueStates.size,
+          totalCountries: uniqueCountries.size,
+          totalSales: round2(totalSalesAll),
+          totalReceived: round2(totalReceivedAll),
+          totalOutstanding: round2(totalOutstandingAll),
+          totalInvoices: totalInvoicesAll,
+          totalCustomers: uniqueCustAll.size,
+          avgOrderValue: totalInvoicesAll > 0 ? round2(totalSalesAll / totalInvoicesAll) : 0,
+          topArea: areas[0]?.areaLabel || '-',
+          topAreaSales: round2(areas[0]?.totalSales || 0),
+        },
+        allCountries: Array.from(countrySet).sort(),
+        allStates: Array.from(stateSet).sort(),
+        countryBreakdown: Array.from(countryRollupMap.values()).sort((a, b) => b.sales - a.sales),
+        data: areas,
       },
     });
   } catch (e: any) {
