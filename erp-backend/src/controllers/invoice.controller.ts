@@ -13,6 +13,91 @@ import { convertToMainUnit, getEffectiveConversionRate, validateDualUnitSetup } 
 import DiscountUsage from '../models/DiscountUsage.model';
 import DiscountAuditLog from '../models/DiscountAuditLog.model';
 
+/**
+ * Validates that explicitly selected batch quantities on an invoice do not exceed
+ * available Batch.currentStock (accounting for previously saved qty when editing).
+ */
+async function validateInvoiceBatchStock(
+  businessId: string,
+  lineItems: any[],
+  previousLineItems: any[] = []
+): Promise<string | null> {
+  const prevByBatch = new Map<string, number>();
+  for (const oldItem of previousLineItems || []) {
+    if (!oldItem?.productId) continue;
+    const prod = await Product.findById(oldItem.productId).lean();
+    if (!prod) continue;
+    const oldEnteredUnit = oldItem.enteredUnit || oldItem.unit || prod.unit;
+    if (Array.isArray(oldItem.batches) && oldItem.batches.length > 0) {
+      for (const b of oldItem.batches) {
+        if (!b.batchNo) continue;
+        const bDoc = await Batch.findOne({ businessId, productId: oldItem.productId, batchNo: b.batchNo }).lean();
+        const qtyMain = (oldEnteredUnit !== prod.unit && prod.secondaryUnit)
+          ? convertToMainUnit(Number(b.quantity || 0), oldEnteredUnit, prod, bDoc)
+          : Number(b.quantity || 0);
+        const key = `${String(oldItem.productId)}__${String(b.batchNo)}`;
+        prevByBatch.set(key, (prevByBatch.get(key) || 0) + qtyMain);
+      }
+    } else if (oldItem.batchNo) {
+      const qtyMain = oldItem.actualQty !== undefined && oldItem.actualQty !== null
+        ? Number(oldItem.actualQty)
+        : Number(oldItem.quantity || 0);
+      const key = `${String(oldItem.productId)}__${String(oldItem.batchNo)}`;
+      prevByBatch.set(key, (prevByBatch.get(key) || 0) + qtyMain);
+    }
+  }
+
+  const reqByBatch = new Map<string, { productId: any; batchNo: string; productName: string; unit: string; qtyMain: number }>();
+  for (const item of lineItems || []) {
+    if (!item?.productId) continue;
+    const hasBatch = (Array.isArray(item.batches) && item.batches.length > 0) || Boolean(item.batchNo);
+    if (!hasBatch) continue;
+
+    const prod = await Product.findById(item.productId).lean();
+    if (!prod) continue;
+    const enteredUnit = item.enteredUnit || item.unit || prod.unit;
+
+    if (Array.isArray(item.batches) && item.batches.length > 0) {
+      for (const b of item.batches) {
+        if (!b.batchNo) continue;
+        const bDoc = await Batch.findOne({ businessId, productId: item.productId, batchNo: b.batchNo }).lean();
+        const qtyMain = (enteredUnit !== prod.unit && prod.secondaryUnit)
+          ? convertToMainUnit(Number(b.quantity || 0), enteredUnit, prod, bDoc)
+          : Number(b.quantity || 0);
+        const key = `${String(item.productId)}__${String(b.batchNo)}`;
+        const cur = reqByBatch.get(key) || { productId: item.productId, batchNo: b.batchNo, productName: prod.name, unit: prod.unit, qtyMain: 0 };
+        cur.qtyMain += qtyMain;
+        reqByBatch.set(key, cur);
+      }
+    } else if (item.batchNo) {
+      const bDoc = await Batch.findOne({ businessId, productId: item.productId, batchNo: item.batchNo }).lean();
+      let qtyMain: number;
+      if (enteredUnit !== prod.unit && prod.secondaryUnit) {
+        qtyMain = convertToMainUnit(Number(item.actualQty && item.actualQty > 0 ? item.actualQty : item.quantity || 0), enteredUnit, prod, bDoc);
+      } else {
+        qtyMain = item.actualQty !== undefined && item.actualQty !== null && item.actualQty > 0
+          ? Number(item.actualQty)
+          : Number(item.quantity || 0);
+      }
+      const key = `${String(item.productId)}__${String(item.batchNo)}`;
+      const cur = reqByBatch.get(key) || { productId: item.productId, batchNo: item.batchNo, productName: prod.name, unit: prod.unit, qtyMain: 0 };
+      cur.qtyMain += qtyMain;
+      reqByBatch.set(key, cur);
+    }
+  }
+
+  for (const [key, reqInfo] of Array.from(reqByBatch.entries())) {
+    const bDoc = await Batch.findOne({ businessId, productId: reqInfo.productId, batchNo: reqInfo.batchNo }).lean();
+    if (!bDoc) continue;
+    const maxAvail = Number(bDoc.currentStock || 0) + (prevByBatch.get(key) || 0);
+    if (reqInfo.qtyMain > maxAvail + 0.001) {
+      return `Batch ${reqInfo.batchNo} (${reqInfo.productName}) only has ${Math.max(0, Math.round(maxAvail * 1000) / 1000)} ${reqInfo.unit} available, but ${Math.round(reqInfo.qtyMain * 1000) / 1000} ${reqInfo.unit} was requested.`;
+    }
+  }
+
+  return null;
+}
+
 // Helper: generate next invoice number
 const getNextInvoiceNumber = async (businessId: string, invoiceType: 'GST' | 'NON-GST' | 'Bill of Supply' = 'GST'): Promise<string> => {
   const docKey = invoiceType === 'GST' ? 'GST_INVOICE' : 'NON_GST_INVOICE';
@@ -212,6 +297,12 @@ export const createInvoice = async (req: AuthRequest, res: Response): Promise<vo
     }
 
     const businessId = req.user!.businessId;
+    const batchStockErr = await validateInvoiceBatchStock(businessId, lineItems);
+    if (batchStockErr) {
+      res.status(400).json({ message: batchStockErr });
+      return;
+    }
+
     const invType = invoiceType?.toUpperCase() === 'NON-GST' ? 'NON-GST' : invoiceType === 'Bill of Supply' ? 'Bill of Supply' : 'GST';
     const invoiceNumber = await getNextInvoiceNumber(businessId, invType);
     const totals = calculateInvoiceTotals(lineItems, !!isInterState, invoiceType?.toUpperCase() === 'NON-GST' || invoiceType === 'Bill of Supply');
@@ -418,6 +509,12 @@ export const updateInvoice = async (req: AuthRequest, res: Response): Promise<vo
     const businessId = req.user!.businessId;
     const existingInvoice = await Invoice.findOne({ _id: id, businessId });
     if (!existingInvoice) { res.status(404).json({ message: 'Invoice not found' }); return; }
+
+    const batchStockErr = await validateInvoiceBatchStock(businessId, lineItems, existingInvoice.lineItems || []);
+    if (batchStockErr) {
+      res.status(400).json({ message: batchStockErr });
+      return;
+    }
 
     // Reverse old stock deductions
     for (const oldItem of existingInvoice.lineItems) {

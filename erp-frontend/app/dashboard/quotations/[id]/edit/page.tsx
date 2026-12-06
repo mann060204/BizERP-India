@@ -15,6 +15,7 @@ import QuickAddItemModal from '../../../../../components/modals/QuickAddItemModa
 import QuickAddCustomerModal from '../../../../../components/modals/QuickAddCustomerModal';
 import InlineBatchSelect from '../../../../../components/shared/InlineBatchSelect';
 import LiveProfitLossPanel from '../../../../../components/quotations/LiveProfitLossPanel';
+import { getSelectedBatchesMaxStock, clampQtyToBatchLimit, round3, SelectedBatchQty } from '../../../../../lib/batchStockUtils';
 
 interface Customer { _id: string; name: string; mobile?: string; gstin?: string; billingAddress?: string; priceCategory?: string; openingBalance?: number; currentBalance?: number; }
 interface Product { _id: string; name: string; printName?: string; sellingPrice: number; sellingPrice2?: number; sellingPrice3?: number; gstRate: number; hsnCode?: string; unit: string; secondaryUnit?: string; secSalePrice?: number; conversionRate?: number; isDefaultSecondaryUnit?: boolean; mrp?: number; location?: string; currentStock?: number; group?: string; brand?: string; batches?: any[]; availableBatches?: any[]; description?: string; printDescription?: boolean; }
@@ -321,8 +322,27 @@ export default function NewQuotationPage() {
     });
   }, [quotationType, isInterState]);
 
+  const getCurrentMaxBatchStock = (input = itemInput): number | null => {
+    if (!input.productId) return null;
+    const prod = products.find(p => p._id === input.productId);
+    const avail = prod?.availableBatches || prod?.batches || [];
+    return getSelectedBatchesMaxStock({
+      availableBatches: avail,
+      selectedBatchNo: input.batchNo,
+      selectedBatches: input.batches,
+      item: prod || input,
+      targetUnit: input.unit,
+      lineItems,
+    });
+  };
+
   const addItem = () => {
     if (!itemInput.productName) { toast.error('Select an item first'); return; }
+    const maxBatchStock = getCurrentMaxBatchStock(itemInput);
+    if (maxBatchStock !== null && itemInput.quantity > maxBatchStock + 1e-6) {
+      toast.error(`Quantity (${itemInput.quantity}) cannot exceed available batch stock (${maxBatchStock} ${itemInput.unit})`);
+      return;
+    }
     const newItem = calculateItem({
       ...itemInput,
       batches: (itemInput.batches && itemInput.batches.length > 1)
@@ -360,6 +380,39 @@ export default function NewQuotationPage() {
         ...prev,
         batchNo,
         batches: batchNo ? [{ batchNo, quantity: prev.quantity }] : [],
+        rate: nextRate,
+        mrp: nextMrp,
+      };
+    });
+  };
+
+  const handleInputBatchesQtyChange = (selectedBatches: SelectedBatchQty[], primaryBatchObj: any | null) => {
+    setItemInput(prev => {
+      const totalSelectedQty = round3(selectedBatches.reduce((s, b) => s + Number(b.quantity || 0), 0));
+      const totalVal = selectedBatches.reduce((s, b) => s + (Number(b.salePrice || 0) * Number(b.quantity || 0)), 0);
+
+      let nextRate = prev.rate;
+      let nextMrp = prev.mrp;
+      if (totalSelectedQty > 0 && totalVal > 0) {
+        const avgBase = totalVal / totalSelectedQty;
+        nextRate = (prev.unit === prev.secondaryUnit && prev.conversionRate) ? avgBase / prev.conversionRate : avgBase;
+      } else if (primaryBatchObj) {
+        const isWholesale = selectedCustomer?.priceCategory === 'Wholesale';
+        const tierRate = isWholesale && primaryBatchObj.salePrice2 > 0 ? primaryBatchObj.salePrice2 : (primaryBatchObj.salePrice || 0);
+        if (tierRate > 0) {
+          nextRate = (prev.unit === prev.secondaryUnit && prev.conversionRate) ? tierRate / prev.conversionRate : tierRate;
+        }
+      }
+      if (primaryBatchObj && primaryBatchObj.mrp > 0) nextMrp = primaryBatchObj.mrp;
+
+      const nextBatchNo = selectedBatches.length === 1 ? selectedBatches[0].batchNo : '';
+      const nextQuantity = selectedBatches.length === 0 ? prev.quantity : totalSelectedQty;
+
+      return {
+        ...prev,
+        batchNo: nextBatchNo,
+        batches: selectedBatches.map(b => ({ batchNo: b.batchNo, quantity: b.quantity })),
+        quantity: nextQuantity,
         rate: nextRate,
         mrp: nextMrp,
       };
@@ -630,7 +683,11 @@ export default function NewQuotationPage() {
                       availableBatches={avail}
                       selectedBatchNo={itemInput.batchNo}
                       selectedBatches={itemInput.batches}
+                      unit={itemInput.unit}
+                      item={prod}
+                      isWholesale={selectedCustomer?.priceCategory === 'Wholesale'}
                       onChange={handleInputBatchChange}
+                      onBatchesQtyChange={handleInputBatchesQtyChange}
                     />
                   );
                 })()}
@@ -681,7 +738,24 @@ export default function NewQuotationPage() {
               </div>
               <div>
                 <label className="erp-label">Quantity <span className="text-red-500">*</span></label>
-                <input type="number" value={itemInput.quantity === 0 ? '' : itemInput.quantity} step="0.001" onChange={e => setItemInput({...itemInput, quantity: parseFloat(e.target.value) || 0})} className="erp-input w-full" />
+                <input
+                  type="number"
+                  min={0}
+                  max={getCurrentMaxBatchStock() ?? undefined}
+                  value={itemInput.quantity === 0 ? '' : itemInput.quantity}
+                  step="0.001"
+                  onChange={e => {
+                    const maxBatchStock = getCurrentMaxBatchStock();
+                    const clamped = clampQtyToBatchLimit(parseFloat(e.target.value) || 0, maxBatchStock, itemInput.unit, 'Quantity');
+                    setItemInput(prev => {
+                      const nextBatches = prev.batches && prev.batches.length === 1
+                        ? [{ batchNo: prev.batches[0].batchNo, quantity: clamped }]
+                        : prev.batches;
+                      return { ...prev, quantity: clamped, batches: nextBatches };
+                    });
+                  }}
+                  className="erp-input w-full"
+                />
               </div>
               <div className="relative group">
                 <label className="erp-label">Sale Price <span className="text-[9px] text-blue-400 lowercase cursor-pointer">(options)▼</span></label>

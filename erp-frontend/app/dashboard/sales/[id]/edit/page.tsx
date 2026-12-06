@@ -15,6 +15,8 @@ import QuickAddItemModal from '../../../../../components/modals/QuickAddItemModa
 import QuickAddCustomerModal from '../../../../../components/modals/QuickAddCustomerModal';
 import ManualBatchSelectModal from '../../../../../components/modals/ManualBatchSelectModal';
 import InlineBatchSelect from '../../../../../components/shared/InlineBatchSelect';
+import { getSelectedBatchesMaxStock, clampQtyToBatchLimit, round3, SelectedBatchQty } from '../../../../../lib/batchStockUtils';
+import { convertQuantity } from '../../../../../lib/unitConversion';
 
 interface Customer { _id: string; name: string; mobile?: string; gstin?: string; billingAddress?: string; priceCategory?: string; openingBalance?: number; currentBalance?: number; }
 interface Product { _id: string; name: string; printName?: string; sellingPrice: number; sellingPrice2?: number; sellingPrice3?: number; gstRate: number; hsnCode?: string; unit: string; secondaryUnit?: string; secSalePrice?: number; conversionRate?: number; isDefaultSecondaryUnit?: boolean; mrp?: number; location?: string; currentStock?: number; group?: string; brand?: string; batches?: any[]; availableBatches?: any[]; description?: string; printDescription?: boolean; }
@@ -92,6 +94,9 @@ export default function EditInvoicePage() {
   const [advBrand, setAdvBrand] = useState('');
   const [advLocation, setAdvLocation] = useState('');
   const [advText, setAdvText] = useState('');
+
+  // Track original invoice batch allocations so editing existing rows preserves stock allowance
+  const [originalSavedItems, setOriginalSavedItems] = useState<any[]>([]);
 
   // Main List
   const [lineItems, setLineItems] = useState<LineItem[]>([]);
@@ -214,6 +219,7 @@ export default function EditInvoicePage() {
         }, inv.invoiceType || 'GST', inv.isInterState || false));
         
         setLineItems(mappedItems);
+        setOriginalSavedItems(mappedItems);
         
         setPaymentMode1(inv.paymentHistory?.[0]?.mode || inv.paymentMode || 'Cash');
         setAmountReceived1(inv.paymentHistory?.[0]?.amount ?? inv.amountReceived ?? 0);
@@ -429,14 +435,66 @@ export default function EditInvoicePage() {
     // The invoice number is already fixed and comes from the existing invoice data.
   }, [invoiceType, isInterState]);
 
+  const getExtraAllowedMapForProduct = (productId: string | undefined, targetUnit: string, prod: any) => {
+    const map: Record<string, number> = {};
+    if (!productId) return map;
+    for (const orig of originalSavedItems) {
+      if (String(orig.productId || '') !== String(productId)) continue;
+      if (Array.isArray(orig.batches) && orig.batches.length > 0) {
+        for (const b of orig.batches) {
+          if (!b.batchNo) continue;
+          const conv = prod ? convertQuantity(Number(b.quantity || 0), orig.unit || prod.unit, targetUnit || orig.unit, prod) : Number(b.quantity || 0);
+          map[String(b.batchNo)] = round3((map[String(b.batchNo)] || 0) + conv);
+        }
+      } else if (orig.batchNo) {
+        const qty = Number(orig.actualQty && orig.actualQty > 0 ? orig.actualQty : orig.quantity || 0);
+        const conv = prod ? convertQuantity(qty, orig.unit || prod.unit, targetUnit || orig.unit, prod) : qty;
+        map[String(orig.batchNo)] = round3((map[String(orig.batchNo)] || 0) + conv);
+      }
+    }
+    return map;
+  };
+
+  const getCurrentMaxBatchStock = (input = itemInput): number | null => {
+    if (!input.productId) return null;
+    const prod = products.find(p => p._id === input.productId);
+    const avail = prod?.availableBatches || prod?.batches || [];
+    const extraAllowedMap = getExtraAllowedMapForProduct(input.productId, input.unit, prod);
+    return getSelectedBatchesMaxStock({
+      availableBatches: avail,
+      selectedBatchNo: input.batchNo,
+      selectedBatches: input.batches,
+      item: prod || input,
+      targetUnit: input.unit,
+      lineItems,
+      extraAllowedMap,
+    });
+  };
+
   const addItem = () => {
     if (!itemInput.productName) { toast.error('Select an item first'); return; }
+
+    const maxBatchStock = getCurrentMaxBatchStock(itemInput);
+    if (maxBatchStock !== null) {
+      if (itemInput.quantity > maxBatchStock + 1e-6) {
+        toast.error(`Quantity (${itemInput.quantity}) cannot exceed available batch stock (${maxBatchStock} ${itemInput.unit})`);
+        return;
+      }
+      if ((itemInput.actualQty || 0) > maxBatchStock + 1e-6) {
+        toast.error(`Actual Qty (${itemInput.actualQty}) cannot exceed available batch stock (${maxBatchStock} ${itemInput.unit})`);
+        return;
+      }
+    }
+
+    const effectiveSingleBatchQty = (enableActualQty && (itemInput.actualQty || 0) > 0)
+      ? itemInput.actualQty!
+      : itemInput.quantity;
 
     const newItem = calculateItem({
       ...itemInput,
       batches: (itemInput.batches && itemInput.batches.length > 1)
         ? itemInput.batches
-        : (itemInput.batchNo ? [{ batchNo: itemInput.batchNo, quantity: itemInput.quantity }] : []),
+        : (itemInput.batchNo ? [{ batchNo: itemInput.batchNo, quantity: effectiveSingleBatchQty }] : []),
     });
     setLineItems([...lineItems, newItem]);
     // Reset input
@@ -538,6 +596,57 @@ export default function EditInvoicePage() {
         ...prev,
         batchNo,
         batches: batchNo ? [{ batchNo, quantity: prev.quantity }] : [],
+        rate: nextRate,
+        mrp: nextMrp,
+        primaryRate: nextPrimaryRate,
+        sellingPrice2: nextSellingPrice2,
+        sellingPrice3: nextSellingPrice3,
+        selectedBaseRate: nextBaseRate,
+      };
+    });
+  };
+
+  const handleInputBatchesQtyChange = (selectedBatches: SelectedBatchQty[], primaryBatchObj: any | null) => {
+    setItemInput(prev => {
+      const totalSelectedQty = round3(selectedBatches.reduce((s, b) => s + Number(b.quantity || 0), 0));
+      const totalVal = selectedBatches.reduce((s, b) => s + (Number(b.salePrice || 0) * Number(b.quantity || 0)), 0);
+
+      let nextRate = prev.rate;
+      let nextMrp = prev.mrp;
+      let nextPrimaryRate = prev.primaryRate;
+      let nextSellingPrice2 = prev.sellingPrice2;
+      let nextSellingPrice3 = prev.sellingPrice3;
+      let nextBaseRate = prev.selectedBaseRate;
+
+      if (totalSelectedQty > 0 && totalVal > 0) {
+        const avgBase = totalVal / totalSelectedQty;
+        nextBaseRate = avgBase;
+        nextRate = (prev.unit === prev.secondaryUnit && prev.conversionRate) ? avgBase / prev.conversionRate : avgBase;
+      } else if (primaryBatchObj) {
+        const isWholesale = selectedCustomer?.priceCategory === 'Wholesale';
+        const tierRate = isWholesale && primaryBatchObj.salePrice2 > 0 ? primaryBatchObj.salePrice2 : (primaryBatchObj.salePrice || 0);
+        if (tierRate > 0) {
+          nextBaseRate = tierRate;
+          nextRate = (prev.unit === prev.secondaryUnit && prev.conversionRate) ? tierRate / prev.conversionRate : tierRate;
+        }
+      }
+
+      if (primaryBatchObj) {
+        if (primaryBatchObj.salePrice > 0) nextPrimaryRate = primaryBatchObj.salePrice;
+        if (primaryBatchObj.salePrice2 > 0) nextSellingPrice2 = primaryBatchObj.salePrice2;
+        if (primaryBatchObj.salePrice3 > 0) nextSellingPrice3 = primaryBatchObj.salePrice3;
+        if (primaryBatchObj.mrp > 0) nextMrp = primaryBatchObj.mrp;
+      }
+
+      const nextBatchNo = selectedBatches.length === 1 ? selectedBatches[0].batchNo : '';
+      const nextQuantity = selectedBatches.length === 0 ? prev.quantity : totalSelectedQty;
+
+      return {
+        ...prev,
+        batchNo: nextBatchNo,
+        batches: selectedBatches.map(b => ({ batchNo: b.batchNo, quantity: b.quantity })),
+        quantity: nextQuantity,
+        actualQty: totalSelectedQty,
         rate: nextRate,
         mrp: nextMrp,
         primaryRate: nextPrimaryRate,
@@ -903,8 +1012,13 @@ export default function EditInvoicePage() {
                         availableBatches={avail}
                         selectedBatchNo={itemInput.batchNo}
                         selectedBatches={itemInput.batches}
+                        unit={itemInput.unit}
+                        item={prod}
+                        isWholesale={selectedCustomer?.priceCategory === 'Wholesale'}
+                        extraAllowedMap={getExtraAllowedMapForProduct(itemInput.productId, itemInput.unit, prod)}
                         onChange={handleInputBatchChange}
-                        onOpenMultiBatch={prod && avail.length > 1 ? () => {
+                        onBatchesQtyChange={handleInputBatchesQtyChange}
+                        onOpenMultiBatch={prod && avail.length > 0 ? () => {
                           setPendingBatchItem({ product: prod, quantity: itemInput.quantity, itemInputData: { ...itemInput } });
                           setPendingBatchRowIdx(-1);
                           setShowBatchModal(true);
@@ -962,13 +1076,55 @@ export default function EditInvoicePage() {
 
               <div className="col-span-1">
                 <label className="erp-label truncate">{enableActualQty ? 'B.Qty*' : 'Qty*'}</label>
-                <input type="number" value={itemInput.quantity === 0 ? '' : itemInput.quantity} step="0.001" onChange={e => setItemInput({...itemInput, quantity: parseFloat(e.target.value) || 0})} className="erp-input w-full px-1" />
+                <input
+                  type="number"
+                  min={0}
+                  max={getCurrentMaxBatchStock() ?? undefined}
+                  value={itemInput.quantity === 0 ? '' : itemInput.quantity}
+                  step="0.001"
+                  onChange={e => {
+                    const maxBatchStock = getCurrentMaxBatchStock();
+                    const clamped = clampQtyToBatchLimit(parseFloat(e.target.value) || 0, maxBatchStock, itemInput.unit, enableActualQty ? 'Billed Qty' : 'Quantity');
+                    setItemInput(prev => {
+                      const nextBatches =
+                        prev.batches && prev.batches.length === 1 && (!enableActualQty || !prev.actualQty || prev.actualQty === prev.quantity)
+                          ? [{ batchNo: prev.batches[0].batchNo, quantity: clamped }]
+                          : prev.batches;
+                      const nextActual =
+                        enableActualQty && (!prev.actualQty || prev.actualQty === prev.quantity) && prev.batches?.length === 1
+                          ? clamped
+                          : prev.actualQty;
+                      return { ...prev, quantity: clamped, batches: nextBatches, actualQty: nextActual };
+                    });
+                  }}
+                  className="erp-input w-full px-1"
+                />
               </div>
               
               {enableActualQty ? (
                 <div className="col-span-1">
                   <label className="erp-label truncate">Actual Qty</label>
-                  <input type="number" value={itemInput.actualQty === 0 ? '' : itemInput.actualQty} readOnly className="erp-input w-full bg-slate-100 px-1 cursor-not-allowed" placeholder="Auto" title="Auto-calculated from batches" />
+                  <input
+                    type="number"
+                    min={0}
+                    max={getCurrentMaxBatchStock() ?? undefined}
+                    step="0.001"
+                    value={itemInput.actualQty === 0 || itemInput.actualQty === undefined || itemInput.actualQty === null ? '' : itemInput.actualQty}
+                    onChange={e => {
+                      const maxBatchStock = getCurrentMaxBatchStock();
+                      const clampedActual = clampQtyToBatchLimit(parseFloat(e.target.value) || 0, maxBatchStock, itemInput.unit, 'Actual Qty');
+                      setItemInput(prev => {
+                        const singleBatchNo = prev.batches?.length === 1 ? prev.batches[0].batchNo : prev.batchNo;
+                        const nextBatches = singleBatchNo && (!prev.batches || prev.batches.length <= 1)
+                          ? [{ batchNo: singleBatchNo, quantity: clampedActual }]
+                          : prev.batches;
+                        return { ...prev, actualQty: clampedActual, batches: nextBatches };
+                      });
+                    }}
+                    className="erp-input w-full px-1"
+                    placeholder="Auto"
+                    title="Auto-populated from batch selection; editable up to batch stock"
+                  />
                 </div>
               ) : (
                 <div className="col-span-1" />
