@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import Topbar from '../../../../components/layout/Topbar';
 import { purchaseOrdersApi } from '../../../../lib/erp-api';
 import { Plus, FileText, Loader2, CheckCircle, Clock, AlertCircle, XCircle } from 'lucide-react';
@@ -18,6 +19,7 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; icon: any }>
 };
 
 export default function PurchaseOrdersPage() {
+  const router = useRouter();
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('');
@@ -45,16 +47,8 @@ export default function PurchaseOrdersPage() {
     catch { toast.error('Failed to cancel'); }
   };
 
-  const handleConvertToBill = async (id: string, num: string) => {
-    if (!confirm(`Convert Purchase Order ${num} to a Purchase Bill?`)) return;
-    try {
-      const res = await purchaseOrdersApi.convert(id);
-      toast.success('Successfully converted to Purchase Bill!');
-      // Update local state to reflect Billed
-      setOrders(ord => ord.map(o => o._id === id ? { ...o, status: 'Billed' } : o));
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Failed to convert to purchase bill');
-    }
+  const handleConvertToBill = (id: string) => {
+    router.push(`/dashboard/purchases/new?fromPurchaseOrder=${id}`);
   };
 
   return (
@@ -146,7 +140,7 @@ export default function PurchaseOrdersPage() {
                         <td className="px-5 py-4">
                           <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition">
                             {ord.status !== 'Billed' && ord.status !== 'Cancelled' && (
-                              <button onClick={() => handleConvertToBill(ord._id, ord.orderNumber)} className="px-2 py-1 rounded-lg text-xs text-primary-hover bg-action-50 hover:bg-action-100 transition">Convert to Bill</button>
+                              <button onClick={() => handleConvertToBill(ord._id)} className="px-2 py-1 rounded-lg text-xs text-primary-hover bg-action-50 hover:bg-action-100 transition">Convert to Bill</button>
                             )}
                             <Link href={`/dashboard/purchases/orders/${ord._id}/edit`} className="px-2 py-1 rounded-lg text-xs text-blue-500 hover:bg-blue-100 transition">Edit</Link>
                             {ord.status !== 'Cancelled' && (

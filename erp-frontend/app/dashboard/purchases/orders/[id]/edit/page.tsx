@@ -49,6 +49,7 @@ export default function EditPurchaseOrderPage() {
   });
 
   // Header State
+  const [orderStatus, setOrderStatus] = useState('');
   const [purchaseType, setPurchaseType] = useState('GST');
   const [orderDate, setorderDate] = useState(new Date().toISOString().split('T')[0]);
   const [supplierId, setSupplierId] = useState('');
@@ -115,6 +116,7 @@ export default function EditPurchaseOrderPage() {
           const pur = data.order;
           
           setPurchaseType(pur.purchaseType || 'GST');
+          setOrderStatus(pur.status || '');
           setorderNumber(pur.orderNumber || '');
           setorderDate(new Date(pur.orderDate).toISOString().split('T')[0]);
           if (pur.dueDate) setDueDate(new Date(pur.dueDate).toISOString().split('T')[0]);
@@ -838,6 +840,15 @@ export default function EditPurchaseOrderPage() {
       <footer className="fixed bottom-0 left-0 right-0 h-12 bg-[#F1F5F9] border-t border-slate-200 flex items-center justify-between px-4 z-50">
           <div className="flex gap-4"></div>
           <div className="flex items-center gap-4">
+            {orderStatus !== 'Billed' && orderStatus !== 'Cancelled' && (
+              <button
+                type="button"
+                onClick={() => router.push(`/dashboard/purchases/new?fromPurchaseOrder=${id}`)}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-1.5 rounded flex items-center gap-2 text-xs font-bold transition"
+              >
+                <ArrowRight className="w-4 h-4" /> Convert to Bill
+              </button>
+            )}
             <button onClick={() => handleSave('Draft')} disabled={saving} className="bg-slate-600 hover:bg-slate-700 text-white px-6 py-1.5 rounded flex items-center gap-2 text-xs font-bold transition">
               <Save className="w-4 h-4" /> Update Draft
             </button>

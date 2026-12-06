@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middlewares/auth.middleware';
 import PurchaseBill from '../models/PurchaseBill.model';
+import PurchaseOrder from '../models/PurchaseOrder.model';
 import { AccountingService } from '../services/accounting.service';
 import Product from '../models/Product.model';
 import Batch from '../models/Batch.model';
@@ -164,7 +165,8 @@ export const createPurchase = async (req: AuthRequest, res: Response): Promise<v
     const {
       billNumber, billDate, dueDate, supplierId, supplierSnapshot, isInterState,
       additionalDiscount, shippingCharge, shippingGstRate, roundOff,
-      lineItems, amountPaid, batches, paymentMode, status, notes, paymentBankId, purchaseType
+      lineItems, amountPaid, batches, paymentMode, status, notes, paymentBankId, purchaseType,
+      purchaseOrderId, purchaseOrderNo, purchaseOrderDate, deliveryTerms, txnId
     } = req.body;
 
     if (!lineItems || lineItems.length === 0) {
@@ -252,6 +254,10 @@ export const createPurchase = async (req: AuthRequest, res: Response): Promise<v
       paymentMode: paymentMode || 'Cash',
       bankId: paymentBankId || undefined,
       paymentDate: req.body.paymentDate ? new Date(req.body.paymentDate) : undefined,
+      purchaseOrderNo: purchaseOrderNo || undefined,
+      purchaseOrderDate: purchaseOrderDate ? new Date(purchaseOrderDate) : undefined,
+      deliveryTerms: deliveryTerms || undefined,
+      txnId: txnId || undefined,
       status: status || (paid + 0.05 >= totals.grandTotal ? 'paid' : paid > 0 ? 'partial' : 'received'),
       notes,
       createdBy: req.user!.userId,
@@ -259,6 +265,18 @@ export const createPurchase = async (req: AuthRequest, res: Response): Promise<v
 
     // Record in ledger
     await AccountingService.recordPurchaseBill(purchase);
+
+    // Mark source Purchase Order as Billed once the user actually saves the bill
+    if (purchaseOrderId) {
+      try {
+        await PurchaseOrder.findOneAndUpdate(
+          { _id: purchaseOrderId, businessId },
+          { status: 'Billed' }
+        );
+      } catch (poErr) {
+        console.error('Failed to mark source PurchaseOrder as Billed:', poErr);
+      }
+    }
 
     res.status(201).json({ message: 'Purchase bill created', purchase });
   } catch (e: any) { res.status(500).json({ message: e.message }); }

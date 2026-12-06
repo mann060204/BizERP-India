@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Topbar from '../../../../components/layout/Topbar';
-import { suppliersApi, productsApi, purchasesApi, businessApi, inventoryApi } from '../../../../lib/erp-api';
+import { suppliersApi, productsApi, purchasesApi, purchaseOrdersApi, businessApi, inventoryApi } from '../../../../lib/erp-api';
 import { formatAccountingBalance } from '@/lib/utils';
 import { ChevronDown, Loader2, Plus, ArrowRight, X, Edit, Trash2, Search, Save, Printer, RotateCcw, Calculator, Bell, Truck, Barcode, Pencil, FileText } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -69,6 +69,7 @@ export default function NewPurchasePage() {
   const [billNumber, setBillNumber] = useState('');
   const [purchaseOrderNo, setPurchaseOrderNo] = useState('');
   const [purchaseOrderDate, setPurchaseOrderDate] = useState('');
+  const [sourcePurchaseOrderId, setSourcePurchaseOrderId] = useState('');
   const [ewayBillNo, setEwayBillNo] = useState('');
 
   const [contactNo, setContactNo] = useState('');
@@ -176,6 +177,78 @@ export default function NewPurchasePage() {
         setBillDate(today);
         setDueDate(today);
         setPaymentDate(today);
+
+        const fromPoId = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('fromPurchaseOrder') : null;
+        if (fromPoId) {
+          try {
+            const poRes = await purchaseOrdersApi.get(fromPoId);
+            const po = poRes?.order;
+            if (po) {
+              setSourcePurchaseOrderId(po._id);
+              if (po.purchaseType) {
+                setPurchaseType(po.purchaseType);
+                setShowTaxTypeModal(false);
+              }
+              if (po.orderNumber) setPurchaseOrderNo(po.orderNumber);
+              if (po.orderDate) setPurchaseOrderDate(new Date(po.orderDate).toISOString().split('T')[0]);
+              if (po.dueDate) setDueDate(new Date(po.dueDate).toISOString().split('T')[0]);
+              if (po.placeOfSupply) setPlaceOfSupply(po.placeOfSupply);
+              if (po.paymentTerms) setPaymentTerms(po.paymentTerms);
+              if (po.notes || po.remarks) setRemarks(po.notes || po.remarks || '');
+              if (po.shippingCharge !== undefined) setShippingCharge(Number(po.shippingCharge) || 0);
+              if (po.shippingGstRate !== undefined) setShippingGstRate(Number(po.shippingGstRate) || 0);
+              if (po.additionalDiscount) setDiscountAmountFlat(Number(po.additionalDiscount) || 0);
+
+              const poSuppId = typeof po.supplierId === 'object' ? po.supplierId?._id : po.supplierId;
+              const matchedSupp = poSuppId ? (sRes.data.suppliers || []).find((s: any) => s._id === poSuppId) : null;
+              const suppObj = matchedSupp || (typeof po.supplierId === 'object' ? po.supplierId : null);
+              if (poSuppId) setSupplierId(poSuppId);
+              const snapName = po.supplierSnapshot?.name || suppObj?.name || '';
+              const snapMobile = po.supplierSnapshot?.mobile || suppObj?.mobile || po.contactNo || '';
+              const snapGstin = po.supplierSnapshot?.gstin || suppObj?.gstin || '';
+              let snapAddr = po.supplierSnapshot?.address || '';
+              if (!snapAddr && suppObj?.address) {
+                if (typeof suppObj.address === 'string') snapAddr = suppObj.address;
+                else snapAddr = [suppObj.address.street, suppObj.address.city, suppObj.address.state, suppObj.address.pinCode, suppObj.address.country].filter(Boolean).join(', ');
+              }
+              if (snapName) {
+                setSupplierSearch(snapName);
+                setSupplierSnapshot(matchedSupp || { name: snapName, mobile: snapMobile, gstin: snapGstin, address: snapAddr });
+                setContactNo(snapMobile);
+                setSupplierAddress(snapAddr);
+                setSupplierGstin(snapGstin);
+              }
+
+              if (Array.isArray(po.lineItems) && po.lineItems.length > 0) {
+                setLineItems(po.lineItems.map((item: any) => ({
+                  productId: typeof item.productId === 'object' ? item.productId?._id : item.productId,
+                  productName: item.productName || '',
+                  hsnCode: item.hsnCode || '',
+                  batchNo: item.batchNo || '',
+                  tag: item.tag || '',
+                  description: item.description || '',
+                  quantity: Number(item.quantity) || 1,
+                  unit: item.unit || 'Nos',
+                  rate: Number(item.rate) || 0,
+                  mrp: Number(item.mrp) || 0,
+                  discount: Number(item.discount) || 0,
+                  discountAmount: Number(item.discountAmount) || 0,
+                  discountType: item.discountType || 'percentage',
+                  gstRate: Number(item.gstRate) || 0,
+                  cess: Number(item.cess) || 0,
+                  taxableAmount: Number(item.taxableAmount) || 0,
+                  cgst: Number(item.cgst) || 0,
+                  sgst: Number(item.sgst) || 0,
+                  igst: Number(item.igst) || 0,
+                  totalAmount: Number(item.totalAmount) || 0,
+                })));
+              }
+              toast.success(`Loaded Purchase Order ${po.orderNumber}. Review/edit and click Save.`);
+            }
+          } catch (poErr) {
+            toast.error('Failed to load Purchase Order details');
+          }
+        }
       } catch (err) {
         toast.error('Failed to load data');
       } finally {
@@ -392,6 +465,7 @@ export default function NewPurchasePage() {
         billDate,
         dueDate,
         placeOfSupply,
+        purchaseOrderId: sourcePurchaseOrderId || undefined,
         purchaseOrderNo,
         purchaseOrderDate: purchaseOrderDate ? purchaseOrderDate : undefined,
         paymentTerms,
