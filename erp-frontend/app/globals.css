@@ -5,9 +5,57 @@
 @tailwind utilities;
 
 /* ─────────────────────────────────────────────
-   THEME: Indigo (default)
+   THEME: Official New Year v3 (default — Obsidian Aurora & Indigo-Cyan)
 ───────────────────────────────────────────── */
 :root,
+[data-theme="newyear-v3"] {
+  --sidebar-bg: #090D1A;
+  --sidebar-bg2: #11182E;
+  --sidebar-border: rgba(255,255,255,0.09);
+  --sidebar-text: rgba(226,232,240,0.74);
+  --sidebar-text-active: #ffffff;
+  --sidebar-active-bg: linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%);
+  --sidebar-active-shadow: rgba(99,102,241,0.45);
+  --sidebar-hover-bg: rgba(255,255,255,0.07);
+  --sidebar-icon: rgba(165,180,252,0.78);
+  --sidebar-logo-bg: linear-gradient(135deg,#4f46e5 0%,#06b6d4 100%);
+
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-light: #eef2ff;
+  --primary-ring: rgba(99,102,241,0.22);
+
+  --accent: #06b6d4;
+  --accent-hover: #0891b2;
+  --accent-light: #ecfeff;
+
+  --success: #10b981;
+  --success-light: #d1fae5;
+  --danger: #f43f5e;
+  --danger-light: #ffe4e6;
+  --warning: #f59e0b;
+  --warning-light: #fef3c7;
+
+  --bg: #f4f7ff;
+  --bg-card: rgba(255,255,255,0.96);
+  --bg-elevated: #eef2ff;
+  --border: #e2e8f0;
+  --border-focus: #6366f1;
+
+  --text: #0f172a;
+  --text-muted: #475569;
+  --text-subtle: #64748b;
+
+  --topbar-bg: rgba(255,255,255,0.88);
+  --topbar-border: rgba(203,213,225,0.8);
+  --topbar-time-bg: #eef2ff;
+  --topbar-time-text: #4338ca;
+  --topbar-time-border: #c7d2fe;
+}
+
+/* ─────────────────────────────────────────────
+   THEME: Indigo
+───────────────────────────────────────────── */
 [data-theme="indigo"] {
   --sidebar-bg: #1e1b4b;
   --sidebar-bg2: #2e2678;
@@ -599,6 +647,53 @@
   .gradient-primary {
     background: linear-gradient(135deg, var(--primary) 0%, var(--accent) 100%);
   }
+}
+
+/* ── Official New Year v3 Signature Formatting ── */
+[data-theme="newyear-v3"] body {
+  background-image:
+    radial-gradient(circle at 88% 8%, rgba(99,102,241,0.09), transparent 42%),
+    radial-gradient(circle at 18% 92%, rgba(6,182,212,0.07), transparent 40%);
+  background-attachment: fixed;
+}
+
+[data-theme="newyear-v3"] .sidebar-root {
+  background:
+    radial-gradient(circle at 15% 0%, rgba(99,102,241,0.22), transparent 52%),
+    radial-gradient(circle at 90% 96%, rgba(6,182,212,0.14), transparent 45%),
+    #090D1A;
+}
+
+[data-theme="newyear-v3"] .glass {
+  background: rgba(255,255,255,0.94);
+  border-color: rgba(226,232,240,0.9);
+  box-shadow: 0 14px 36px -16px rgba(15,23,42,0.10);
+}
+
+[data-theme="newyear-v3"] .erp-container {
+  border-radius: 0.75rem;
+  border-color: rgba(203,213,225,0.9);
+  box-shadow: 0 10px 28px -14px rgba(15,23,42,0.08);
+  overflow: hidden;
+}
+
+[data-theme="newyear-v3"] .erp-input {
+  border-radius: 0.5rem;
+}
+
+[data-theme="newyear-v3"] .erp-input:focus {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 3px rgba(99,102,241,0.14);
+}
+
+[data-theme="newyear-v3"] .btn-primary {
+  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+  box-shadow: 0 6px 18px rgba(79,70,229,0.25);
+}
+
+[data-theme="newyear-v3"] .btn-primary:hover {
+  background: linear-gradient(135deg, #4338ca 0%, #6d28d9 100%);
+  box-shadow: 0 10px 24px rgba(79,70,229,0.34);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════

@@ -1,7 +1,7 @@
 'use client';
 import { useEffect } from 'react';
 
-export const THEMES = ['indigo', 'emerald', 'slate', 'rose', 'summer', 'amber', 'ocean', 'violet', 'sage'] as const;
+export const THEMES = ['newyear-v3', 'indigo', 'emerald', 'slate', 'rose', 'summer', 'amber', 'ocean', 'violet', 'sage'] as const;
 export type Theme = typeof THEMES[number];
 
 export function applyTheme(theme: Theme) {
@@ -10,9 +10,9 @@ export function applyTheme(theme: Theme) {
 }
 
 export function getStoredTheme(): Theme {
-  if (typeof window === 'undefined') return 'indigo';
+  if (typeof window === 'undefined') return 'newyear-v3';
   const stored = localStorage.getItem('erp_theme') as Theme;
-  return THEMES.includes(stored) ? stored : 'indigo';
+  return THEMES.includes(stored) ? stored : 'newyear-v3';
 }
 
 import { getStoredDateFormat, formatDateGlobal } from '../lib/utils';

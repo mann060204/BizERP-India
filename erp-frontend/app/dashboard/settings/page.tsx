@@ -10,6 +10,7 @@ import { applyTheme, getStoredTheme, THEMES, type Theme } from '../../../compone
 import { applyDateFormat, getStoredDateFormat, DATE_FORMATS, type DateFormat } from '../../../lib/utils';
 
 const THEME_CONFIG = [
+  { key: 'newyear-v3', label: 'Official New Year v3 ✨', desc: 'Obsidian aurora sidebar · Indigo-Cyan glow', sidebar: '#090D1A', active: '#4f46e5', accent: '#06b6d4', bg: '#f4f7ff', badge: 'OFFICIAL v3' },
   { key: 'indigo', label: 'Midnight Indigo', desc: 'Deep indigo sidebar · Cyan accent', sidebar: '#1e1b4b', active: '#4f46e5', accent: '#06b6d4', bg: '#eef2ff' },
   { key: 'emerald', label: 'Forest Emerald', desc: 'Forest green sidebar · Teal accent', sidebar: '#064e3b', active: '#059669', accent: '#0d9488', bg: '#ecfdf5' },
   { key: 'slate',   label: 'Charcoal Slate', desc: 'Charcoal sidebar · Royal blue accent', sidebar: '#0f172a', active: '#2563eb', accent: '#0ea5e9', bg: '#f8fafc' },
@@ -30,7 +31,7 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<'business' | 'preferences' | 'sequences' | 'application'>('business');
-  const [currentTheme, setCurrentTheme] = useState<Theme>('indigo');
+  const [currentTheme, setCurrentTheme] = useState<Theme>('newyear-v3');
   const [currentDateFormat, setCurrentDateFormat] = useState<DateFormat>('DD/MM/YYYY');
   
   const [exporting, setExporting] = useState(false);
@@ -695,10 +696,17 @@ export default function SettingsPage() {
                        </div>
                      </div>
                      {/* Label */}
-                     <div className="px-3 py-2 border-t border-slate-100 flex items-center justify-between" style={{ background: '#fff' }}>
-                       <div>
-                         <p className="text-xs font-bold text-slate-800">{theme.label}</p>
-                         <p className="text-[10px] text-slate-400">{theme.desc}</p>
+                     <div className="px-3 py-2 border-t border-slate-100 flex items-center justify-between gap-2" style={{ background: '#fff' }}>
+                       <div className="min-w-0">
+                         <div className="flex items-center gap-1.5">
+                           <p className="text-xs font-bold text-slate-800 truncate">{theme.label}</p>
+                           {'badge' in theme && theme.badge && (
+                             <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
+                               {theme.badge}
+                             </span>
+                           )}
+                         </div>
+                         <p className="text-[10px] text-slate-400 truncate">{theme.desc}</p>
                        </div>
                        {currentTheme === theme.key && (
                          <div className="w-5 h-5 rounded-full flex items-center justify-center text-white" style={{ background: theme.active }}>
