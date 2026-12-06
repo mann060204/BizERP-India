@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Search, MapPin, Tag, IndianRupee, Info, X } from 'lucide-react';
 import { productsApi } from '../../lib/erp-api';
 
@@ -46,7 +47,7 @@ export default function ProductQuickSearch() {
   }, [query]);
 
   return (
-    <div className="relative w-full max-w-md z-30" ref={wrapperRef}>
+    <div className={`relative w-full max-w-md ${isOpen ? 'z-20' : 'z-10'}`} ref={wrapperRef}>
       <div className="relative flex items-center">
         <Search className="absolute left-3 w-4 h-4 text-slate-400" />
         <input
@@ -110,82 +111,85 @@ export default function ProductQuickSearch() {
         </div>
       )}
 
-      {selectedProduct && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl relative animate-in fade-in zoom-in-95 duration-200">
-            <button
-              type="button"
-              aria-label="Close"
-              onClick={() => setSelectedProduct(null)}
-              className="absolute top-3 right-3 p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <div className="bg-slate-50 border-b border-slate-100 p-5 pt-8 text-center">
-              <div className="w-16 h-16 bg-white border-2 border-slate-200 rounded-2xl shadow-sm mx-auto flex items-center justify-center mb-3">
-                <Tag className="w-8 h-8 text-indigo-500" />
+      {selectedProduct && (() => {
+        const dialog = (
+          <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl relative animate-in fade-in zoom-in-95 duration-200">
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setSelectedProduct(null)}
+                className="absolute top-3 right-3 p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <div className="bg-slate-50 border-b border-slate-100 p-5 pt-8 text-center">
+                <div className="w-16 h-16 bg-white border-2 border-slate-200 rounded-2xl shadow-sm mx-auto flex items-center justify-center mb-3">
+                  <Tag className="w-8 h-8 text-indigo-500" />
+                </div>
+                <h3 className="font-bold text-lg text-slate-900">{selectedProduct.name}</h3>
+                <p className="text-xs text-slate-500 font-mono mt-1">{selectedProduct.sku || 'No Code'}</p>
               </div>
-              <h3 className="font-bold text-lg text-slate-900">{selectedProduct.name}</h3>
-              <p className="text-xs text-slate-500 font-mono mt-1">{selectedProduct.sku || 'No Code'}</p>
-            </div>
-            <div className="p-5 space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Retail Price</span>
-                  <div className="text-sm font-bold text-emerald-700 flex items-center gap-1">
-                    <IndianRupee className="w-3.5 h-3.5" />
-                    {selectedProduct.sellingPrice || 0}
+              <div className="p-5 space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Retail Price</span>
+                    <div className="text-sm font-bold text-emerald-700 flex items-center gap-1">
+                      <IndianRupee className="w-3.5 h-3.5" />
+                      {selectedProduct.sellingPrice || 0}
+                    </div>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Wholesale Price</span>
+                    <div className="text-sm font-bold text-purple-700 flex items-center gap-1">
+                      <IndianRupee className="w-3.5 h-3.5" />
+                      {selectedProduct.sellingPrice2 || selectedProduct.sellingPrice || 0}
+                    </div>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Purchase Price</span>
+                    <div className="text-sm font-bold text-slate-700 flex items-center gap-1">
+                      <IndianRupee className="w-3.5 h-3.5" />
+                      {selectedProduct.purchasePrice || 0}
+                    </div>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">M.R.P</span>
+                    <div className="text-sm font-bold text-orange-700 flex items-center gap-1">
+                      <IndianRupee className="w-3.5 h-3.5" />
+                      {selectedProduct.mrp || 0}
+                    </div>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Current Stock</span>
+                    <div className="text-sm font-bold text-slate-900">
+                      {selectedProduct.currentStock || 0} {selectedProduct.unit || 'Units'}
+                    </div>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Location</span>
+                    <div className="text-sm font-bold text-slate-700 flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5" />
+                      {selectedProduct.location || 'Not Set'}
+                    </div>
                   </div>
                 </div>
-                <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Wholesale Price</span>
-                  <div className="text-sm font-bold text-purple-700 flex items-center gap-1">
-                    <IndianRupee className="w-3.5 h-3.5" />
-                    {selectedProduct.sellingPrice2 || selectedProduct.sellingPrice || 0}
+                <div className="pt-2">
+                  <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
+                    <Info className="w-3.5 h-3.5" />
+                    <span className="font-semibold">Category:</span> {selectedProduct.category || 'N/A'}
                   </div>
-                </div>
-                <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Purchase Price</span>
-                  <div className="text-sm font-bold text-slate-700 flex items-center gap-1">
-                    <IndianRupee className="w-3.5 h-3.5" />
-                    {selectedProduct.purchasePrice || 0}
+                  <div className="flex items-center gap-2 text-xs text-slate-500">
+                    <Tag className="w-3.5 h-3.5" />
+                    <span className="font-semibold">Brand:</span> {selectedProduct.brand || 'N/A'}
                   </div>
-                </div>
-                <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">M.R.P</span>
-                  <div className="text-sm font-bold text-orange-700 flex items-center gap-1">
-                    <IndianRupee className="w-3.5 h-3.5" />
-                    {selectedProduct.mrp || 0}
-                  </div>
-                </div>
-                <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Current Stock</span>
-                  <div className="text-sm font-bold text-slate-900">
-                    {selectedProduct.currentStock || 0} {selectedProduct.unit || 'Units'}
-                  </div>
-                </div>
-                <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Location</span>
-                  <div className="text-sm font-bold text-slate-700 flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5" />
-                    {selectedProduct.location || 'Not Set'}
-                  </div>
-                </div>
-              </div>
-              <div className="pt-2">
-                <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
-                  <Info className="w-3.5 h-3.5" />
-                  <span className="font-semibold">Category:</span> {selectedProduct.category || 'N/A'}
-                </div>
-                <div className="flex items-center gap-2 text-xs text-slate-500">
-                  <Tag className="w-3.5 h-3.5" />
-                  <span className="font-semibold">Brand:</span> {selectedProduct.brand || 'N/A'}
                 </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+        return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
+      })()}
     </div>
   );
 }

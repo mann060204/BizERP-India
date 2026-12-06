@@ -112,7 +112,8 @@ export default function Topbar({ title }: { title?: string }) {
   };
 
   return (
-    <header className="topbar-root h-14 flex items-center justify-between px-5 sticky top-0 z-30">
+    <>
+    <header className="topbar-root h-14 flex items-center justify-between px-5 sticky top-0 z-40">
       {/* Left */}
       <div className="flex items-center gap-4">
         <h1 className="text-slate-900 font-bold text-base ml-10 lg:ml-0 tracking-tight">{title || 'Dashboard'}</h1>
@@ -269,10 +270,11 @@ export default function Topbar({ title }: { title?: string }) {
           </button>
         </div>
       </div>
+    </header>
 
       {/* Legacy FY Modal */}
       {showLegacyModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
           <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col transform transition-all">
             <div className="p-6 border-b border-slate-100 bg-gradient-to-br from-indigo-50 to-blue-50/50">
               <div className="flex items-center gap-4">
@@ -325,6 +327,6 @@ export default function Topbar({ title }: { title?: string }) {
           onClose={() => setPayTarget(null)}
         />
       )}
-    </header>
+    </>
   );
 }
