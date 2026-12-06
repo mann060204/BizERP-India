@@ -339,9 +339,12 @@ export const createInvoice = async (req: AuthRequest, res: Response): Promise<vo
           let conversionRateUsed: number | undefined;
 
           if (enteredUnit !== product.unit && product.secondaryUnit) {
-            // Second unit path — apply conversion
+            // Second unit path — apply conversion (prefer actualQty when explicitly specified)
             validateDualUnitSetup(product);
-            qtyToDeduct = convertToMainUnit(item.quantity, enteredUnit, product, batchDoc);
+            const qtyBase = item.actualQty !== undefined && item.actualQty !== null && item.actualQty > 0
+              ? Number(item.actualQty)
+              : Number(item.quantity);
+            qtyToDeduct = convertToMainUnit(qtyBase, enteredUnit, product, batchDoc);
             conversionRateUsed = getEffectiveConversionRate(product, batchDoc) ?? undefined;
           } else {
             // Main unit path — use actualQty (batch difference) or billed qty

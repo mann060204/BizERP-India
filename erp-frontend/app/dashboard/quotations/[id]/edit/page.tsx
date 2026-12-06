@@ -15,13 +15,13 @@ import QuickAddItemModal from '../../../../../components/modals/QuickAddItemModa
 import QuickAddCustomerModal from '../../../../../components/modals/QuickAddCustomerModal';
 import InlineBatchSelect from '../../../../../components/shared/InlineBatchSelect';
 import LiveProfitLossPanel from '../../../../../components/quotations/LiveProfitLossPanel';
-import { getSelectedBatchesMaxStock, clampQtyToBatchLimit, round3, SelectedBatchQty } from '../../../../../lib/batchStockUtils';
+import { getBatchMaxStockInUnit, getUsedBatchQtyInGrid, getSelectedBatchesMaxStock, clampQtyToBatchLimit, round3 } from '../../../../../lib/batchStockUtils';
 
 interface Customer { _id: string; name: string; mobile?: string; gstin?: string; billingAddress?: string; priceCategory?: string; openingBalance?: number; currentBalance?: number; }
 interface Product { _id: string; name: string; printName?: string; sellingPrice: number; sellingPrice2?: number; sellingPrice3?: number; gstRate: number; hsnCode?: string; unit: string; secondaryUnit?: string; secSalePrice?: number; conversionRate?: number; isDefaultSecondaryUnit?: boolean; mrp?: number; location?: string; currentStock?: number; group?: string; brand?: string; batches?: any[]; availableBatches?: any[]; description?: string; printDescription?: boolean; }
 interface LineItem { 
   productId?: string; productName: string; printName?: string; hsnCode: string; batchNo: string; tag: string; description: string;
-  quantity: number; unit: string; rate: number; mrp: number; discount: number; gstRate: number; cess: number;
+  quantity: number; actualQty?: number; unit: string; rate: number; mrp: number; discount: number; gstRate: number; cess: number;
   taxableAmount: number; cgst: number; sgst: number; igst: number; totalAmount: number; 
   primaryUnit?: string; secondaryUnit?: string; primaryRate?: number; sellingPrice2?: number; sellingPrice3?: number; secSalePrice?: number; conversionRate?: number;
   selectedBaseRate?: number;
@@ -47,6 +47,8 @@ export default function NewQuotationPage() {
   // Header State
   const [quotationType, setQuotationType] = useState('GST');
   const [printDescription, setPrintDescription] = useState(false);
+  const [enableActualQty, setEnableActualQty] = useState(false);
+  const [batchOpenTrigger, setBatchOpenTrigger] = useState(0);
   const [quotationNumber, setQuotationNumber] = useState('EST-001');
   const [quotationDate, setQuotationDate] = useState(new Date().toISOString().split('T')[0]);
   const [dueDate, setDueDate] = useState(new Date().toISOString().split('T')[0]);
@@ -65,7 +67,7 @@ export default function NewQuotationPage() {
   // Particulars (Input Row) State
   const [itemInput, setItemInput] = useState<LineItem>({
     productName: '', hsnCode: '', batchNo: '', tag: '', description: '',
-    quantity: 1, unit: 'Nos', rate: 0, mrp: 0, discount: 0, discountAmount: 0, discountType: 'percentage', gstRate: 0, cess: 0,
+    quantity: 1, actualQty: 0, unit: 'Nos', rate: 0, mrp: 0, discount: 0, discountAmount: 0, discountType: 'percentage', gstRate: 0, cess: 0,
     taxableAmount: 0, cgst: 0, sgst: 0, igst: 0, totalAmount: 0
   });
   const [itemSearch, setItemSearch] = useState('');
@@ -125,6 +127,7 @@ export default function NewQuotationPage() {
         if (bizUnits && bizUnits.length > 0) setUnits(bizUnits);
         const bizDiscounts = bRes.data?.business?.discountSchemes || [];
         setDiscountSchemes(bizDiscounts.filter((d: any) => d.isActive));
+        setEnableActualQty(Boolean(bRes.data?.business?.enableActualQty));
         
         const inv = iRes.quotation;
         setQuotationNumber(inv.quotationNumber);
@@ -147,6 +150,7 @@ export default function NewQuotationPage() {
         setLineItems(inv.lineItems.map((item: any) => ({
           ...item,
           batchNo: item.batchNo || '',
+          actualQty: item.actualQty ?? undefined,
           tag: item.tag || '',
           description: item.description || '',
           cess: item.cess || 0,
@@ -265,6 +269,7 @@ export default function NewQuotationPage() {
       description: p.description || '',
       hsnCode: p.hsnCode || '',
       batchNo: '',
+      actualQty: 0,
       batches: [],
       rate: initialRate,
       mrp: p.mrp || p.sellingPrice,
@@ -281,6 +286,10 @@ export default function NewQuotationPage() {
     }));
     setItemSearch(p.name);
     setShowItemDD(false);
+    const availBatches = p.availableBatches || p.batches || [];
+    if (availBatches.length > 0) {
+      setBatchOpenTrigger(prev => prev + 1);
+    }
 
     if (selectedCustomer?._id) {
       try {
@@ -339,21 +348,24 @@ export default function NewQuotationPage() {
   const addItem = () => {
     if (!itemInput.productName) { toast.error('Select an item first'); return; }
     const maxBatchStock = getCurrentMaxBatchStock(itemInput);
-    if (maxBatchStock !== null && itemInput.quantity > maxBatchStock + 1e-6) {
-      toast.error(`Quantity (${itemInput.quantity}) cannot exceed available batch stock (${maxBatchStock} ${itemInput.unit})`);
+    const actualVal = itemInput.actualQty || 0;
+    if (enableActualQty && maxBatchStock !== null && actualVal > maxBatchStock + 1e-6) {
+      toast.error(`Actual Qty (${actualVal}) cannot exceed available batch stock (${maxBatchStock} ${itemInput.unit})`);
       return;
     }
+    const batchDeductQty = enableActualQty ? actualVal : itemInput.quantity;
     const newItem = calculateItem({
       ...itemInput,
-      batches: (itemInput.batches && itemInput.batches.length > 1)
-        ? itemInput.batches
-        : (itemInput.batchNo ? [{ batchNo: itemInput.batchNo, quantity: itemInput.quantity }] : []),
+      actualQty: enableActualQty ? actualVal : undefined,
+      batches: itemInput.batchNo
+        ? (batchDeductQty > 0 ? [{ batchNo: itemInput.batchNo, quantity: batchDeductQty }] : [])
+        : [],
     });
     setLineItems([...lineItems, newItem]);
     // Reset input
     setItemInput({
       productName: '', hsnCode: '', batchNo: '', tag: '', description: '',
-      quantity: 1, unit: 'Nos', rate: 0, mrp: 0, discount: 0, discountAmount: 0, discountType: 'percentage', gstRate: 0, cess: 0,
+      quantity: 1, actualQty: 0, unit: 'Nos', rate: 0, mrp: 0, discount: 0, discountAmount: 0, discountType: 'percentage', gstRate: 0, cess: 0,
       taxableAmount: 0, cgst: 0, sgst: 0, igst: 0, totalAmount: 0, batches: []
     });
     setItemSearch('');
@@ -366,7 +378,10 @@ export default function NewQuotationPage() {
     setItemInput(prev => {
       let nextRate = prev.rate;
       let nextMrp = prev.mrp;
-      if (batchObj) {
+      const prod = products.find(p => p._id === prev.productId);
+      let nextActualQty = prev.actualQty || 0;
+
+      if (batchObj && batchNo) {
         const isWholesale = selectedCustomer?.priceCategory === 'Wholesale';
         const tierRate = isWholesale && batchObj.salePrice2 > 0 ? batchObj.salePrice2 : (batchObj.salePrice || 0);
         if (tierRate > 0) {
@@ -375,44 +390,21 @@ export default function NewQuotationPage() {
             : tierRate;
         }
         if (batchObj.mrp > 0) nextMrp = batchObj.mrp;
+
+        const usedInGrid = getUsedBatchQtyInGrid(lineItems, prev.productId, batchNo);
+        const rawMax = getBatchMaxStockInUnit(batchObj, prod || prev, prev.unit);
+        const maxAvail = Math.max(0, round3(rawMax - usedInGrid));
+        const desiredActual = nextActualQty > 0 ? nextActualQty : prev.quantity;
+        nextActualQty = Math.min(desiredActual > 0 ? desiredActual : maxAvail, maxAvail);
+      } else {
+        nextActualQty = 0;
       }
+
       return {
         ...prev,
         batchNo,
-        batches: batchNo ? [{ batchNo, quantity: prev.quantity }] : [],
-        rate: nextRate,
-        mrp: nextMrp,
-      };
-    });
-  };
-
-  const handleInputBatchesQtyChange = (selectedBatches: SelectedBatchQty[], primaryBatchObj: any | null) => {
-    setItemInput(prev => {
-      const totalSelectedQty = round3(selectedBatches.reduce((s, b) => s + Number(b.quantity || 0), 0));
-      const totalVal = selectedBatches.reduce((s, b) => s + (Number(b.salePrice || 0) * Number(b.quantity || 0)), 0);
-
-      let nextRate = prev.rate;
-      let nextMrp = prev.mrp;
-      if (totalSelectedQty > 0 && totalVal > 0) {
-        const avgBase = totalVal / totalSelectedQty;
-        nextRate = (prev.unit === prev.secondaryUnit && prev.conversionRate) ? avgBase / prev.conversionRate : avgBase;
-      } else if (primaryBatchObj) {
-        const isWholesale = selectedCustomer?.priceCategory === 'Wholesale';
-        const tierRate = isWholesale && primaryBatchObj.salePrice2 > 0 ? primaryBatchObj.salePrice2 : (primaryBatchObj.salePrice || 0);
-        if (tierRate > 0) {
-          nextRate = (prev.unit === prev.secondaryUnit && prev.conversionRate) ? tierRate / prev.conversionRate : tierRate;
-        }
-      }
-      if (primaryBatchObj && primaryBatchObj.mrp > 0) nextMrp = primaryBatchObj.mrp;
-
-      const nextBatchNo = selectedBatches.length === 1 ? selectedBatches[0].batchNo : '';
-      const nextQuantity = selectedBatches.length === 0 ? prev.quantity : totalSelectedQty;
-
-      return {
-        ...prev,
-        batchNo: nextBatchNo,
-        batches: selectedBatches.map(b => ({ batchNo: b.batchNo, quantity: b.quantity })),
-        quantity: nextQuantity,
+        actualQty: nextActualQty,
+        batches: batchNo && nextActualQty > 0 ? [{ batchNo, quantity: nextActualQty }] : [],
         rate: nextRate,
         mrp: nextMrp,
       };
@@ -635,7 +627,7 @@ export default function NewQuotationPage() {
         <div className="erp-container">
           <div className="erp-header py-1 text-xs">Particulars</div>
           <div className="p-1.5 space-y-1">
-            <div className="grid grid-cols-10 gap-2 items-start">
+            <div className={`grid ${enableActualQty ? 'grid-cols-11' : 'grid-cols-10'} gap-2 items-start`}>
               <div className="col-span-4 flex flex-col justify-end">
                 <div className="flex justify-between items-center mb-1 min-h-[18px]">
                   <label className="erp-label !mb-0 flex items-center gap-1.5">
@@ -682,12 +674,11 @@ export default function NewQuotationPage() {
                     <InlineBatchSelect
                       availableBatches={avail}
                       selectedBatchNo={itemInput.batchNo}
-                      selectedBatches={itemInput.batches}
                       unit={itemInput.unit}
                       item={prod}
                       isWholesale={selectedCustomer?.priceCategory === 'Wholesale'}
+                      autoOpenTrigger={batchOpenTrigger}
                       onChange={handleInputBatchChange}
-                      onBatchesQtyChange={handleInputBatchesQtyChange}
                     />
                   );
                 })()}
@@ -737,26 +728,39 @@ export default function NewQuotationPage() {
                 </select>
               </div>
               <div>
-                <label className="erp-label">Quantity <span className="text-red-500">*</span></label>
+                <label className="erp-label">{enableActualQty ? 'B.Qty' : 'Quantity'} <span className="text-red-500">*</span></label>
                 <input
                   type="number"
                   min={0}
-                  max={getCurrentMaxBatchStock() ?? undefined}
                   value={itemInput.quantity === 0 ? '' : itemInput.quantity}
                   step="0.001"
-                  onChange={e => {
-                    const maxBatchStock = getCurrentMaxBatchStock();
-                    const clamped = clampQtyToBatchLimit(parseFloat(e.target.value) || 0, maxBatchStock, itemInput.unit, 'Quantity');
-                    setItemInput(prev => {
-                      const nextBatches = prev.batches && prev.batches.length === 1
-                        ? [{ batchNo: prev.batches[0].batchNo, quantity: clamped }]
-                        : prev.batches;
-                      return { ...prev, quantity: clamped, batches: nextBatches };
-                    });
-                  }}
+                  onChange={e => setItemInput({ ...itemInput, quantity: parseFloat(e.target.value) || 0 })}
                   className="erp-input w-full"
                 />
               </div>
+              {enableActualQty && (
+                <div>
+                  <label className="erp-label">Actual Qty</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={getCurrentMaxBatchStock() ?? undefined}
+                    step="0.001"
+                    value={!itemInput.actualQty ? '' : itemInput.actualQty}
+                    onChange={e => {
+                      const maxBatchStock = getCurrentMaxBatchStock();
+                      const clamped = clampQtyToBatchLimit(parseFloat(e.target.value) || 0, maxBatchStock, itemInput.unit, 'Actual Qty');
+                      setItemInput(prev => ({
+                        ...prev,
+                        actualQty: clamped,
+                        batches: prev.batchNo && clamped > 0 ? [{ batchNo: prev.batchNo, quantity: clamped }] : []
+                      }));
+                    }}
+                    className="erp-input w-full bg-amber-50/50 border-amber-200"
+                    placeholder="Actual"
+                  />
+                </div>
+              )}
               <div className="relative group">
                 <label className="erp-label">Sale Price <span className="text-[9px] text-blue-400 lowercase cursor-pointer">(options)▼</span></label>
                 <div className="relative">
@@ -882,7 +886,12 @@ export default function NewQuotationPage() {
                       </div>
                       {item.description && <div className="text-[10px] text-slate-600 font-normal leading-tight mt-0.5">{item.description}</div>}
                     </div>
-                    <div className="col-span-1 erp-grid-cell text-center">{item.quantity}</div>
+                    <div className="col-span-1 erp-grid-cell text-center">
+                      <div>{item.quantity}</div>
+                      {enableActualQty && item.actualQty !== undefined && (
+                        <div className="text-[10px] text-amber-600 font-medium">Act: {item.actualQty}</div>
+                      )}
+                    </div>
                     <div className="col-span-1 erp-grid-cell">{item.unit}</div>
                     <div className="col-span-1 erp-grid-cell text-right">₹{(item.rate || 0).toFixed(3)}</div>
                     <div className="col-span-1 erp-grid-cell text-center text-red-400">
