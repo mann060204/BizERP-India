@@ -13,6 +13,7 @@ import {
 import toast from 'react-hot-toast';
 import QuickAddItemModal from '../../../../components/modals/QuickAddItemModal';
 import QuickAddCustomerModal from '../../../../components/modals/QuickAddCustomerModal';
+import ManualBatchSelectModal from '../../../../components/modals/ManualBatchSelectModal';
 import InlineBatchSelect from '../../../../components/shared/InlineBatchSelect';
 import LiveProfitLossPanel from '../../../../components/quotations/LiveProfitLossPanel';
 import { getBatchMaxStockInUnit, getUsedBatchQtyInGrid, getSelectedBatchesMaxStock, clampQtyToBatchLimit, round3 } from '../../../../lib/batchStockUtils';
@@ -74,6 +75,9 @@ export default function NewQuotationPage() {
   const [showItemDD, setShowItemDD] = useState(false);
   const [itemHighlightIndex, setItemHighlightIndex] = useState(-1);
   const [lastPrices, setLastPrices] = useState<{ price: number, date: string, invoiceNumber?: string }[]>([]);
+  const [showBatchModal, setShowBatchModal] = useState(false);
+  const [pendingBatchItem, setPendingBatchItem] = useState<{ product: Product, quantity: number, itemInputData: any } | null>(null);
+  const [pendingBatchRowIdx, setPendingBatchRowIdx] = useState<number | null>(null);
 
   // Advanced Search Modal State
   const [showAdvancedSearch, setShowAdvancedSearch] = useState(false);
@@ -353,9 +357,9 @@ export default function NewQuotationPage() {
     const newItem = calculateItem({
       ...itemInput,
       actualQty: enableActualQty ? actualVal : undefined,
-      batches: itemInput.batchNo
-        ? (batchDeductQty > 0 ? [{ batchNo: itemInput.batchNo, quantity: batchDeductQty }] : [])
-        : [],
+      batches: (itemInput.batches && itemInput.batches.length > 1)
+        ? itemInput.batches
+        : (itemInput.batchNo && batchDeductQty > 0 ? [{ batchNo: itemInput.batchNo, quantity: batchDeductQty }] : []),
     });
     setLineItems([...lineItems, newItem]);
     // Reset input
@@ -366,6 +370,42 @@ export default function NewQuotationPage() {
     });
     setItemSearch('');
     setLastPrices([]);
+  };
+
+  const handleBatchModalConfirm = (selectedBatches: any[]) => {
+    if (!pendingBatchItem) return;
+    const totalQty = selectedBatches.reduce((acc, curr) => acc + curr.quantity, 0);
+    const totalVal = selectedBatches.reduce((acc, curr) => acc + ((curr.salePrice || 0) * curr.quantity), 0);
+    const baseData = pendingBatchItem.itemInputData;
+    const firstBatch = selectedBatches[0];
+    let updatedRate = baseData.rate;
+    if (totalQty > 0 && totalVal > 0) {
+      const avgBatchBasePrice = totalVal / totalQty;
+      updatedRate = (baseData.unit === baseData.secondaryUnit && baseData.conversionRate)
+        ? avgBatchBasePrice / baseData.conversionRate
+        : avgBatchBasePrice;
+    }
+
+    if (pendingBatchRowIdx === -1) {
+      setItemInput({
+        ...baseData,
+        rate: updatedRate,
+        mrp: firstBatch?.mrp || baseData.mrp,
+        primaryRate: firstBatch?.salePrice || baseData.primaryRate,
+        sellingPrice2: firstBatch?.salePrice2 || baseData.sellingPrice2,
+        sellingPrice3: firstBatch?.salePrice3 || baseData.sellingPrice3,
+        batchNo: selectedBatches.length === 1 ? selectedBatches[0].batchNo : '',
+        actualQty: totalQty,
+        batches: selectedBatches,
+      });
+      setShowBatchModal(false);
+      setPendingBatchItem(null);
+      setPendingBatchRowIdx(null);
+      return;
+    }
+    setShowBatchModal(false);
+    setPendingBatchItem(null);
+    setPendingBatchRowIdx(null);
   };
 
   const removeItem = (idx: number) => setLineItems(lineItems.filter((_, i) => i !== idx));
@@ -713,11 +753,17 @@ export default function NewQuotationPage() {
                       <InlineBatchSelect
                         availableBatches={avail}
                         selectedBatchNo={itemInput.batchNo}
+                        selectedBatches={itemInput.batches}
                         unit={itemInput.unit}
                         item={prod}
                         isWholesale={selectedCustomer?.priceCategory === 'Wholesale'}
                         autoOpenTrigger={batchOpenTrigger}
                         onChange={handleInputBatchChange}
+                        onOpenMultiBatch={prod && avail.length > 1 ? () => {
+                          setPendingBatchItem({ product: prod, quantity: enableActualQty ? (itemInput.actualQty || itemInput.quantity) : itemInput.quantity, itemInputData: { ...itemInput } });
+                          setPendingBatchRowIdx(-1);
+                          setShowBatchModal(true);
+                        } : undefined}
                       />
                     );
                   })()}
@@ -1214,6 +1260,22 @@ export default function NewQuotationPage() {
             setCustomers([...customers, newCustomer]);
             pickCustomer(newCustomer);
           }}
+        />
+      )}
+
+      {showBatchModal && pendingBatchItem && (
+        <ManualBatchSelectModal
+          productName={pendingBatchItem.product.name}
+          requestedQuantity={pendingBatchItem.quantity}
+          unit={pendingBatchItem.itemInputData.unit}
+          availableBatches={pendingBatchItem.product.availableBatches || pendingBatchItem.product.batches || []}
+          item={pendingBatchItem.product}
+          defaultPriceTier={selectedCustomer?.priceCategory === 'Wholesale' ? '2' : '1'}
+          onClose={() => {
+            setShowBatchModal(false);
+            setPendingBatchItem(null);
+          }}
+          onConfirm={handleBatchModalConfirm}
         />
       )}
 

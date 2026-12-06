@@ -1,28 +1,32 @@
 'use client';
 import React, { useState, useRef, useEffect } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, Layers } from 'lucide-react';
 import { getBatchMaxStockInUnit } from '../../lib/batchStockUtils';
 
 interface InlineBatchSelectProps {
   availableBatches: any[];
   selectedBatchNo?: string;
+  selectedBatches?: { batchNo: string; quantity: number }[];
   unit?: string;
   item?: { unit?: string; secondaryUnit?: string; conversionRate?: number; sellingPrice2?: number } | null;
   isWholesale?: boolean;
   extraAllowedMap?: Record<string, number>;
   autoOpenTrigger?: number;
   onChange: (batchNo: string, batchObj: any | null) => void;
+  onOpenMultiBatch?: () => void;
 }
 
 export default function InlineBatchSelect({
   availableBatches,
   selectedBatchNo,
+  selectedBatches,
   unit,
   item,
   isWholesale,
   extraAllowedMap = {},
   autoOpenTrigger = 0,
   onChange,
+  onOpenMultiBatch,
 }: InlineBatchSelectProps) {
   const [open, setOpen] = useState(false);
   const [highlightIdx, setHighlightIdx] = useState(-1);
@@ -31,8 +35,9 @@ export default function InlineBatchSelect({
 
   const batchesList = Array.isArray(availableBatches) ? availableBatches : [];
   const activeUnit = unit || item?.unit || '';
-  const activeValue = selectedBatchNo || '';
-  const isSelected = Boolean(activeValue);
+  const hasMulti = Array.isArray(selectedBatches) && selectedBatches.length > 1;
+  const activeValue = !hasMulti ? (selectedBatchNo || (selectedBatches?.[0]?.batchNo ?? '')) : '';
+  const isSelected = Boolean(activeValue || hasMulti);
 
   // Auto-open dropdown when a product with batches is selected
   useEffect(() => {
@@ -132,39 +137,72 @@ export default function InlineBatchSelect({
             <span className="text-[9px] font-normal text-slate-400">(Optional)</span>
           )}
         </span>
-        {isSelected && (
+        <div className="flex items-center gap-2">
+          {isSelected && (
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={() => handleSelect('', null)}
+              className="text-[9px] font-semibold text-rose-500 hover:underline"
+            >
+              Clear
+            </button>
+          )}
+          {batchesList.length > 1 && onOpenMultiBatch && (
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpen(false);
+                onOpenMultiBatch();
+              }}
+              className="text-[9px] font-semibold text-indigo-600 hover:text-indigo-800 hover:underline flex items-center gap-0.5"
+              title="Split across multiple batches"
+            >
+              <Layers className="w-2.5 h-2.5" /> Multi
+            </button>
+          )}
+        </div>
+      </div>
+
+      {hasMulti ? (
+        <div className="flex items-center justify-between gap-1 text-[10px] bg-white border border-slate-200 rounded px-1.5 py-1 text-slate-800">
+          <span className="truncate font-medium">
+            {selectedBatches!.map((b) => `${b.batchNo} (${b.quantity})`).join(', ')}
+          </span>
           <button
             type="button"
             tabIndex={-1}
             onClick={() => handleSelect('', null)}
-            className="text-[9px] font-semibold text-rose-500 hover:underline"
+            className="text-[9px] text-rose-500 hover:underline shrink-0"
           >
             Clear
           </button>
-        )}
-      </div>
+        </div>
+      ) : (
+        <button
+          ref={triggerRef}
+          type="button"
+          disabled={batchesList.length === 0}
+          onClick={() => setOpen((v) => !v)}
+          onKeyDown={handleTriggerKeyDown}
+          className="w-full flex items-center justify-between gap-1 text-[11px] bg-white border border-slate-300 rounded px-2 py-1 text-left text-slate-800 font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-400"
+        >
+          <span className="truncate">
+            {selectedBatchObj
+              ? formatOptionLabel(selectedBatchObj)
+              : activeValue
+              ? `Batch Selected: ${activeValue}`
+              : batchesList.length === 0
+              ? 'No Batch Available (Optional)'
+              : '-- Select Batch (Optional) --'}
+          </span>
+          <ChevronDown className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+      )}
 
-      <button
-        ref={triggerRef}
-        type="button"
-        disabled={batchesList.length === 0}
-        onClick={() => setOpen((v) => !v)}
-        onKeyDown={handleTriggerKeyDown}
-        className="w-full flex items-center justify-between gap-1 text-[11px] bg-white border border-slate-300 rounded px-2 py-1 text-left text-slate-800 font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-400"
-      >
-        <span className="truncate">
-          {selectedBatchObj
-            ? formatOptionLabel(selectedBatchObj)
-            : activeValue
-            ? `Batch Selected: ${activeValue}`
-            : batchesList.length === 0
-            ? 'No Batch Available (Optional)'
-            : '-- Select Batch (Optional) --'}
-        </span>
-        <ChevronDown className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
-
-      {open && batchesList.length > 0 && (
+      {!hasMulti && open && batchesList.length > 0 && (
         <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-white border border-slate-300 rounded-lg shadow-xl max-h-48 overflow-y-auto divide-y divide-slate-100">
           <button
             type="button"

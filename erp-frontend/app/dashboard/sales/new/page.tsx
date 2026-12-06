@@ -1111,11 +1111,17 @@ export default function NewInvoicePage() {
                     <InlineBatchSelect
                       availableBatches={avail}
                       selectedBatchNo={itemInput.batchNo}
+                      selectedBatches={itemInput.batches}
                       unit={itemInput.unit}
                       item={prod}
                       isWholesale={selectedCustomer?.priceCategory === 'Wholesale'}
                       autoOpenTrigger={batchOpenTrigger}
                       onChange={handleInputBatchChange}
+                      onOpenMultiBatch={prod && avail.length > 1 ? () => {
+                        setPendingBatchItem({ product: prod, quantity: enableActualQty ? (itemInput.actualQty || itemInput.quantity) : itemInput.quantity, itemInputData: { ...itemInput } });
+                        setPendingBatchRowIdx(-1);
+                        setShowBatchModal(true);
+                      } : undefined}
                     />
                   );
                 })()}
