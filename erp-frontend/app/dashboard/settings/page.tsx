@@ -11,15 +11,7 @@ import { applyDateFormat, getStoredDateFormat, DATE_FORMATS, type DateFormat } f
 
 const THEME_CONFIG = [
   { key: 'newyear-v3', label: 'Official New Year v3 ✨', desc: 'Obsidian aurora sidebar · Indigo-Cyan glow', sidebar: '#090D1A', active: '#4f46e5', accent: '#06b6d4', bg: '#f4f7ff', badge: 'OFFICIAL v3' },
-  { key: 'indigo', label: 'Midnight Indigo', desc: 'Deep indigo sidebar · Cyan accent', sidebar: '#1e1b4b', active: '#4f46e5', accent: '#06b6d4', bg: '#eef2ff' },
-  { key: 'emerald', label: 'Forest Emerald', desc: 'Forest green sidebar · Teal accent', sidebar: '#064e3b', active: '#059669', accent: '#0d9488', bg: '#ecfdf5' },
-  { key: 'slate',   label: 'Charcoal Slate', desc: 'Charcoal sidebar · Royal blue accent', sidebar: '#0f172a', active: '#2563eb', accent: '#0ea5e9', bg: '#f8fafc' },
-  { key: 'rose',    label: 'Crimson Rose', desc: 'Deep rose sidebar · Pink accent', sidebar: '#4c0519', active: '#e11d48', accent: '#f43f5e', bg: '#fff1f2' },
   { key: 'summer',  label: 'Summer 2026 ☀️', desc: 'Charcoal sidebar · Terracotta accent', sidebar: '#231F20', active: '#BB4430', accent: '#7EBDC2', bg: '#EFE6DD' },
-  { key: 'amber',   label: 'Royal Amber', desc: 'Espresso sidebar · Warm gold accent', sidebar: '#1c1917', active: '#d97706', accent: '#f59e0b', bg: '#fffbeb' },
-  { key: 'ocean',   label: 'Nordic Ocean', desc: 'Deep sea navy sidebar · Sky cyan accent', sidebar: '#082f49', active: '#0284c7', accent: '#06b6d4', bg: '#f0f9ff' },
-  { key: 'violet',  label: 'Velvet Violet', desc: 'Deep plum sidebar · Amethyst accent', sidebar: '#2e1065', active: '#7c3aed', accent: '#a855f7', bg: '#faf5ff' },
-  { key: 'sage',    label: 'Nordic Sage', desc: 'Matte forest-slate sidebar · Olive sage accent', sidebar: '#1a2421', active: '#4d7c0f', accent: '#65a30d', bg: '#f4f7f2' },
 ] as const;
 
 
@@ -304,7 +296,7 @@ export default function SettingsPage() {
               {/* Address */}
               <div className="glass rounded-2xl p-6 border border-slate-200 space-y-4">
                 <h3 className="font-semibold text-slate-900 border-b border-slate-200 pb-3">Registered Address</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="col-span-2">
                     <label className="block text-xs font-medium text-slate-600 mb-1.5">Street Address</label>
                     <input value={form.address?.street || ''} onChange={e => setForm({ ...form, address: { ...form.address, street: e.target.value } })}
@@ -334,7 +326,7 @@ export default function SettingsPage() {
               {/* Bank Details */}
               <div className="glass rounded-2xl p-6 border border-slate-200 space-y-4">
                 <h3 className="font-semibold text-slate-900 border-b border-slate-200 pb-3">Bank Account Details</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="col-span-2 md:col-span-1">
                     <label className="block text-xs font-medium text-slate-600 mb-1.5">Bank Name</label>
                     <input value={form.bankDetails?.bankName || ''} onChange={e => setForm({ ...form, bankDetails: { ...form.bankDetails, bankName: e.target.value } })}
@@ -414,7 +406,7 @@ export default function SettingsPage() {
                     </select>
                     <p className="text-[10px] text-slate-500 mt-1">Determine how new invoices handle tax by default.</p>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="col-span-2">
                       <label className="block text-xs font-medium text-slate-600 mb-1.5">GST Invoice Prefix</label>
                       <input value={form.invoicePrefix || ''} onChange={e => setForm({ ...form, invoicePrefix: e.target.value.toUpperCase() })}
@@ -658,7 +650,7 @@ export default function SettingsPage() {
                  <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full font-bold text-white" style={{ background: 'var(--primary)' }}>LIVE</span>
                </div>
                <p className="text-xs text-slate-500">Click any theme to apply it instantly across the entire application. Your choice is saved automatically.</p>
-               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                  {THEME_CONFIG.map(theme => (
                    <button
                      key={theme.key}
