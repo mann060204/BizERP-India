@@ -207,7 +207,7 @@ export default function NewpurchaseReturnPage() {
       mrp: p.mrp || p.purchaseReturnPrice,
       gstRate: p.gstRate,
       unit: p.unit,
-      description: p.printDescription ? (p.description || '') : ''
+      description: p.description || ''
     }));
     setItemSearch(p.name);
     setShowItemDD(false);
@@ -606,6 +606,12 @@ export default function NewpurchaseReturnPage() {
                     <div className="border-r border-slate-100 px-2 py-1.5 font-medium text-slate-900">
                       {item.productName}
                       {item.tag && <span className="ml-2 text-[9px] bg-slate-200 px-1 rounded text-slate-600">{item.tag}</span>}
+                      {item.batchNo && <span className="ml-1.5 text-[9px] text-slate-500 border border-slate-200 rounded px-1">Batch: {item.batchNo}</span>}
+                      {item.description && (
+                        <div className="text-[10px] text-slate-500 font-normal truncate mt-0.5" title={item.description}>
+                          {item.description}
+                        </div>
+                      )}
                     </div>
                     <div className="border-r border-slate-100 px-2 py-1.5 text-center">{item.quantity}</div>
                     <div className="border-r border-slate-100 px-2 py-1.5 text-center">{item.unit}</div>
