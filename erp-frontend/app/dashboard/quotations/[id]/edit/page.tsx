@@ -8,7 +8,8 @@ import { formatAccountingBalance } from '../../../../../lib/utils';
 import { 
   Plus, Trash2, Search, Loader2, Save, CheckCircle, 
   Printer, RotateCcw, Calculator, Bell, Truck, Wallet, Hand, X, 
-  Calendar, ChevronDown, User, MapPin, CreditCard, Tag as TagIcon, Pencil, UserPlus
+  Calendar, ChevronDown, User, MapPin, CreditCard, Tag as TagIcon, Pencil, UserPlus,
+  XCircle, ExternalLink
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import QuickAddItemModal from '../../../../../components/modals/QuickAddItemModal';
@@ -16,6 +17,7 @@ import QuickAddCustomerModal from '../../../../../components/modals/QuickAddCust
 import ManualBatchSelectModal from '../../../../../components/modals/ManualBatchSelectModal';
 import InlineBatchSelect from '../../../../../components/shared/InlineBatchSelect';
 import LiveProfitLossPanel from '../../../../../components/quotations/LiveProfitLossPanel';
+import LostQuotationModal from '../../../../../components/quotations/LostQuotationModal';
 import { getBatchMaxStockInUnit, getUsedBatchQtyInGrid, getSelectedBatchesMaxStock, clampQtyToBatchLimit, round3 } from '../../../../../lib/batchStockUtils';
 
 interface Customer { _id: string; name: string; mobile?: string; gstin?: string; billingAddress?: string; priceCategory?: string; openingBalance?: number; currentBalance?: number; }
@@ -41,6 +43,10 @@ export default function NewQuotationPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [quotationStatus, setQuotationStatus] = useState('Draft');
+  const [convertedInvoiceId, setConvertedInvoiceId] = useState('');
+  const [convertedInvoiceNumber, setConvertedInvoiceNumber] = useState('');
+  const [showLostModal, setShowLostModal] = useState(false);
   const [units, setUnits] = useState<string[]>(['Nos', 'Kg', 'Ltr', 'Box', 'Pcs', 'Mtr']);
   const [discountSchemes, setDiscountSchemes] = useState<any[]>([]);
   const [selectedSchemeId, setSelectedSchemeId] = useState('');
@@ -135,6 +141,9 @@ export default function NewQuotationPage() {
         
         const inv = iRes.quotation;
         setQuotationNumber(inv.quotationNumber);
+        setQuotationStatus(inv.status || 'Draft');
+        setConvertedInvoiceId(inv.convertedInvoiceId ? String(inv.convertedInvoiceId) : '');
+        setConvertedInvoiceNumber(inv.convertedInvoiceNumber || '');
         setPrintDescription(Boolean(inv.printDescription));
         if (inv.quotationType) setQuotationType(inv.quotationType);
         else if (inv.quotationNumber.startsWith('NON-GST')) setQuotationType('NON-GST');
@@ -539,7 +548,7 @@ export default function NewQuotationPage() {
         deliveryTerms,
         soldBy,
         billTo,
-        status: 'Draft',
+        status: quotationStatus || 'Draft',
       };
       await quotationsApi.update(id as string, payload);
       toast.success('Quotation Updated!');
@@ -1260,10 +1269,30 @@ export default function NewQuotationPage() {
         </div>
 
         <div className="flex gap-2">
-          
-            <button onClick={handleConvertToInvoice} disabled={saving} className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded flex items-center gap-2 text-xs font-bold transition">
-              <CheckCircle className="w-4 h-4" /> Convert to Invoice
+          {convertedInvoiceId || quotationStatus === 'Converted' || quotationStatus === 'Invoiced' ? (
+            <button
+              type="button"
+              onClick={() => router.push(`/dashboard/sales/${convertedInvoiceId}/edit`)}
+              disabled={!convertedInvoiceId}
+              className="bg-violet-600 hover:bg-violet-700 text-white px-4 py-1.5 rounded flex items-center gap-2 text-xs font-bold transition disabled:opacity-60"
+            >
+              <ExternalLink className="w-4 h-4" /> Converted: {convertedInvoiceNumber || 'View Invoice'}
             </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowLostModal(true)}
+                disabled={saving}
+                className="bg-rose-600 hover:bg-rose-700 text-white px-4 py-1.5 rounded flex items-center gap-2 text-xs font-bold transition"
+              >
+                <XCircle className="w-4 h-4" /> Mark Lost / Cancelled
+              </button>
+              <button onClick={handleConvertToInvoice} disabled={saving} className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded flex items-center gap-2 text-xs font-bold transition">
+                <CheckCircle className="w-4 h-4" /> Convert to Invoice
+              </button>
+            </>
+          )}
             <button onClick={() => handleSave(true)}
  disabled={saving} className="bg-primary hover:bg-primary-hover text-white px-4 py-1.5 rounded flex items-center gap-2 text-xs font-bold transition shadow-[0_0_15px_rgba(37,99,235,0.2)]">
             <Printer className="w-4 h-4" /> Save and Print
@@ -1273,6 +1302,19 @@ export default function NewQuotationPage() {
           </button>
         </div>
       </footer>
+
+      {showLostModal && (
+        <LostQuotationModal
+          quotation={{
+            _id: id as string,
+            quotationNumber,
+            customerSnapshot: { name: selectedCustomer?.name || customerSearch },
+            grandTotal,
+          }}
+          onClose={() => setShowLostModal(false)}
+          onSuccess={() => router.push('/dashboard/quotations')}
+        />
+      )}
     </div>
   );
 }

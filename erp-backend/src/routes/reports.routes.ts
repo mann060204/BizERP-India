@@ -6,6 +6,8 @@ import * as invCustReportsController from '../controllers/reports.inventoryCusto
 import * as mgmtReportsController from '../controllers/reports.management.controller';
 import * as todayActivityController from '../controllers/todayActivity.controller';
 import * as reconciliationController from '../controllers/reconciliation.controller';
+import * as quotationController from '../controllers/quotation.controller';
+import * as upiReconciliationController from '../controllers/upiReconciliation.controller';
 import { protect, checkLockedFY } from '../middlewares/auth.middleware';
 
 const router = express.Router();
@@ -52,6 +54,8 @@ router.get('/sales/area-wise', mgmtReportsController.getAreaWiseSalesReport as a
 
 // --- CASH INVOICE REPORT (NEW) ---
 router.get('/sales/cash-invoice', reportsController.getCashInvoiceReport as any);
+router.get('/quotations/conversion', quotationController.getQuotationConversionReport as any);
+router.get('/accounts/upi-reconciliation', upiReconciliationController.getUpiReconciliationReport as any);
 
 // --- CUSTOMER REPORTS ---
 router.get('/customers/amount-due', reportsController.getCustomerAmountDue as any);

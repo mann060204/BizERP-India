@@ -6,7 +6,7 @@ import {
   X, Search, User, Briefcase, FileText, 
   CreditCard, Calendar, FileType, CheckCircle2, Loader2, AlertCircle 
 } from 'lucide-react';
-import { customersApi, suppliersApi, invoicesApi, purchasesApi, banksApi, accountsApi } from '../../../lib/erp-api';
+import { customersApi, suppliersApi, invoicesApi, purchasesApi, banksApi, accountsApi, UPI_APP_OPTIONS } from '../../../lib/erp-api';
 import toast from 'react-hot-toast';
 import { formatAccountingBalance } from '@/lib/utils';
 
@@ -37,6 +37,7 @@ export default function QuickPaymentModal({ mode, onClose, initialEntity, initia
   
   const [amount, setAmount] = useState(initialBill?.balance ? String(initialBill.balance) : '');
   const [paymentMode, setPaymentMode] = useState('Cash');
+  const [upiApp, setUpiApp] = useState('Shop QR');
   const [bankId, setBankId] = useState('');
   const [referenceNo, setReferenceNo] = useState('');
   const [notes, setNotes] = useState('');
@@ -141,8 +142,8 @@ export default function QuickPaymentModal({ mode, onClose, initialEntity, initia
         const newTotal = Number(existingAmount || 0) + Number(amount);
         
         const payload = isCustomer 
-          ? { amountReceived: newTotal, paymentMode, paymentBankId: bankId, paymentAmount: Number(amount), paymentDate } 
-          : { amountPaid: newTotal, paymentMode, paymentBankId: bankId, paymentAmount: Number(amount), paymentDate };
+          ? { amountReceived: newTotal, paymentMode, paymentBankId: bankId, paymentAmount: Number(amount), paymentDate, upiApp: paymentMode === 'UPI' ? upiApp : undefined, utrNumber: referenceNo, referenceNo } 
+          : { amountPaid: newTotal, paymentMode, paymentBankId: bankId, paymentAmount: Number(amount), paymentDate, referenceNo };
           
         await billApi.updateStatus(selectedBill._id, payload);
         toast.success(`Payment mapped to ${isCustomer ? 'Invoice' : 'Bill'} successfully!`);
@@ -151,6 +152,8 @@ export default function QuickPaymentModal({ mode, onClose, initialEntity, initia
         await api.recordPayment(selectedEntity._id, {
           amount: Number(amount),
           paymentMode,
+          upiApp: paymentMode === 'UPI' ? upiApp : undefined,
+          utrNumber: referenceNo,
           bankId,
           date: paymentDate,
           referenceNo,
@@ -412,6 +415,21 @@ export default function QuickPaymentModal({ mode, onClose, initialEntity, initia
                       </select>
                     </div>
 
+                    {paymentMode === 'UPI' && (
+                      <div className="space-y-1.5">
+                        <label className="text-sm font-bold text-slate-700">UPI App / QR Account</label>
+                        <select
+                          value={upiApp}
+                          onChange={e => setUpiApp(e.target.value)}
+                          className="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:border-indigo-500 outline-none font-medium bg-white"
+                        >
+                          {UPI_APP_OPTIONS.map(opt => (
+                            <option key={opt} value={opt}>{opt}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
                     {['Bank Transfer', 'UPI', 'Cheque'].includes(paymentMode) && (
                       <div className="space-y-1.5 col-span-2">
                         <label className="text-sm font-bold text-slate-700">Select Bank Account *</label>
@@ -430,13 +448,15 @@ export default function QuickPaymentModal({ mode, onClose, initialEntity, initia
                     )}
 
                     <div className="space-y-1.5">
-                      <label className="text-sm font-bold text-slate-700">Reference No (Optional)</label>
+                      <label className="text-sm font-bold text-slate-700">
+                        {paymentMode === 'UPI' ? 'UTR / Transaction Ref No.' : 'Reference No (Optional)'}
+                      </label>
                       <input
                         type="text"
                         value={referenceNo}
                         onChange={e => setReferenceNo(e.target.value)}
                         className="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:border-indigo-500 outline-none font-medium"
-                        placeholder="UTR / Cheque No"
+                        placeholder={paymentMode === 'UPI' ? 'Full 12-digit UTR or last 4-6 digits' : 'UTR / Cheque No'}
                       />
                     </div>
                   </div>

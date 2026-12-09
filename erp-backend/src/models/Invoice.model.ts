@@ -69,6 +69,8 @@ export interface IInvoice extends Document {
   contactNo?: string;
   soldBy?: string;
   txnId?: string;
+  sourceQuotationId?: mongoose.Types.ObjectId;
+  sourceQuotationNumber?: string;
   isReverseCharge: boolean;
   printDescription?: boolean;
   irn?: string;
@@ -80,6 +82,8 @@ export interface IInvoice extends Document {
     mode: string;
     date: Date;
     txnId?: string;
+    upiApp?: string;
+    utrNumber?: string;
     bankId?: mongoose.Types.ObjectId;
   }[];
   createdBy: mongoose.Types.ObjectId;
@@ -170,6 +174,8 @@ const InvoiceSchema = new Schema<IInvoice>(
     contactNo: String,
     soldBy: String,
     txnId: String,
+    sourceQuotationId: { type: Schema.Types.ObjectId, ref: 'Quotation', index: true },
+    sourceQuotationNumber: { type: String, trim: true },
     isReverseCharge: { type: Boolean, default: false },
     printDescription: { type: Boolean, default: false },
     irn: { type: String, trim: true },
@@ -181,6 +187,8 @@ const InvoiceSchema = new Schema<IInvoice>(
       mode: { type: String, enum: ['Cash', 'Bank', 'Bank Transfer', 'UPI', 'Cheque', 'Credit', 'NEFT', 'RTGS'], required: true },
       date: { type: Date, required: true, default: Date.now },
       txnId: { type: String },
+      upiApp: { type: String },
+      utrNumber: { type: String },
       bankId: { type: Schema.Types.ObjectId, ref: 'Bank' }
     }],
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },

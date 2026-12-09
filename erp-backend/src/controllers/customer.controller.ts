@@ -3,6 +3,7 @@ import { AuthRequest } from '../middlewares/auth.middleware';
 import Customer from '../models/Customer.model';
 import AccountLedger from '../models/AccountLedger.model';
 import { AccountingService } from '../services/accounting.service';
+import { recordUpiPaymentTransaction } from '../utils/upiReconciliation';
 
 // GET /api/v1/customers
 export const getCustomers = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -154,20 +155,40 @@ export const recordPayment = async (req: AuthRequest, res: Response): Promise<vo
   try {
     const businessId = req.user!.businessId;
     const customerId = req.params['id'] as string;
-    const { amount, paymentMode, date, referenceNo, notes, bankId } = req.body;
+    const { amount, paymentMode, date, referenceNo, notes, bankId, upiApp, utrNumber } = req.body;
     
     if (!amount || amount <= 0) { res.status(400).json({ message: 'Valid amount is required' }); return; }
     
+    const cleanRef = utrNumber || referenceNo || '';
+    const payDate = date ? new Date(date) : new Date();
     const newBalance = await AccountingService.recordCustomerPayment(
       businessId, 
       customerId, 
       Number(amount), 
       paymentMode || 'Cash', 
-      date ? new Date(date) : new Date(), 
-      referenceNo || '', 
+      payDate, 
+      cleanRef, 
       notes || '',
       bankId === '' ? undefined : bankId
     );
+
+    if (String(paymentMode || '').toLowerCase().includes('upi')) {
+      const customerDoc = await Customer.findOne({ _id: customerId, businessId }).select('name').lean();
+      await recordUpiPaymentTransaction({
+        businessId,
+        customerId,
+        customerName: customerDoc?.name || 'Customer',
+        paymentDate: payDate,
+        amount: Number(amount),
+        paymentMode: paymentMode || 'UPI',
+        upiApp: upiApp || 'Shop QR',
+        bankId: bankId === '' ? undefined : bankId,
+        utrNumber: cleanRef,
+        receivedByUserId: req.user!.userId,
+        notes,
+        source: 'CustomerLedger',
+      }).catch(() => {});
+    }
     
     res.json({ message: 'Payment recorded successfully', newBalance });
   } catch (e: any) { res.status(500).json({ message: e.message }); }

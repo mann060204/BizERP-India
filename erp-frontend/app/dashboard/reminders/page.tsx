@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Topbar from '../../../components/layout/Topbar';
-import { remindersApi, customersApi, suppliersApi } from '../../../lib/erp-api';
+import { remindersApi, customersApi, suppliersApi, quotationConversionApi } from '../../../lib/erp-api';
 import {
   playReminderRingtone,
   getLocalYMD,
@@ -39,9 +39,22 @@ import {
 import toast from 'react-hot-toast';
 import type { ReminderRecord } from '../../../components/layout/TopbarReminderPill';
 
-type TabKey = 'today' | 'overdue' | 'upcoming' | 'bills' | 'pending' | 'done';
+type TabKey = 'today' | 'overdue' | 'upcoming' | 'bills' | 'quotations' | 'pending' | 'done';
 type PartyType = 'General' | 'Customer' | 'Supplier' | 'Bill';
 type RecurrenceType = 'none' | 'monthly' | 'quarterly' | 'yearly';
+
+interface PendingQuotationFollowUp {
+  _id: string;
+  quotationNumber: string;
+  quotationDate: string;
+  customerName: string;
+  grandTotal: number;
+  salesperson: string;
+  pendingDays: number;
+  followUpDate?: string;
+  followUpStatus?: string;
+  followUpRemarks?: string;
+}
 
 const BILL_CATEGORIES = [
   'Electricity Bill',
@@ -140,6 +153,8 @@ function addMinutesToSchedule(dateYMD: string, timeHHMM: string, deltaMinutes: n
 
 export default function RemindersPage() {
   const [reminders, setReminders] = useState<ReminderRecord[]>([]);
+  const [pendingQuotationFollowUps, setPendingQuotationFollowUps] = useState<PendingQuotationFollowUp[]>([]);
+  const [followUpDates, setFollowUpDates] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>('today');
@@ -177,8 +192,12 @@ export default function RemindersPage() {
 
   const fetchAll = useCallback(async () => {
     try {
-      const res = await remindersApi.list({ today: getLocalYMD() });
+      const [res, qRes] = await Promise.all([
+        remindersApi.list({ today: getLocalYMD() }),
+        quotationConversionApi.pendingFollowUps({ minDays: 7 }).catch(() => ({ items: [] })),
+      ]);
       setReminders(res.data.reminders || []);
+      setPendingQuotationFollowUps(qRes?.items || []);
     } catch {
       toast.error('Failed to load reminders');
     } finally {
@@ -349,6 +368,21 @@ export default function RemindersPage() {
     }
   };
 
+  const handleScheduleQuotationFollowUp = async (qId: string, markCompleted = false) => {
+    const chosenDate = followUpDates[qId] || getLocalYMD();
+    try {
+      await quotationConversionApi.scheduleFollowUp(qId, {
+        followUpDate: markCompleted ? undefined : chosenDate,
+        markCompleted,
+      });
+      toast.success(markCompleted ? 'Quotation follow-up marked completed' : 'Follow-up date saved');
+      await fetchAll();
+      window.dispatchEvent(new Event('erp:refresh-reminders'));
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to update quotation follow-up');
+    }
+  };
+
   const todayYMD = getLocalYMD();
 
   const { todayList, overdueList, upcomingList, billList, pendingList, doneList } = useMemo(() => {
@@ -386,6 +420,16 @@ export default function RemindersPage() {
       doneList: doneItems,
     };
   }, [reminders, todayYMD]);
+
+  const filteredPendingQuotations = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return pendingQuotationFollowUps;
+    return pendingQuotationFollowUps.filter((item) =>
+      `${item.quotationNumber} ${item.customerName} ${item.salesperson}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [pendingQuotationFollowUps, search]);
 
   const currentTabList = useMemo(() => {
     const base =
@@ -780,6 +824,7 @@ export default function RemindersPage() {
                   { key: 'bills', label: `Bills & Utilities (${billList.length})` },
                   { key: 'overdue', label: `Overdue (${overdueList.length})` },
                   { key: 'upcoming', label: `Upcoming (${upcomingList.length})` },
+                  { key: 'quotations', label: `Quotation Follow-Ups (>7d) (${pendingQuotationFollowUps.length})` },
                   { key: 'pending', label: `All Pending (${pendingList.length})` },
                   { key: 'done', label: `Completed (${doneList.length})` },
                 ] as { key: TabKey; label: string }[]
@@ -815,6 +860,87 @@ export default function RemindersPage() {
             <div className="flex justify-center py-16">
               <Loader2 className="w-7 h-7 animate-spin text-amber-600" />
             </div>
+          ) : activeTab === 'quotations' ? (
+            filteredPendingQuotations.length === 0 ? (
+              <div className="p-12 text-center">
+                <BellRing className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+                <p className="text-sm font-semibold text-slate-700">No pending quotations older than 7 days</p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Pending quotations automatically appear here when awaiting follow-up for more than 7 days.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {filteredPendingQuotations.map((q) => {
+                  const dateVal =
+                    followUpDates[q._id] ??
+                    (q.followUpDate ? String(q.followUpDate).slice(0, 10) : getLocalYMD());
+                  return (
+                    <div
+                      key={q._id}
+                      className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-amber-50/30 hover:bg-amber-50/60 transition-colors"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-slate-900">{q.customerName}</span>
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            {q.quotationNumber}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-orange-50 text-orange-700 border border-orange-200">
+                            {q.pendingDays} days pending
+                          </span>
+                          {q.followUpStatus === 'Completed' && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              Follow-up Completed
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                          <span>Date: {new Date(q.quotationDate).toLocaleDateString('en-IN')}</span>
+                          <span>Amount: <strong className="text-slate-900">₹{Number(q.grandTotal || 0).toLocaleString('en-IN')}</strong></span>
+                          <span>Salesperson: <strong>{q.salesperson || 'Unassigned'}</strong></span>
+                          {q.followUpDate && (
+                            <span className="text-amber-700 font-semibold">
+                              Next Follow-up: {new Date(q.followUpDate).toLocaleDateString('en-IN')}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="date"
+                          value={dateVal}
+                          onChange={(e) =>
+                            setFollowUpDates((prev) => ({ ...prev, [q._id]: e.target.value }))
+                          }
+                          className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs text-slate-900 bg-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleScheduleQuotationFollowUp(q._id, false)}
+                          className="px-3 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 transition"
+                        >
+                          {q.followUpDate ? 'Reschedule' : 'Schedule Follow-up'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleScheduleQuotationFollowUp(q._id, true)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition"
+                        >
+                          <Check className="w-3.5 h-3.5" /> Completed
+                        </button>
+                        <a
+                          href={`/dashboard/quotations/${q._id}/edit`}
+                          className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
+                        >
+                          Open Quote
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )
           ) : currentTabList.length === 0 ? (
             <div className="p-12 text-center">
               <BellRing className="w-10 h-10 text-slate-300 mx-auto mb-3" />

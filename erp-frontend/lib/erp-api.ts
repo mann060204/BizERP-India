@@ -416,3 +416,35 @@ export const estimationsApi = {
   delete: (id: string) => api.delete(`/estimations/${id}`),
   convertToQuotation: (id: string) => api.post(`/estimations/${id}/convert-to-quotation`),
 };
+
+// ─── Shared UPI Options & Module APIs (v3.0.1) ───────────────────────────────
+export const UPI_APP_OPTIONS = ['Shop QR', 'Google Pay', 'PhonePe', 'Paytm', 'BHIM UPI', 'Amazon Pay', 'Other UPI'];
+
+export const upiReconciliationApi = {
+  report: (params?: any) => api.get('/reconciliation/upi', { params }).then(res => res.data),
+  importStatement: (data: { rows: any[]; defaultUpiAccount?: string }) =>
+    api.post('/reconciliation/upi/statement-import', data).then(res => res.data),
+  match: (data: { paymentId?: string; statementId?: string; action: 'confirm' | 'reject' | 'mark_matched' | 'mark_unmatched' | 'mark_pending' }) =>
+    api.post('/reconciliation/upi/match', data).then(res => res.data),
+  updateDetails: (id: string, data: { utrNumber?: string; upiApp?: string; notes?: string }) =>
+    api.patch(`/reconciliation/upi/${id}`, data).then(res => res.data),
+};
+
+export const wastageApi = {
+  report: (params?: any) => api.get('/wastage', { params }).then(res => res.data),
+  create: (data: any) => api.post('/wastage', data).then(res => res.data),
+  update: (id: string, data: any) => api.put(`/wastage/${id}`, data).then(res => res.data),
+  delete: (id: string) => api.delete(`/wastage/${id}`).then(res => res.data),
+  listCutPieces: (params?: any) => api.get('/wastage/cut-pieces', { params }).then(res => res.data),
+  consumeCutPiece: (id: string, data: { usedLength: number; referenceNo?: string; notes?: string }) =>
+    api.post(`/wastage/cut-pieces/${id}/consume`, data).then(res => res.data),
+};
+
+export const quotationConversionApi = {
+  report: (params?: any) => api.get('/reports/quotations/conversion', { params }).then(res => res.data),
+  pendingFollowUps: (params?: any) => api.get('/quotations/pending-followups', { params }).then(res => res.data),
+  scheduleFollowUp: (id: string, data: { followUpDate?: string; followUpStatus?: string; followUpRemarks?: string; markCompleted?: boolean }) =>
+    api.post(`/quotations/${id}/follow-up`, data).then(res => res.data),
+  markLost: (id: string, data: { status: 'Rejected' | 'Cancelled'; lostReason: string; lostRemarks?: string }) =>
+    api.post(`/quotations/${id}/lost`, data).then(res => res.data),
+};

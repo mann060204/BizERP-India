@@ -11,6 +11,9 @@ export interface IReminder extends Document {
   category: string;
   amount?: number;
   consumerNo?: string;
+  quotationId?: mongoose.Types.ObjectId;
+  quotationNumber?: string;
+  salesperson?: string;
   recurrence: 'none' | 'monthly' | 'quarterly' | 'yearly';
   notes?: string;
   ringtone: 'chime' | 'bell' | 'alert';
@@ -32,6 +35,9 @@ const ReminderSchema = new Schema<IReminder>(
     category: { type: String, default: 'General', trim: true },
     amount: { type: Number, min: 0 },
     consumerNo: { type: String, trim: true },
+    quotationId: { type: Schema.Types.ObjectId, ref: 'Quotation' },
+    quotationNumber: { type: String, trim: true },
+    salesperson: { type: String, trim: true },
     recurrence: { type: String, enum: ['none', 'monthly', 'quarterly', 'yearly'], default: 'none' },
     notes: { type: String, trim: true },
     ringtone: { type: String, enum: ['chime', 'bell', 'alert'], default: 'chime' },
@@ -42,5 +48,9 @@ const ReminderSchema = new Schema<IReminder>(
 );
 
 ReminderSchema.index({ businessId: 1, status: 1, reminderDate: 1, reminderTime: 1 });
+ReminderSchema.index(
+  { businessId: 1, quotationId: 1 },
+  { unique: true, partialFilterExpression: { quotationId: { $exists: true, $type: 'objectId' } } }
+);
 
 export default mongoose.model<IReminder>('Reminder', ReminderSchema);

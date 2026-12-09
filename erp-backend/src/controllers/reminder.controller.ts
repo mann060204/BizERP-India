@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middlewares/auth.middleware';
 import Reminder from '../models/Reminder.model';
+import { syncPendingQuotationReminders } from './quotation.controller';
 
 function getServerLocalYMD(): string {
   const now = new Date();
@@ -28,6 +29,9 @@ export const getReminders = async (req: AuthRequest, res: Response): Promise<voi
   try {
     const businessId = req.user!.businessId;
     const todayYMD = (req.query.today as string) || getServerLocalYMD();
+
+    // Auto-sync >7 days pending quotations into non-duplicate Follow-up reminders
+    await syncPendingQuotationReminders(businessId, req.user!.userId).catch(() => {});
 
     const reminders = await Reminder.find({ businessId })
       .sort({ status: 1, reminderDate: 1, reminderTime: 1, createdAt: -1 })

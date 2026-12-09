@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { AuthRequest } from '../middlewares/auth.middleware';
 import Invoice from '../models/Invoice.model';
 import { AccountingService } from '../services/accounting.service';
+import { recordUpiPaymentTransaction } from '../utils/upiReconciliation';
 import Product from '../models/Product.model';
 import Batch from '../models/Batch.model';
 import BatchLog from '../models/BatchLog.model';
@@ -465,6 +466,56 @@ export const createInvoice = async (req: AuthRequest, res: Response): Promise<vo
     // Record in ledger
     await AccountingService.recordSalesInvoice(invoice);
 
+    // Track UPI payment(s) for reconciliation report
+    try {
+      const history = Array.isArray(paymentHistory) ? paymentHistory : [];
+      const upiRows = history.filter((h: any) => String(h.mode || '').toLowerCase().includes('upi') && Number(h.amount) > 0);
+      if (upiRows.length > 0) {
+        for (let i = 0; i < upiRows.length; i++) {
+          const h = upiRows[i];
+          await recordUpiPaymentTransaction({
+            businessId,
+            customerId: customerId || undefined,
+            customerName: customerSnapshot?.name || 'Walk-in Customer',
+            invoiceId: String(invoice._id),
+            invoiceNumber: invoice.invoiceNumber,
+            receiptNumber: invoice.invoiceNumber,
+            paymentDate: h.date ? new Date(h.date) : invoice.invoiceDate,
+            amount: Number(h.amount),
+            paymentMode: h.mode,
+            upiApp: h.upiApp || req.body.upiApp,
+            bankId: h.bankId,
+            utrNumber: h.utrNumber || h.txnId || txnId,
+            receivedByUserId: req.user!.userId,
+            notes,
+            source: 'Invoice',
+            sourceKey: `inv:${invoice._id}:hist:${i}`,
+          });
+        }
+      } else if (String(paymentMode || '').toLowerCase().includes('upi') && received > 0) {
+        await recordUpiPaymentTransaction({
+          businessId,
+          customerId: customerId || undefined,
+          customerName: customerSnapshot?.name || 'Walk-in Customer',
+          invoiceId: String(invoice._id),
+          invoiceNumber: invoice.invoiceNumber,
+          receiptNumber: invoice.invoiceNumber,
+          paymentDate: invoice.invoiceDate,
+          amount: received,
+          paymentMode,
+          upiApp: req.body.upiApp,
+          bankId: req.body.paymentBankId,
+          utrNumber: txnId,
+          receivedByUserId: req.user!.userId,
+          notes,
+          source: 'Invoice',
+          sourceKey: `inv:${invoice._id}:main`,
+        });
+      }
+    } catch (upiErr) {
+      console.error('UPI tracking error on createInvoice:', upiErr);
+    }
+
     // Record discount usage if any schemes were applied
     if (appliedSchemes && Array.isArray(appliedSchemes) && appliedSchemes.length > 0) {
       for (const scheme of appliedSchemes) {
@@ -626,6 +677,56 @@ export const updateInvoice = async (req: AuthRequest, res: Response): Promise<vo
     await AccountingService.reverseInvoice(existingInvoice);
     await AccountingService.recordSalesInvoice(updatedInvoice);
 
+    // Sync UPI tracking on invoice update
+    try {
+      const history = Array.isArray(updatedInvoice?.paymentHistory) ? updatedInvoice!.paymentHistory : [];
+      const upiRows = history.filter((h: any) => String(h.mode || '').toLowerCase().includes('upi') && Number(h.amount) > 0);
+      if (upiRows.length > 0) {
+        for (let i = 0; i < upiRows.length; i++) {
+          const h = upiRows[i];
+          await recordUpiPaymentTransaction({
+            businessId,
+            customerId: customerId || undefined,
+            customerName: updatedInvoice?.customerSnapshot?.name || 'Walk-in Customer',
+            invoiceId: String(updatedInvoice!._id),
+            invoiceNumber: updatedInvoice!.invoiceNumber,
+            receiptNumber: updatedInvoice!.invoiceNumber,
+            paymentDate: h.date ? new Date(h.date) : updatedInvoice!.invoiceDate,
+            amount: Number(h.amount),
+            paymentMode: h.mode,
+            upiApp: h.upiApp || req.body.upiApp,
+            bankId: h.bankId ? String(h.bankId) : undefined,
+            utrNumber: h.utrNumber || h.txnId || updatedInvoice?.txnId,
+            receivedByUserId: req.user!.userId,
+            notes,
+            source: 'Invoice',
+            sourceKey: `inv:${updatedInvoice!._id}:hist:${i}`,
+          });
+        }
+      } else if (String(updatedInvoice?.paymentMode || '').toLowerCase().includes('upi') && received > 0) {
+        await recordUpiPaymentTransaction({
+          businessId,
+          customerId: customerId || undefined,
+          customerName: updatedInvoice?.customerSnapshot?.name || 'Walk-in Customer',
+          invoiceId: String(updatedInvoice!._id),
+          invoiceNumber: updatedInvoice!.invoiceNumber,
+          receiptNumber: updatedInvoice!.invoiceNumber,
+          paymentDate: updatedInvoice!.invoiceDate,
+          amount: received,
+          paymentMode: updatedInvoice!.paymentMode,
+          upiApp: req.body.upiApp,
+          bankId: req.body.paymentBankId,
+          utrNumber: updatedInvoice?.txnId,
+          receivedByUserId: req.user!.userId,
+          notes,
+          source: 'Invoice',
+          sourceKey: `inv:${updatedInvoice!._id}:main`,
+        });
+      }
+    } catch (upiErr) {
+      console.error('UPI tracking error on updateInvoice:', upiErr);
+    }
+
     // Update discount usage if any schemes were applied
     if (appliedSchemes && Array.isArray(appliedSchemes)) {
       // For simplicity in update, we remove old usage for this invoice and add new
@@ -659,7 +760,7 @@ export const updateInvoice = async (req: AuthRequest, res: Response): Promise<vo
 // PUT /api/v1/invoices/:id/status
 export const updateInvoiceStatus = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { status, amountReceived, paymentMode, paymentBankId, paymentDate, paymentAmount } = req.body;
+    const { status, amountReceived, paymentMode, paymentBankId, paymentDate, paymentAmount, upiApp, utrNumber, referenceNo } = req.body;
     const invoice = await Invoice.findOne({ _id: req.params['id'], businessId: req.user!.businessId });
     if (!invoice) { res.status(404).json({ message: 'Invoice not found' }); return; }
 
@@ -673,6 +774,18 @@ export const updateInvoiceStatus = async (req: AuthRequest, res: Response): Prom
       if (paymentMode) invoice.paymentMode = paymentMode;
       if (invoice.amountReceived + 0.05 >= invoice.grandTotal) invoice.status = 'paid';
       else if (invoice.amountReceived > 0) invoice.status = 'partial';
+
+      const cleanRef = utrNumber || referenceNo || '';
+      if (!Array.isArray(invoice.paymentHistory)) invoice.paymentHistory = [];
+      invoice.paymentHistory.push({
+        amount: pAmt,
+        mode: (paymentMode || 'Cash') as any,
+        date: paymentDate ? new Date(paymentDate) : new Date(),
+        txnId: cleanRef || undefined,
+        upiApp: upiApp || undefined,
+        utrNumber: cleanRef || undefined,
+        bankId: paymentBankId || undefined,
+      });
       
       // Record the specific payment in the ledger
       await AccountingService.recordCustomerPayment(
@@ -681,10 +794,30 @@ export const updateInvoiceStatus = async (req: AuthRequest, res: Response): Prom
         pAmt,
         paymentMode || 'Cash',
         paymentDate ? new Date(paymentDate) : new Date(),
-        invoice.invoiceNumber,
+        cleanRef || invoice.invoiceNumber,
         `Payment against Invoice #${invoice.invoiceNumber}`,
         paymentBankId
       );
+
+      if (String(paymentMode || '').toLowerCase().includes('upi')) {
+        await recordUpiPaymentTransaction({
+          businessId: invoice.businessId.toString(),
+          customerId: invoice.customerId ? invoice.customerId.toString() : undefined,
+          customerName: invoice.customerSnapshot?.name || 'Customer',
+          invoiceId: String(invoice._id),
+          invoiceNumber: invoice.invoiceNumber,
+          receiptNumber: invoice.invoiceNumber,
+          paymentDate: paymentDate ? new Date(paymentDate) : new Date(),
+          amount: pAmt,
+          paymentMode: paymentMode || 'UPI',
+          upiApp: upiApp || 'Shop QR',
+          bankId: paymentBankId,
+          utrNumber: cleanRef,
+          receivedByUserId: req.user!.userId,
+          source: 'QuickPayment',
+          sourceKey: `inv:${invoice._id}:hist:${invoice.paymentHistory.length - 1}`,
+        }).catch(() => {});
+      }
     } else if (amountReceived !== undefined) {
       // Fallback for simple status updates without specific payment details
       invoice.amountReceived = Number(amountReceived);

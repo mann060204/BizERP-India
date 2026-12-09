@@ -46,7 +46,18 @@ export interface IQuotation extends Document {
   grandTotal: number;
   shippingCharge: number;
   shippingGstRate: number;
-  status: 'Draft' | 'Sent' | 'Accepted' | 'Rejected' | 'Invoiced' | 'Cancelled';
+  status: 'Draft' | 'Sent' | 'Accepted' | 'Rejected' | 'Invoiced' | 'Converted' | 'Cancelled';
+  convertedInvoiceId?: mongoose.Types.ObjectId;
+  convertedInvoiceNumber?: string;
+  convertedAt?: Date;
+  convertedBy?: mongoose.Types.ObjectId;
+  convertedByName?: string;
+  lostReason?: 'Rate High' | 'Design Not Available' | 'Customer Postponed' | 'Bought Elsewhere' | 'Other';
+  lostRemarks?: string;
+  lostAt?: Date;
+  followUpDate?: Date;
+  followUpStatus?: 'Pending' | 'Scheduled' | 'Completed';
+  followUpRemarks?: string;
   notes?: string;
   remarks?: string;
   deliveryTerms?: string;
@@ -116,9 +127,23 @@ const InvoiceSchema = new Schema<IQuotation>(
     shippingGstRate: { type: Number, default: 0 },
     status: {
       type: String,
-      enum: ['Draft', 'Sent', 'Accepted', 'Rejected', 'Invoiced', 'Cancelled'],
+      enum: ['Draft', 'Sent', 'Accepted', 'Rejected', 'Invoiced', 'Converted', 'Cancelled'],
       default: 'Draft',
     },
+    convertedInvoiceId: { type: Schema.Types.ObjectId, ref: 'Invoice', default: null },
+    convertedInvoiceNumber: { type: String, trim: true },
+    convertedAt: { type: Date },
+    convertedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    convertedByName: { type: String, trim: true },
+    lostReason: {
+      type: String,
+      enum: ['Rate High', 'Design Not Available', 'Customer Postponed', 'Bought Elsewhere', 'Other'],
+    },
+    lostRemarks: { type: String, trim: true },
+    lostAt: { type: Date },
+    followUpDate: { type: Date },
+    followUpStatus: { type: String, enum: ['Pending', 'Scheduled', 'Completed'], default: 'Pending' },
+    followUpRemarks: { type: String, trim: true },
     notes: String,
     remarks: String,
     deliveryTerms: String,

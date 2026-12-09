@@ -5,7 +5,7 @@ import { useEnterToNext, useGlobalShortcuts } from '../../../../hooks/useKeyboar
 import { getRateForUnitByName } from '../../../../lib/unitConversion';
 import { useRouter } from 'next/navigation';
 import Topbar from '../../../../components/layout/Topbar';
-import { customersApi, productsApi, invoicesApi, businessApi, inventoryApi, banksApi, accountsApi, paymentModesApi, discountSchemesApi } from '../../../../lib/erp-api';
+import { customersApi, productsApi, invoicesApi, businessApi, inventoryApi, banksApi, accountsApi, paymentModesApi, discountSchemesApi, UPI_APP_OPTIONS } from '../../../../lib/erp-api';
 import { formatAccountingBalance } from '@/lib/utils';
 import { 
   Plus, Trash2, Search, Loader2, Save, CheckCircle, FileText,
@@ -111,12 +111,14 @@ export default function NewInvoicePage() {
 
   const [amountReceived1, setAmountReceived1] = useState(0);
   const [txnId1, setTxnId1] = useState('');
+  const [upiApp1, setUpiApp1] = useState('Shop QR');
   const [paymentDate1, setPaymentDate1] = useState('');
 
   const [paymentMode2, setPaymentMode2] = useState('');
   const [bankId2, setBankId2] = useState('');
   const [amountReceived2, setAmountReceived2] = useState(0);
   const [txnId2, setTxnId2] = useState('');
+  const [upiApp2, setUpiApp2] = useState('Shop QR');
   const [paymentDate2, setPaymentDate2] = useState('');
   const [shippingCharge, setShippingCharge] = useState(0);
   const [shippingGstRate, setShippingGstRate] = useState(0);
@@ -778,8 +780,8 @@ export default function NewInvoicePage() {
         lineItems,
         paymentMode: combinedPaymentMode,
         paymentHistory: [
-          ...(amountReceived1 > 0 ? [{ mode: paymentMode1, bankId: bankId1 === '' ? undefined : bankId1, amount: amountReceived1, date: paymentDate1, txnId: txnId1 }] : []),
-          ...(amountReceived2 > 0 ? [{ mode: paymentMode2, bankId: bankId2 === '' ? undefined : bankId2, amount: amountReceived2, date: paymentDate2, txnId: txnId2 }] : [])
+          ...(amountReceived1 > 0 ? [{ mode: paymentMode1, bankId: bankId1 === '' ? undefined : bankId1, upiApp: paymentMode1 === 'UPI' ? upiApp1 : undefined, utrNumber: paymentMode1 === 'UPI' ? txnId1 : undefined, amount: amountReceived1, date: paymentDate1, txnId: txnId1 }] : []),
+          ...(amountReceived2 > 0 ? [{ mode: paymentMode2, bankId: bankId2 === '' ? undefined : bankId2, upiApp: paymentMode2 === 'UPI' ? upiApp2 : undefined, utrNumber: paymentMode2 === 'UPI' ? txnId2 : undefined, amount: amountReceived2, date: paymentDate2, txnId: txnId2 }] : [])
         ],
         amountReceived: totalAmountReceived,
         txnId: combinedTxnId,
@@ -1531,6 +1533,11 @@ export default function NewInvoicePage() {
                   })()}
                   {['Bank Transfer', 'UPI', 'Cheque', 'NEFT', 'RTGS'].includes(paymentMode1) && (
                     <>
+                      {paymentMode1 === 'UPI' && (
+                        <select value={upiApp1} onChange={e => setUpiApp1(e.target.value)} className="erp-input w-full text-xs p-1 h-7 mb-1 bg-indigo-50/40">
+                          {UPI_APP_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                        </select>
+                      )}
                       <select value={bankId1} onChange={e => setBankId1(e.target.value)} className="erp-input w-full text-xs p-1 h-7 mb-1">
                         <option value="">-- Select Bank --</option>
                         {banks.map(b => <option key={b._id} value={b._id}>{b.name} {b.accountNumber ? `(${b.accountNumber})` : ''}</option>)}
@@ -1545,7 +1552,7 @@ export default function NewInvoicePage() {
                     <input type="number" value={amountReceived1 === 0 ? '' : amountReceived1} onChange={e => setAmountReceived1(parseFloat(e.target.value) || 0)} className="erp-input w-full pl-3 text-xs p-1 h-7 text-emerald-400 font-bold" placeholder="Amt 1" />
                   </div>
                   <div className="flex gap-1">
-                    <input value={txnId1} onChange={e => setTxnId1(e.target.value)} className="erp-input w-1/2 text-xs p-1 h-7" placeholder="Txn ID" />
+                    <input value={txnId1} onChange={e => setTxnId1(e.target.value)} className="erp-input w-1/2 text-xs p-1 h-7" placeholder={paymentMode1 === 'UPI' ? 'UTR / Ref' : 'Txn ID'} />
                     <input type="date" value={paymentDate1} onChange={e => setPaymentDate1(e.target.value)} className="erp-input w-1/2 text-xs p-1 h-7" />
                   </div>
                 </div>
@@ -1558,6 +1565,11 @@ export default function NewInvoicePage() {
                   </select>
                   {['Bank Transfer', 'UPI', 'Cheque', 'NEFT', 'RTGS'].includes(paymentMode2) && (
                     <>
+                      {paymentMode2 === 'UPI' && (
+                        <select value={upiApp2} onChange={e => setUpiApp2(e.target.value)} className="erp-input w-full text-xs p-1 h-7 mb-1 bg-indigo-50/40">
+                          {UPI_APP_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                        </select>
+                      )}
                       <select value={bankId2} onChange={e => setBankId2(e.target.value)} className="erp-input w-full text-xs p-1 h-7 mb-1">
                         <option value="">-- Select Bank --</option>
                         {banks.map(b => <option key={b._id} value={b._id}>{b.name} {b.accountNumber ? `(${b.accountNumber})` : ''}</option>)}
@@ -1572,7 +1584,7 @@ export default function NewInvoicePage() {
                     <input type="number" value={amountReceived2 === 0 ? '' : amountReceived2} onChange={e => setAmountReceived2(parseFloat(e.target.value) || 0)} className="erp-input w-full pl-3 text-xs p-1 h-7 text-emerald-400 font-bold" placeholder="Amt 2" />
                   </div>
                   <div className="flex gap-1">
-                    <input value={txnId2} onChange={e => setTxnId2(e.target.value)} className="erp-input w-1/2 text-xs p-1 h-7" placeholder="Txn ID" />
+                    <input value={txnId2} onChange={e => setTxnId2(e.target.value)} className="erp-input w-1/2 text-xs p-1 h-7" placeholder={paymentMode2 === 'UPI' ? 'UTR / Ref' : 'Txn ID'} />
                     <input type="date" value={paymentDate2} onChange={e => setPaymentDate2(e.target.value)} className="erp-input w-1/2 text-xs p-1 h-7" />
                   </div>
                 </div>

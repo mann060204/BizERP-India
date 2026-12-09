@@ -10,7 +10,7 @@ import {
   BarChart2, PieChart, Layers, UserCheck, ArrowDownCircle, IndianRupee,
   ClipboardList, Truck, Wallet, History, Calendar, Star, GitMerge,
   Award, CornerUpLeft, Shield, Tag, Search, TrendingDown, Compass,
-  Target, Globe, LayoutDashboard, Boxes, ArrowRightLeft, Cpu, ChevronRight
+  Target, Globe, LayoutDashboard, Boxes, ArrowRightLeft, Cpu, ChevronRight, Smartphone, Scissors
 } from 'lucide-react';
 
 // ─── Category Config ──────────────────────────────────────────────────────────
@@ -59,6 +59,7 @@ const REPORTS: ReportSection[] = [
       { name: 'Profit & Loss',       desc: 'Sales vs Purchases vs Expenses',          icon: TrendingUp,    href: '/dashboard/reports/pnl' },
       { name: 'Chart of Accounts',   desc: 'Directory of all ledger accounts',         icon: List,          href: '/dashboard/reports/accounts/chart-of-accounts' },
       { name: 'Balance Sheet',       desc: 'Snapshot of assets & liabilities',         icon: Scale,         href: '/dashboard/reports/accounts/balance-sheet' },
+      { name: 'UPI Payment Reconciliation', desc: 'Track GPay, PhonePe, Paytm, Shop QR & match bank statements', icon: Smartphone, href: '/dashboard/reports/accounts/upi-reconciliation', badge: 'NEW' },
     ],
   },
   {
@@ -76,6 +77,7 @@ const REPORTS: ReportSection[] = [
       { name: 'Inventory Valuation',   desc: 'Total stock value at current cost',            icon: DollarSign,       href: '/dashboard/reports/advanced-inventory/inventory-valuation', badge: 'IMPROVED' },
       { name: 'Stock Movement',        desc: 'Historical log of all stock in/out',           icon: History,          href: '/dashboard/reports/advanced-inventory/stock-movement', badge: 'IMPROVED' },
       { name: 'Item Batch / Stock Report', desc: 'Opening, In/Out, Closing qty, shade, rack & movement history', icon: Layers, href: '/dashboard/reports/inventory/stock-item-detail', badge: 'NEW' },
+      { name: 'Fabric Wastage & Cut-Piece', desc: 'Track fabric cutting loss, reusable cut-pieces & batch deductions', icon: Scissors, href: '/dashboard/reports/inventory/fabric-wastage', badge: 'NEW' },
       { name: 'Discount Report',       desc: 'Customer sales discounts vs supplier purchase discounts', icon: Tag,     href: '/dashboard/reports/inventory/discount-report', badge: 'NEW' },
       { name: 'Warehouse-wise Stock',  desc: 'Inventory by physical location',               icon: Boxes,            href: '/dashboard/reports/advanced-inventory/warehouse-stock' },
       { name: 'Dead Stock Analysis',   desc: 'Unsold capital & liquidation recommendations', icon: TrendingDown,     href: '/dashboard/reports/advanced-inventory/dead-stock-advanced', badge: 'CONSOLIDATED' },
@@ -100,6 +102,7 @@ const REPORTS: ReportSection[] = [
       { name: 'Salesperson Performance', desc: 'Sales, targets & margin by salesperson',      icon: Users,       href: '/dashboard/reports/advanced-sales/salesperson-performance', badge: 'IMPROVED' },
       { name: 'Cash Invoice Report',     desc: 'All cash sales invoices with payment & discount details', icon: Banknote, href: '/dashboard/reports/sales/cash-invoice', badge: 'NEW' },
       { name: 'Area-wise Sales (World Map)', desc: 'World map area locator with regional revenue, pending & customer drill-down', icon: Globe, href: '/dashboard/reports/sales/area-wise', badge: 'NEW' },
+      { name: 'Quotation Conversion Ratio', desc: 'Quotation-to-invoice ratio, value %, salesperson & lost reasons', icon: Target, href: '/dashboard/reports/sales/quotation-conversion', badge: 'NEW' },
     ],
   },
   {

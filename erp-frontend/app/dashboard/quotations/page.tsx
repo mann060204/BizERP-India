@@ -4,18 +4,33 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Topbar from '../../../components/layout/Topbar';
 import { quotationsApi } from '../../../lib/erp-api';
-import { Plus, Filter, Search, FileText, TrendingUp, Loader2, CheckCircle, Clock, AlertCircle, XCircle, Printer, MessageCircle, Mail, Edit3, ArrowRightLeft } from 'lucide-react';
+import { Plus, Filter, Search, FileText, TrendingUp, Loader2, CheckCircle, Clock, AlertCircle, XCircle, Printer, MessageCircle, Mail, Edit3, ArrowRightLeft, BarChart3, ExternalLink } from 'lucide-react';
 import toast from 'react-hot-toast';
+import LostQuotationModal from '../../../components/quotations/LostQuotationModal';
 
-interface Quotation { _id: string; quotationNumber: string; quotationDate: string; customerSnapshot: { name: string }; grandTotal: number; amountReceived?: number; balance?: number; status: string; paymentMode?: string; }
+interface Quotation {
+  _id: string;
+  quotationNumber: string;
+  quotationDate: string;
+  customerSnapshot: { name: string };
+  grandTotal: number;
+  amountReceived?: number;
+  balance?: number;
+  status: string;
+  paymentMode?: string;
+  convertedInvoiceId?: string;
+  convertedInvoiceNumber?: string;
+  lostReason?: string;
+}
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: any }> = {
   Draft:     { label: 'Draft',    color: 'text-slate-600 bg-[#94a3b8]/10', icon: FileText },
   Sent:      { label: 'Sent',     color: 'text-blue-700 bg-blue-50 border border-blue-200',   icon: Clock },
   Accepted:  { label: 'Accepted', color: 'text-emerald-700 bg-emerald-50 border border-emerald-200', icon: CheckCircle },
-  Rejected:  { label: 'Rejected', color: 'text-red-700 bg-red-50 border border-red-200',     icon: XCircle },
-  Invoiced:  { label: 'Invoiced', color: 'text-violet-400 bg-violet-400/10',icon: TrendingUp },
-  Cancelled: { label: 'Cancelled',color: 'text-slate-500 bg-slate-500/10', icon: XCircle },
+  Rejected:  { label: 'Lost / Rejected', color: 'text-red-700 bg-red-50 border border-red-200',     icon: XCircle },
+  Converted: { label: 'Converted', color: 'text-violet-700 bg-violet-50 border border-violet-200', icon: TrendingUp },
+  Invoiced:  { label: 'Converted', color: 'text-violet-700 bg-violet-50 border border-violet-200', icon: TrendingUp },
+  Cancelled: { label: 'Cancelled',color: 'text-slate-600 bg-slate-100 border border-slate-200', icon: XCircle },
 };
 
 export default function QuotationsPage() {
@@ -25,6 +40,7 @@ export default function QuotationsPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [summary, setSummary] = useState<any>({});
+  const [lostModalTarget, setLostModalTarget] = useState<Quotation | null>(null);
 
   const fetchData = async () => {
     setLoading(true);
@@ -122,6 +138,9 @@ Thank you for your business!`;
                 className="pl-9 pr-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary w-64 text-slate-900"
               />
             </div>
+            <Link href="/dashboard/reports/sales/quotation-conversion" className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-semibold text-sm transition whitespace-nowrap">
+              <BarChart3 className="w-4 h-4" /> Conversion Report
+            </Link>
             <Link href="/dashboard/quotations/new" className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-white hover:bg-primary-hover font-semibold text-sm hover:opacity-90 transition shadow-lg shadow-white/10/30 whitespace-nowrap">
               <Plus className="w-4 h-4" /> New Quotation
             </Link>
@@ -191,7 +210,20 @@ Thank you for your business!`;
                             <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${sc.color}`}>
                               <StatusIcon className="w-3 h-3" /> {sc.label}
                             </span>
-                            {(inv.balance || 0) > 0 && inv.status !== 'Cancelled' && (
+                            {(inv.convertedInvoiceId || inv.convertedInvoiceNumber) && (
+                              <Link
+                                href={inv.convertedInvoiceId ? `/dashboard/sales/${inv.convertedInvoiceId}/edit` : '/dashboard/sales'}
+                                className="inline-flex items-center gap-1 text-[10px] font-bold text-violet-700 bg-violet-50 px-1.5 py-0.5 rounded border border-violet-200 hover:bg-violet-100"
+                              >
+                                Inv: {inv.convertedInvoiceNumber || 'View'} <ExternalLink className="w-2.5 h-2.5" />
+                              </Link>
+                            )}
+                            {inv.lostReason && ['Rejected', 'Cancelled'].includes(inv.status) && (
+                              <span className="text-[10px] font-semibold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">
+                                Reason: {inv.lostReason}
+                              </span>
+                            )}
+                            {(inv.balance || 0) > 0 && !['Cancelled', 'Rejected', 'Converted', 'Invoiced'].includes(inv.status) && !inv.convertedInvoiceId && (
                               <span className="text-[10px] font-bold text-orange-600 bg-orange-50 px-1.5 py-0.5 rounded border border-orange-200">
                                 {Math.max(0, Math.floor((new Date().getTime() - new Date(inv.quotationDate).getTime()) / (1000 * 3600 * 24)))} days pending
                               </span>
@@ -203,7 +235,7 @@ Thank you for your business!`;
                             <Link href={`/print/quotation/${inv._id}`} target="_blank" className="p-1.5 rounded-lg bg-[#E2E8F0] text-slate-600 hover:text-slate-900 hover:bg-[#D4D4D4] transition tooltip" title="Print Quotation">
                               <Printer className="w-4 h-4" />
                             </Link>
-                            {inv.status !== 'Cancelled' && (
+                            {!['Cancelled', 'Rejected', 'Converted', 'Invoiced'].includes(inv.status) && !inv.convertedInvoiceId && (
                               <>
                                 <Link href={`/dashboard/quotations/${inv._id}/edit`} className="p-1.5 rounded-lg bg-[#E2E8F0] text-slate-600 hover:text-white hover:bg-primary transition tooltip" title="Edit Quotation">
                                   <Edit3 className="w-4 h-4" />
@@ -222,8 +254,8 @@ Thank you for your business!`;
                             <button onClick={() => {}} className="p-1.5 rounded-lg bg-[#E2E8F0] text-slate-600 hover:text-slate-900 hover:bg-[#60a5fa] transition" title="Share via SMS">
                               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
                             </button>
-                            {inv.status !== 'Cancelled' && (
-                              <button onClick={() => handleCancel(inv._id, inv.quotationNumber)} className="p-1.5 rounded-lg bg-[#E2E8F0] text-slate-600 hover:text-slate-900 hover:bg-red-500 transition" title="Cancel Quotation">
+                            {!['Cancelled', 'Rejected', 'Converted', 'Invoiced'].includes(inv.status) && !inv.convertedInvoiceId && (
+                              <button onClick={() => setLostModalTarget(inv)} className="p-1.5 rounded-lg bg-[#E2E8F0] text-slate-600 hover:text-white hover:bg-red-500 transition" title="Mark Lost / Cancelled">
                                 <XCircle className="w-4 h-4" />
                               </button>
                             )}
@@ -238,6 +270,14 @@ Thank you for your business!`;
           </div>
         )}
       </main>
+
+      {lostModalTarget && (
+        <LostQuotationModal
+          quotation={lostModalTarget}
+          onClose={() => setLostModalTarget(null)}
+          onSuccess={fetchData}
+        />
+      )}
     </div>
   );
 }
