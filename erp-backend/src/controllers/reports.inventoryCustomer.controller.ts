@@ -11,6 +11,7 @@ import Batch from '../models/Batch.model';
 import Customer from '../models/Customer.model';
 import Supplier from '../models/Supplier.model';
 import AccountLedger from '../models/AccountLedger.model';
+import { formatLedgerPaymentDetails } from '../utils/ledgerHelpers';
 
 const round2 = (n: number) => Math.round((n || 0) * 100) / 100;
 
@@ -601,10 +602,15 @@ export const getCustomerLedgerDetailed = async (req: AuthRequest, res: Response)
         const cust = l.customerId ? custMap.get(String(l.customerId)) : undefined;
         const partyName = l.partyName || cust?.name || '-';
         const voucherNumber = l.voucherNo || linkedInv?.invoiceNumber || l.referenceId || '-';
-        const paymentDetail =
-          linkedInv?.paymentMode
-            ? `${linkedInv.paymentMode}${linkedInv.txnId ? ` (${linkedInv.txnId})` : ''}`
-            : l.voucherType || l.referenceType || '-';
+        const paymentDetail = formatLedgerPaymentDetails({
+          debit,
+          credit,
+          referenceType: l.referenceType,
+          voucherType: l.voucherType,
+          description: l.description,
+          linkedDoc: linkedInv,
+          partyKind: 'customer',
+        });
 
         return {
           _id: l._id,
@@ -717,10 +723,15 @@ export const getSupplierLedgerDetailed = async (req: AuthRequest, res: Response)
         const sup = l.supplierId ? supMap.get(String(l.supplierId)) : undefined;
         const partyName = l.partyName || sup?.name || '-';
         const voucherNumber = l.voucherNo || linkedBill?.billNumber || l.referenceId || '-';
-        const paymentDetail =
-          linkedBill?.paymentMode
-            ? `${linkedBill.paymentMode}${linkedBill.txnId ? ` (${linkedBill.txnId})` : ''}`
-            : l.voucherType || l.referenceType || '-';
+        const paymentDetail = formatLedgerPaymentDetails({
+          debit,
+          credit,
+          referenceType: l.referenceType,
+          voucherType: l.voucherType,
+          description: l.description,
+          linkedDoc: linkedBill,
+          partyKind: 'supplier',
+        });
 
         return {
           _id: l._id,
