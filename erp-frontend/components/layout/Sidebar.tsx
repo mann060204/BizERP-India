@@ -37,7 +37,6 @@ const NAV_ITEMS = [
       { label: 'Credit Notes (Returns)', href: '/dashboard/sales/returns' },
     ]
   },
-  { label: 'Estimation Book', href: '#estimation-book', icon: Calculator },
   { label: 'Purchases',   href: '#',                    icon: Package,
     subItems: [
       { label: 'Purchase Bills',        href: '/dashboard/purchases' },
@@ -79,6 +78,7 @@ const NAV_ITEMS = [
   { label: 'Tools',       href: '/dashboard/tools',     icon: Wrench },
   { label: 'Master',      href: '/dashboard/masters',   icon: Package },
   { label: 'Settings',    href: '/dashboard/settings',  icon: Settings },
+  { label: 'Estimation Book', href: '#estimation-book', icon: Calculator },
 ];
 
 export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boolean, setCollapsed?: (val: boolean) => void }) {
