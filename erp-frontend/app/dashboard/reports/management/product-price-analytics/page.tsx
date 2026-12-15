@@ -1106,36 +1106,59 @@ export default function ProductPriceWiseAnalyticsPage() {
                 No products match your selected price range and filters.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-auto max-h-[70vh] relative">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-[#f8fafc] border-b border-slate-200 text-slate-700 font-bold">
-                      {visibleColumns.map((col) => (
-                        <th
-                          key={col.key}
-                          onClick={() => handleSort(col.key)}
-                          className={`px-3 py-2.5 border-r border-slate-200 whitespace-nowrap cursor-pointer hover:bg-slate-100 select-none ${
-                            col.align === 'right' ? 'text-right' : ''
-                          }`}
-                        >
-                          <span className="inline-flex items-center gap-1">
-                            {col.label}
-                            <ArrowUpDown
-                              className={`w-3 h-3 ${
-                                sortBy === col.key ? 'text-indigo-600' : 'text-slate-300'
+                      {(() => {
+                        const hasName = visibleColumns.some((c) => c.key === 'name');
+                        const hasSku = visibleColumns.some((c) => c.key === 'sku');
+                        return visibleColumns.map((col) => {
+                          const isName = col.key === 'name';
+                          const isSku = col.key === 'sku';
+                          const isFrozen = isName || isSku;
+                          const isLastFrozen =
+                            (isSku && hasSku) || (isName && !hasSku);
+                          const stickyStyle = isName
+                            ? 'md:sticky md:left-0 w-[250px] min-w-[250px] max-w-[250px] z-30 bg-[#f8fafc]'
+                            : isSku
+                              ? `md:sticky ${hasName ? 'md:left-[250px]' : 'md:left-0'} w-[130px] min-w-[130px] max-w-[130px] z-30 bg-[#f8fafc]`
+                              : 'sticky top-0 z-10 bg-[#f8fafc]';
+                          return (
+                            <th
+                              key={col.key}
+                              onClick={() => handleSort(col.key)}
+                              className={`sticky top-0 px-3 py-2.5 border-r border-slate-200 whitespace-nowrap cursor-pointer hover:bg-slate-100 select-none ${
+                                col.align === 'right' ? 'text-right' : ''
+                              } ${stickyStyle} ${
+                                isFrozen && isLastFrozen
+                                  ? 'md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]'
+                                  : ''
                               }`}
-                            />
-                          </span>
-                        </th>
-                      ))}
-                      <th className="print:hidden px-3 py-2.5 text-center whitespace-nowrap">
+                            >
+                              <span className="inline-flex items-center gap-1">
+                                {col.label}
+                                <ArrowUpDown
+                                  className={`w-3 h-3 ${
+                                    sortBy === col.key ? 'text-indigo-600' : 'text-slate-300'
+                                  }`}
+                                />
+                              </span>
+                            </th>
+                          );
+                        });
+                      })()}
+                      <th className="print:hidden sticky top-0 md:right-0 z-30 bg-[#f8fafc] px-3 py-2.5 text-center whitespace-nowrap border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">
                         Actions
                       </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {rows.map((r) => (
-                      <tr key={r._id} className="hover:bg-slate-50/80 transition-colors">
+                    {rows.map((r) => {
+                      const hasName = visibleColumns.some((c) => c.key === 'name');
+                      const hasSku = visibleColumns.some((c) => c.key === 'sku');
+                      return (
+                      <tr key={r._id} className="group hover:bg-slate-50 transition-colors">
                         {visibleColumns.map((col) => {
                           const val = r[col.key];
                           const isMoney = [
@@ -1146,11 +1169,26 @@ export default function ProductPriceWiseAnalyticsPage() {
                             'minSalePrice',
                             'stockValue',
                           ].includes(col.key);
+                          const isName = col.key === 'name';
+                          const isSku = col.key === 'sku';
+                          const isFrozen = isName || isSku;
+                          const isLastFrozen =
+                            (isSku && hasSku) || (isName && !hasSku);
+                          const stickyCellCls = isName
+                            ? 'md:sticky md:left-0 w-[250px] min-w-[250px] max-w-[250px] truncate z-20 bg-white group-hover:bg-slate-50'
+                            : isSku
+                              ? `md:sticky ${hasName ? 'md:left-[250px]' : 'md:left-0'} w-[130px] min-w-[130px] max-w-[130px] truncate z-20 bg-white group-hover:bg-slate-50 font-mono text-[11px]`
+                              : '';
                           return (
                             <td
                               key={col.key}
+                              title={isFrozen && val ? String(val) : undefined}
                               className={`px-3 py-2 border-r border-slate-200 whitespace-nowrap ${
                                 col.align === 'right' ? 'text-right' : ''
+                              } ${stickyCellCls} ${
+                                isFrozen && isLastFrozen
+                                  ? 'md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]'
+                                  : ''
                               } ${
                                 col.key === 'name'
                                   ? 'font-semibold text-slate-900'
@@ -1173,7 +1211,7 @@ export default function ProductPriceWiseAnalyticsPage() {
                             </td>
                           );
                         })}
-                        <td className="print:hidden px-3 py-2 text-center whitespace-nowrap">
+                        <td className="print:hidden md:sticky md:right-0 z-20 bg-white group-hover:bg-slate-50 border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)] px-3 py-2 text-center whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
@@ -1202,7 +1240,8 @@ export default function ProductPriceWiseAnalyticsPage() {
                           </div>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
