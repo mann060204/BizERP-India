@@ -8,6 +8,7 @@ import * as todayActivityController from '../controllers/todayActivity.controlle
 import * as reconciliationController from '../controllers/reconciliation.controller';
 import * as quotationController from '../controllers/quotation.controller';
 import * as upiReconciliationController from '../controllers/upiReconciliation.controller';
+import * as productPriceAnalyticsController from '../controllers/productPriceAnalytics.controller';
 import { protect, checkLockedFY } from '../middlewares/auth.middleware';
 
 const router = express.Router();
@@ -138,6 +139,7 @@ router.get('/advanced/discount-impact', advancedReportsController.getDiscountImp
 router.get('/management/margin-analysis', mgmtReportsController.getMarginAnalysisReport as any);
 router.get('/management/product-performance', mgmtReportsController.getProductPerformanceReport as any);
 router.get('/management/aging-summary', mgmtReportsController.getAgingSummaryReport as any);
+router.get('/management/product-price-analytics', productPriceAnalyticsController.getProductPriceAnalytics as any);
 
 // --- SPECIAL REPORTS ---
 router.get('/special/inventory-wise-customer-summary', invCustReportsController.getItemReportByCustomer as any);

@@ -282,6 +282,7 @@ export const reportsApi = {
   getMarginAnalysis: (params?: any) => api.get('/reports/management/margin-analysis', { params }),
   getProductPerformance: (params?: any) => api.get('/reports/management/product-performance', { params }),
   getAgingSummary: (params?: any) => api.get('/reports/management/aging-summary', { params }),
+  getProductPriceAnalytics: (params?: any) => api.get('/reports/management/product-price-analytics', { params }),
 };
 
 // ─── Business / Settings ──────────────────────────────────────────────────────

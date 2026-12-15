@@ -113,4 +113,9 @@ const ProductSchema = new Schema<IProduct>(
   { timestamps: true }
 );
 
+ProductSchema.index({ businessId: 1, isActive: 1, category: 1, brand: 1 });
+ProductSchema.index({ businessId: 1, sellingPrice: 1, purchasePrice: 1, mrp: 1 });
+ProductSchema.index({ businessId: 1, materialType: 1, shadeCode: 1, productType: 1 });
+ProductSchema.index({ businessId: 1, createdAt: -1 });
+
 export default mongoose.model<IProduct>('Product', ProductSchema);

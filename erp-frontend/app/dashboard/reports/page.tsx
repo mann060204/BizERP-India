@@ -200,6 +200,7 @@ const REPORTS: ReportSection[] = [
       { name: 'Margin Analysis',           desc: 'Profit margins by product, customer, brand & invoice',      icon: PieChart,        href: '/dashboard/reports/management/margin-analysis', badge: 'CONSOLIDATED' },
       { name: 'Customer Performance',      desc: 'Top customers, CLV, repeat rate & buying behavior',         icon: UserCheck,       href: '/dashboard/reports/management/customer-performance', badge: 'CONSOLIDATED' },
       { name: 'Product Performance',       desc: 'Top/bottom products by revenue, volume & profit',           icon: Package,         href: '/dashboard/reports/management/product-performance', badge: 'CONSOLIDATED' },
+      { name: 'Product & Price Wise Analytics', desc: 'Price range search, multi-filter stock analytics & 8 live charts', icon: BarChart3, href: '/dashboard/reports/management/product-price-analytics', badge: 'NEW' },
       { name: 'Receivable & Payable Aging',desc: 'Combined aging view for working capital management',        icon: AlertTriangle,   href: '/dashboard/reports/management/aging-summary', badge: 'NEW' },
       { name: 'Discount Impact',           desc: 'Revenue vs discount analysis by scheme, customer & product',icon: Tag,             href: '/dashboard/reports/management/discount-impact', badge: 'NEW' },
       { name: 'Budget vs Actual',          desc: 'Account expenditures vs budgets',                           icon: Target,          href: '/dashboard/reports/management/budget-vs-actual' },
