@@ -35,7 +35,16 @@ export interface IProduct extends Document {
   location?: string;
   batchNo?: string;
   description?: string;
-  productType?: 'Raw Material' | 'Finished Good' | 'WIP Component' | 'General' | 'Consumable';
+  supplierMillName?: string;
+  designNo?: string;
+  shadeCode?: string;
+  catalogueName?: string;
+  materialType?: string;
+  fabricWidth?: string;
+  sizeDimension?: string;
+  rollLength?: string;
+  swatchImage?: string;
+  productType?: 'Fabric' | 'Ready-made' | 'Customized' | 'Raw Material' | 'Finished Good' | 'WIP Component' | 'General' | 'Consumable';
   printDescription?: boolean;
   printBatchNo?: boolean;
   oneClickSale?: boolean;
@@ -83,7 +92,16 @@ const ProductSchema = new Schema<IProduct>(
     location: { type: String, trim: true },
     batchNo: { type: String, trim: true },
     description: { type: String, trim: true },
-    productType: { type: String, enum: ['Raw Material', 'Finished Good', 'WIP Component', 'General', 'Consumable'], default: 'General' },
+    supplierMillName: { type: String, trim: true },
+    designNo: { type: String, trim: true },
+    shadeCode: { type: String, trim: true },
+    catalogueName: { type: String, trim: true },
+    materialType: { type: String, trim: true },
+    fabricWidth: { type: String, trim: true },
+    sizeDimension: { type: String, trim: true },
+    rollLength: { type: String, trim: true },
+    swatchImage: { type: String, trim: true },
+    productType: { type: String, enum: ['Fabric', 'Ready-made', 'Customized', 'Raw Material', 'Finished Good', 'WIP Component', 'General', 'Consumable'], default: 'General' },
     printDescription: { type: Boolean, default: false },
     printBatchNo: { type: Boolean, default: false },
     oneClickSale: { type: Boolean, default: false },

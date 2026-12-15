@@ -2,9 +2,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import Topbar from '../../../components/layout/Topbar';
 import { inventoryApi, productsApi } from '../../../lib/erp-api';
-import { Search, Database, AlertCircle, TrendingDown, TrendingUp, Settings2, Loader2, X, FileDown, MapPin, ArrowRightLeft, Warehouse } from 'lucide-react';
+import { Search, Database, AlertCircle, TrendingDown, TrendingUp, Settings2, Loader2, X, FileDown, MapPin, ArrowRightLeft, Warehouse, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ExportDropdown from '../../../components/shared/ExportDropdown';
+import QuickAddItemModal from '../../../components/modals/QuickAddItemModal';
 
 interface Product { _id: string; name: string; printName?: string; sku?: string; category?: string; group?: string; brand?: string; location?: string; unit: string; secondaryUnit?: string; conversionRate?: number; currentStock: number; reorderLevel: number; lowLevelLimit?: number; purchasePrice: number; sellingPrice?: number; mrp?: number; saleDiscount?: number; saleDiscountType?: string; gstRate?: number; hsnCode?: string; availableBatches?: BatchInfo[]; }
 interface BatchInfo { batchNo: string; currentStock: number; mrp?: number; salePrice?: number; manufacturingDate?: string; expiryDate?: string; }
@@ -28,6 +29,7 @@ export default function InventoryPage() {
   const [locationItem, setLocationItem] = useState<Product | null>(null);
   const [newLocation, setNewLocation] = useState('');
   const [locationSaving, setLocationSaving] = useState(false);
+  const [showAddItemModal, setShowAddItemModal] = useState(false);
 
   const fetchInventory = useCallback(async () => {
     setLoading(true);
@@ -101,7 +103,9 @@ export default function InventoryPage() {
 
       const headers = [
         'Category', 'Brand', 'Group', 'SubGroup',
-        'Item Code / SKU', 'Product Name', 'Print Name',
+        'Item Code / SKU', 'Product Name', 'Supplier / Mill Name', 'Print Name',
+        'Design No. (D.No.)', 'Colour / Shade Code', 'Catalogue / Book Name',
+        'Material / Fabric Type', 'Fabric Width (Panna)', 'Size / Dimension', 'Roll / Thaan Length',
         'Purchase Price (Rs)', 'MRP (Rs)',
         'Sale Price 1 (Retail) (Rs)', 'Sale Price 2 (Wholesale) (Rs)', 'Sale Price 3 (Rs)', 'Min. Sale Price (Rs)',
         'Sale Discount', 'Sale Discount Type',
@@ -125,7 +129,15 @@ export default function InventoryPage() {
           escape(p.subGroup || ''),
           escape(p.sku || ''),
           escape(p.name || ''),
+          escape(p.supplierMillName || ''),
           escape(p.printName || ''),
+          escape(p.designNo || ''),
+          escape(p.shadeCode || ''),
+          escape(p.catalogueName || ''),
+          escape(p.materialType || ''),
+          escape(p.fabricWidth || ''),
+          escape(p.sizeDimension || ''),
+          escape(p.rollLength || ''),
           escape(p.purchasePrice || 0),
           escape(p.mrp || 0),
           escape(p.sellingPrice || 0),
@@ -266,6 +278,13 @@ export default function InventoryPage() {
             >
               {exportingFull ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
               Full Export (with Batches)
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAddItemModal(true)}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-white hover:bg-primary-hover font-semibold text-sm transition shadow-sm whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" /> Add Item
             </button>
         </div>
 
@@ -507,6 +526,16 @@ export default function InventoryPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {showAddItemModal && (
+        <QuickAddItemModal
+          onClose={() => setShowAddItemModal(false)}
+          onAdded={() => {
+            setShowAddItemModal(false);
+            fetchInventory();
+          }}
+        />
       )}
     </div>
   );

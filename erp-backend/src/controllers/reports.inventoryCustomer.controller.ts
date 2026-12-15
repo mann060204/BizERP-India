@@ -173,6 +173,10 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
     interface StockBucket {
       productId: string;
       itemName: string;
+      designNo: string;
+      materialType: string;
+      fabricWidth: string;
+      supplierMillName: string;
       unit: string;
       batchNo: string;
       shade: string;
@@ -197,9 +201,13 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
         buckets.set(key, {
           productId: pid,
           itemName: prod.name,
+          designNo: prod.designNo || '-',
+          materialType: prod.materialType || '-',
+          fabricWidth: prod.fabricWidth || '-',
+          supplierMillName: prod.supplierMillName || '-',
           unit: prod.unit || 'Nos',
           batchNo: bNo || (prod.batchNo || '-'),
-          shade: bMeta?.shadeNo || '-',
+          shade: bMeta?.shadeNo || prod.shadeCode || '-',
           rack: bMeta?.location || prod.location || '-',
           currentStock: bMeta ? Number(bMeta.currentStock || 0) : Number(prod.currentStock || 0),
           costRate:
@@ -476,6 +484,10 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
         return {
           productId: b.productId,
           itemName: b.itemName,
+          designNo: b.designNo,
+          materialType: b.materialType,
+          fabricWidth: b.fabricWidth,
+          supplierMillName: b.supplierMillName,
           unit: b.unit,
           batchNo: b.batchNo,
           shade: b.shade,
@@ -491,7 +503,9 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
       .filter(
         (r) =>
           !q ||
-          `${r.itemName} ${r.batchNo} ${r.shade} ${r.rack}`.toLowerCase().includes(q)
+          `${r.itemName} ${r.designNo} ${r.materialType} ${r.supplierMillName} ${r.batchNo} ${r.shade} ${r.rack}`
+            .toLowerCase()
+            .includes(q)
       );
 
     const filteredMovements = movements

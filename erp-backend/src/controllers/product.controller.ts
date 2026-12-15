@@ -17,7 +17,12 @@ export const getProducts = async (req: AuthRequest, res: Response): Promise<void
         { barcode: regex },
         { brand: regex },
         { category: regex },
-        { batchNo: regex }
+        { batchNo: regex },
+        { designNo: regex },
+        { shadeCode: regex },
+        { catalogueName: regex },
+        { supplierMillName: regex },
+        { materialType: regex }
       ];
     }
     if (type) query.type = type;
@@ -58,6 +63,7 @@ export const createProduct = async (req: AuthRequest, res: Response): Promise<vo
   try {
     const data = { ...req.body, businessId: req.user!.businessId };
     data.currentStock = data.openingStock || 0;
+    if (data.gstRate === '' || data.gstRate === undefined || data.gstRate === null) data.gstRate = 0;
     const product = await Product.create(data);
 
     // If batch-tracked with opening stock, create the "Opening Stock" batch automatically
@@ -65,10 +71,13 @@ export const createProduct = async (req: AuthRequest, res: Response): Promise<vo
       await Batch.create({
         businessId: product.businessId,
         productId: product._id,
-        batchNo: 'Opening Stock',
+        batchNo: product.batchNo?.trim() || 'Opening Stock',
         currentStock: product.openingStock,
         salePrice: product.sellingPrice,
         mrp: product.mrp ?? product.sellingPrice,
+        shadeNo: product.shadeCode,
+        location: product.location,
+        supplierName: product.supplierMillName,
         qualityStatus: 'Passed',
         isActive: true,
       });
@@ -84,6 +93,7 @@ export const updateProduct = async (req: AuthRequest, res: Response): Promise<vo
     const businessId = req.user!.businessId;
     const productId = req.params['id'];
     const update: any = { ...req.body };
+    if (update.gstRate === '') update.gstRate = 0;
 
     // Load current product to detect what changed
     const old = await Product.findOne({ _id: productId, businessId }).lean();
@@ -129,6 +139,9 @@ export const updateProduct = async (req: AuthRequest, res: Response): Promise<vo
             currentStock: qty,
             salePrice: product.sellingPrice,
             mrp: product.mrp ?? product.sellingPrice,
+            shadeNo: product.shadeCode,
+            location: product.location,
+            supplierName: product.supplierMillName,
             qualityStatus: 'Passed',
             isActive: true,
           },

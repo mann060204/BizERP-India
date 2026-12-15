@@ -58,6 +58,10 @@ export default function StockDetailAndBatchReportPage() {
 
   const batchExportCols: ExportColumn[] = [
     { label: 'Item Name', getValue: (r) => r.itemName || '-' },
+    { label: 'Design No', getValue: (r) => r.designNo || '-' },
+    { label: 'Material', getValue: (r) => r.materialType || '-' },
+    { label: 'Width', getValue: (r) => r.fabricWidth || '-' },
+    { label: 'Supplier / Mill', getValue: (r) => r.supplierMillName || '-' },
     { label: 'Batch/Lot No', getValue: (r) => r.batchNo || '-' },
     { label: 'Shade', getValue: (r) => r.shade || '-' },
     { label: 'Rack', getValue: (r) => r.rack || '-' },
@@ -325,7 +329,12 @@ export default function StockDetailAndBatchReportPage() {
                           title="Click to filter movement history for this item"
                         >
                           <td className="px-3 py-2.5 border-r border-slate-200 font-medium text-slate-900">
-                            {row.itemName}
+                            <div>{row.itemName}</div>
+                            {(row.designNo !== '-' || row.materialType !== '-' || row.fabricWidth !== '-') && (
+                              <div className="text-[10px] text-slate-500 mt-0.5">
+                                {[row.designNo !== '-' && `D:${row.designNo}`, row.materialType !== '-' && row.materialType, row.fabricWidth !== '-' && row.fabricWidth].filter(Boolean).join(' • ')}
+                              </div>
+                            )}
                           </td>
                           <td className="px-3 py-2.5 border-r border-slate-200 font-mono text-[11px] text-slate-700">
                             {row.batchNo || '-'}

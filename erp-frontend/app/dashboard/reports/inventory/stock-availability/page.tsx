@@ -10,6 +10,10 @@ export default function Page() {
   const columns: any[] = [
     { key: 'itemCode', label: 'Code' },
     { key: 'name', label: 'Item Name' },
+    { key: 'designNo', label: 'Design No.' },
+    { key: 'shadeCode', label: 'Shade / Colour' },
+    { key: 'materialType', label: 'Material' },
+    { key: 'fabricWidth', label: 'Width' },
     { key: 'warehouse', label: 'Warehouse' },
     { key: 'availableQuantity', label: 'Available Qty', align: 'right', format: (v: any) => typeof v === 'number' ? Number(v.toFixed(3)) : v },
     { key: 'reservedQuantity', label: 'Reserved Qty', align: 'right', format: (v: any) => typeof v === 'number' ? Number(v.toFixed(3)) : v },
