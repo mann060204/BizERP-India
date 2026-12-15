@@ -6,6 +6,7 @@ import { LogOut, Loader2, CalendarDays, Bell, AlertTriangle, Clock } from 'lucid
 import { useAppSelector, useAppDispatch } from '../../hooks/useRedux';
 import { logout } from '../../store/slices/authSlice';
 import { businessApi, financialYearApi, purchasesApi, invoicesApi } from '../../lib/erp-api';
+import { setCachedBusinessProfile } from '../../lib/report-export';
 import TopbarReminderPill from './TopbarReminderPill';
 import toast from 'react-hot-toast';
 import FinancialYearDropdown from './FinancialYearDropdown';
@@ -86,6 +87,7 @@ export default function Topbar({ title }: { title?: string }) {
 
   useEffect(() => {
     businessApi.getProfile().then(res => {
+      if (res.data.business) setCachedBusinessProfile(res.data.business);
       if (res.data.business?.name) setBusinessName(res.data.business.name);
       else if (res.data.business?.businessName) setBusinessName(res.data.business.businessName);
 

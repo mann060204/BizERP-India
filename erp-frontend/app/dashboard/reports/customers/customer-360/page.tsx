@@ -170,7 +170,16 @@ function Customer360Content() {
         `Total Sales: Rs. ${totalSales.toFixed(2)} | Paid: Rs. ${totalPaid.toFixed(2)} | Outstanding: Rs. ${outstanding.toFixed(2)}`,
         cols,
         sortedInvoices,
-        footer
+        footer,
+        {
+          party: {
+            kind: 'Customer',
+            name: selected.name,
+            mobile: selected.mobile,
+            gstin: selected.gstin,
+            address: selected.billingAddress,
+          },
+        }
       );
     }
   };

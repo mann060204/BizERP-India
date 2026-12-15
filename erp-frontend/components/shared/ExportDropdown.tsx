@@ -3,9 +3,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Download, FileText, FileSpreadsheet, FileIcon, FileType } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import toast from 'react-hot-toast';
+import { exportReportPDF, ExportColumn } from '../../lib/report-export';
 
 interface Column {
   header: string;
@@ -107,24 +106,16 @@ export default function ExportDropdown({ data, columns, filename }: ExportDropdo
 
   const exportPDF = () => {
     try {
-      const doc = new jsPDF();
-      const tableData = data.map(row => {
-        return columns.map(col => {
+      const pdfCols: ExportColumn[] = columns.map((col) => ({
+        label: col.header,
+        getValue: (row: any) => {
           if (col.render) return col.render(row);
-          if (col.key) return row[col.key] || '';
+          if (col.key) return row[col.key] ?? '';
           return '';
-        });
-      });
-
-      autoTable(doc, {
-        head: [columns.map(c => c.header)],
-        body: tableData,
-        theme: 'grid',
-        styles: { fontSize: 8 },
-        headStyles: { fillColor: [30, 58, 138] }, // action-800 color
-      });
-
-      doc.save(`${filename}.pdf`);
+        },
+      }));
+      const cleanTitle = filename.replace(/[_-]+/g, ' ').trim();
+      exportReportPDF(filename, cleanTitle, `Exported ${data.length} records`, pdfCols, data);
       setOpen(false);
       toast.success('Exported to PDF successfully!');
     } catch (error: any) {

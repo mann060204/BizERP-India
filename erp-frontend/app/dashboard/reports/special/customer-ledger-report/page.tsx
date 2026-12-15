@@ -79,9 +79,8 @@ export default function CustomerLedgerReportPage() {
   };
 
   const handlePDF = () => {
-    const label = customerId
-      ? parties.find((p) => p._id === customerId)?.name || 'Selected Customer'
-      : 'All Customers';
+    const selectedParty = customerId ? parties.find((p) => p._id === customerId) : null;
+    const label = selectedParty?.name || 'All Customers';
     exportReportPDF(
       'Customer_Ledger_Report',
       'Customer Account Ledger Statement',
@@ -97,7 +96,10 @@ export default function CustomerLedgerReportPage() {
         fmtINR(summary?.totalDebit || 0),
         fmtINR(summary?.totalCredit || 0),
         fmtINR(summary?.closingBalance || 0),
-      ]
+      ],
+      selectedParty
+        ? { party: { kind: 'Customer', name: selectedParty.name, mobile: selectedParty.mobile } }
+        : undefined
     );
   };
 

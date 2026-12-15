@@ -134,7 +134,16 @@ function Supplier360Content() {
         `Total Purchases: Rs. ${totalPurchases.toFixed(2)} | Paid: Rs. ${totalPaid.toFixed(2)} | Outstanding: Rs. ${outstanding.toFixed(2)}`,
         cols,
         safePurchases,
-        footer
+        footer,
+        {
+          party: {
+            kind: 'Supplier',
+            name: selected.name,
+            mobile: selected.mobile,
+            gstin: selected.gstin,
+            address: selected.address,
+          },
+        }
       );
     }
   };

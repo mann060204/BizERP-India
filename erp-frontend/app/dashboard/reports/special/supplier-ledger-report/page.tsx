@@ -79,9 +79,8 @@ export default function SupplierLedgerReportPage() {
   };
 
   const handlePDF = () => {
-    const label = supplierId
-      ? parties.find((p) => p._id === supplierId)?.name || 'Selected Supplier'
-      : 'All Suppliers';
+    const selectedParty = supplierId ? parties.find((p) => p._id === supplierId) : null;
+    const label = selectedParty?.name || 'All Suppliers';
     exportReportPDF(
       'Supplier_Ledger_Report',
       'Supplier Account Ledger Statement',
@@ -97,7 +96,10 @@ export default function SupplierLedgerReportPage() {
         fmtINR(summary?.totalDebit || 0),
         fmtINR(summary?.totalCredit || 0),
         fmtINR(summary?.closingBalance || 0),
-      ]
+      ],
+      selectedParty
+        ? { party: { kind: 'Supplier', name: selectedParty.name, mobile: selectedParty.mobile } }
+        : undefined
     );
   };
 
