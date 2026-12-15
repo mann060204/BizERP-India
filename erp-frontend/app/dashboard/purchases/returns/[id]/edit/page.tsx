@@ -94,7 +94,7 @@ export default function EditpurchaseReturnPage() {
   const [shippingGstRate, setShippingGstRate] = useState(0);
   const [remarks, setRemarks] = useState('');
   const [paymentMode, setPaymentMode] = useState('Cash');
-  
+  const [amountPaid, setAmountPaid] = useState(0);
   const [txnId, setTxnId] = useState('');
 
   useEffect(() => {
