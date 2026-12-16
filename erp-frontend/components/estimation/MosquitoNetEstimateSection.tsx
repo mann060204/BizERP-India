@@ -13,6 +13,7 @@ import {
   DEFAULT_MOSQUITO_CATALOG,
   formatConversionPreview,
 } from '../../lib/estimationCalculator';
+import EstimationProductInput from './EstimationProductInput';
 import {
   SlidersHorizontal,
   Plus,
@@ -36,6 +37,7 @@ interface Props {
   settings: MosquitoSettings;
   extras: MosquitoSectionExtras;
   summary: MosquitoSectionSummary;
+  products?: any[];
   onUpdateSettings: (next: MosquitoSettings) => void;
   onSyncCatalogRate: (catalogEntry: MosquitoCatalogEntry) => void;
   onResetSettings: () => void;
@@ -57,6 +59,7 @@ export default function MosquitoNetEstimateSection({
   settings,
   extras,
   summary,
+  products = [],
   onUpdateSettings,
   onSyncCatalogRate,
   onResetSettings,
@@ -334,20 +337,39 @@ export default function MosquitoNetEstimateSection({
                     />
                   </td>
 
-                  <td className="py-2.5 px-2">
-                    <select
+                  <td className="py-2.5 px-2 min-w-[200px]">
+                    <EstimationProductInput
+                      value={r.brandColour || ''}
                       disabled={disabled}
-                      value={r.catalogId || ''}
-                      onChange={(e) => handleCatalogSelect(r.id, e.target.value)}
-                      className="w-full px-2 py-1.5 rounded-lg border border-sky-200 bg-sky-50/60 text-sky-950 text-[11px] font-bold focus:outline-none cursor-pointer disabled:opacity-70"
-                    >
-                      {!r.catalogId && <option value="">Custom Net Spec</option>}
-                      {catalog.map((cat) => (
-                        <option key={cat.id} value={cat.id}>
-                          {cat.brand} — {cat.colour} (₹{cat.rate})
-                        </option>
-                      ))}
-                    </select>
+                      products={products}
+                      catalogItems={catalog.map((cat) => ({
+                        id: cat.id,
+                        name: `${cat.brand} — ${cat.colour}`,
+                        rate: cat.rate,
+                        badge: `Rolls: ${cat.rolls
+                          .filter((roll) => roll.enabled)
+                          .map((roll) => `${roll.width}"`)
+                          .join(', ')}`,
+                      }))}
+                      catalogHeading="Brand & Colour Catalog"
+                      productsHeading="From Product Listing"
+                      rateUnitLabel="/Sq.Ft"
+                      accent="sky"
+                      placeholder="Select Brand or Product..."
+                      onChangeText={(text) =>
+                        onUpdateRow(r.id, { catalogId: '', brandColour: text })
+                      }
+                      onSelectCatalogItem={(item) => handleCatalogSelect(r.id, item.id)}
+                      onSelectProduct={(p, label) =>
+                        onUpdateRow(r.id, {
+                          catalogId: '',
+                          brandColour: label,
+                          ...(Number(p.sellingPrice) > 0
+                            ? { ratePerSqFt: Number(p.sellingPrice) }
+                            : {}),
+                        })
+                      }
+                    />
                     <span className="block text-[10px] text-sky-700 font-medium mt-0.5 pl-0.5">
                       Ticked Rolls: {r.tickedRollsList.map((w) => `${w}"`).join(', ')}
                     </span>

@@ -11,6 +11,7 @@ import {
   ESTIMATION_UNITS,
   formatConversionPreview,
 } from '../../lib/estimationCalculator';
+import EstimationProductInput from './EstimationProductInput';
 import {
   SlidersHorizontal,
   Plus,
@@ -33,6 +34,7 @@ interface Props {
   settings: RomanBlindsSettings;
   extras: RomanBlindsSectionExtras;
   summary: RomanBlindsSectionSummary;
+  products?: any[];
   onUpdateSettings: (next: RomanBlindsSettings) => void;
   onResetSettings: () => void;
   onUpdateExtras: (patch: Partial<RomanBlindsSectionExtras>) => void;
@@ -53,6 +55,7 @@ export default function RomanBlindsEstimateSection({
   settings,
   extras,
   summary,
+  products = [],
   onUpdateSettings,
   onResetSettings,
   onUpdateExtras,
@@ -199,14 +202,23 @@ export default function RomanBlindsEstimateSection({
                   </td>
 
                   {/* Cloth File & Sr No. */}
-                  <td className="py-2.5 px-2.5">
-                    <input
-                      type="text"
-                      disabled={disabled}
+                  <td className="py-2.5 px-2.5 min-w-[200px]">
+                    <EstimationProductInput
                       value={r.clothInfo || ''}
-                      onChange={(e) => onUpdateRow(r.id, { clothInfo: e.target.value })}
-                      placeholder="File # / Sr. No."
-                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white disabled:bg-transparent disabled:border-transparent font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500"
+                      disabled={disabled}
+                      products={products}
+                      rateUnitLabel="/Mtr"
+                      accent="orange"
+                      placeholder="Search cloth / file # or type..."
+                      onChangeText={(text) => onUpdateRow(r.id, { clothInfo: text })}
+                      onSelectProduct={(p, label) =>
+                        onUpdateRow(r.id, {
+                          clothInfo: label,
+                          ...(Number(p.sellingPrice) > 0
+                            ? { ratePerMeter: Number(p.sellingPrice) }
+                            : {}),
+                        })
+                      }
                     />
                   </td>
 

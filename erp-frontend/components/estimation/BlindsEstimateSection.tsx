@@ -13,6 +13,7 @@ import {
   ESTIMATION_UNITS,
   formatConversionPreview,
 } from '../../lib/estimationCalculator';
+import EstimationProductInput from './EstimationProductInput';
 import {
   SlidersHorizontal,
   Plus,
@@ -31,6 +32,7 @@ interface Props {
   settings: BlindsSettings;
   extras: BlindsSectionExtras;
   summary: BlindsSectionSummary;
+  products?: any[];
   onUpdateSettings: (next: BlindsSettings) => void;
   onResetSettings: () => void;
   onUpdateExtras: (patch: Partial<BlindsSectionExtras>) => void;
@@ -51,6 +53,7 @@ export default function BlindsEstimateSection({
   settings,
   extras,
   summary,
+  products = [],
   onUpdateSettings,
   onResetSettings,
   onUpdateExtras,
@@ -193,14 +196,23 @@ export default function BlindsEstimateSection({
                   </td>
 
                   {/* Catalog / Shade No. */}
-                  <td className="py-2.5 px-2.5">
-                    <input
-                      type="text"
-                      disabled={disabled}
+                  <td className="py-2.5 px-2.5 min-w-[190px]">
+                    <EstimationProductInput
                       value={r.clothInfo || ''}
-                      onChange={(e) => onUpdateRow(r.id, { clothInfo: e.target.value })}
-                      placeholder="Catalog / Shade #"
-                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white disabled:bg-transparent disabled:border-transparent font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500"
+                      disabled={disabled}
+                      products={products}
+                      rateUnitLabel="/Sq.Ft"
+                      accent="indigo"
+                      placeholder="Search catalog / shade or type..."
+                      onChangeText={(text) => onUpdateRow(r.id, { clothInfo: text })}
+                      onSelectProduct={(p, label) =>
+                        onUpdateRow(r.id, {
+                          clothInfo: label,
+                          ...(Number(p.sellingPrice) > 0
+                            ? { ratePerSqFt: Number(p.sellingPrice) }
+                            : {}),
+                        })
+                      }
                     />
                   </td>
 

@@ -42,7 +42,7 @@ import {
   EstimationSectionFilter,
 } from '../../lib/estimationPdf';
 import { setCachedBusinessProfile } from '../../lib/report-export';
-import { customersApi, businessApi, estimationsApi } from '../../lib/erp-api';
+import { customersApi, productsApi, businessApi, estimationsApi } from '../../lib/erp-api';
 import QuickAddCustomerModal from '../modals/QuickAddCustomerModal';
 import toast from 'react-hot-toast';
 import {
@@ -178,6 +178,7 @@ export default function EstimationBookDrawer() {
 
   const [business, setBusiness] = useState<any>(null);
   const [customers, setCustomers] = useState<any[]>([]);
+  const [products, setProducts] = useState<any[]>([]);
   const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
   const [showQuickAddCustomer, setShowQuickAddCustomer] = useState(false);
 
@@ -481,6 +482,7 @@ export default function EstimationBookDrawer() {
       })
       .catch(() => {});
     customersApi.list({ limit: 300 }).then((res) => setCustomers(res.data?.customers || [])).catch(() => {});
+    productsApi.list({ limit: 500 }).then((res) => setProducts(res.data?.products || [])).catch(() => {});
     if (!estimateId && !estimateNumber) {
       estimationsApi
         .nextNumber()
@@ -1584,6 +1586,7 @@ export default function EstimationBookDrawer() {
               settings={curtainSettings}
               extras={curtainExtras}
               summary={curtainSummary}
+              products={products}
               onUpdateSettings={setCurtainSettings}
               onResetSettings={() => {
                 setCurtainSettings(DEFAULT_CURTAIN_SETTINGS);
@@ -1634,6 +1637,7 @@ export default function EstimationBookDrawer() {
               settings={romanSettings}
               extras={romanExtras}
               summary={romanSummary}
+              products={products}
               onUpdateSettings={setRomanSettings}
               onResetSettings={() => {
                 setRomanSettings(DEFAULT_ROMAN_SETTINGS);
@@ -1678,6 +1682,7 @@ export default function EstimationBookDrawer() {
               settings={blindsSettings}
               extras={blindsExtras}
               summary={blindsSummary}
+              products={products}
               onUpdateSettings={setBlindsSettings}
               onResetSettings={() => {
                 setBlindsSettings(DEFAULT_BLINDS_SETTINGS);
@@ -1722,6 +1727,7 @@ export default function EstimationBookDrawer() {
               settings={mattressSettings}
               extras={mattressExtras}
               summary={mattressSummary}
+              products={products}
               onUpdateSettings={setMattressSettings}
               onSyncModelChange={(updatedModel) =>
                 setMattressRows((prev) =>
@@ -1786,6 +1792,7 @@ export default function EstimationBookDrawer() {
               settings={mosquitoSettings}
               extras={mosquitoExtras}
               summary={mosquitoSummary}
+              products={products}
               onUpdateSettings={setMosquitoSettings}
               onSyncCatalogRate={(updatedEntry) =>
                 setMosquitoRows((prev) =>

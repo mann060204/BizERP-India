@@ -13,6 +13,7 @@ import {
   DEFAULT_MATTRESS_MODELS,
   formatConversionPreview,
 } from '../../lib/estimationCalculator';
+import EstimationProductInput from './EstimationProductInput';
 import {
   SlidersHorizontal,
   Plus,
@@ -36,6 +37,7 @@ interface Props {
   settings: MattressSettings;
   extras: MattressSectionExtras;
   summary: MattressSectionSummary;
+  products?: any[];
   onUpdateSettings: (next: MattressSettings) => void;
   onSyncModelChange: (model: MattressModelConfig) => void;
   onResetSettings: () => void;
@@ -57,6 +59,7 @@ export default function MattressEstimateSection({
   settings,
   extras,
   summary,
+  products = [],
   onUpdateSettings,
   onSyncModelChange,
   onResetSettings,
@@ -264,19 +267,38 @@ export default function MattressEstimateSection({
                   </td>
 
                   <td className="py-2.5 px-2">
-                    <select
+                    <EstimationProductInput
+                      value={r.modelName || matchedModel?.name || ''}
                       disabled={disabled}
-                      value={r.modelId || ''}
-                      onChange={(e) => handleModelSelect(r.id, e.target.value)}
-                      className="w-full px-2 py-1.5 rounded-lg border border-teal-200 bg-teal-50/50 text-teal-950 text-[11px] font-bold focus:outline-none cursor-pointer disabled:opacity-70"
-                    >
-                      {!r.modelId && <option value="">Custom Mattress Spec</option>}
-                      {models.map((mod) => (
-                        <option key={mod.id} value={mod.id}>
-                          {mod.name} (₹{mod.rate} • {mod.warranty || '5 Yrs'})
-                        </option>
-                      ))}
-                    </select>
+                      products={products}
+                      catalogItems={models.map((mod) => ({
+                        id: mod.id,
+                        name: mod.name,
+                        rate: mod.rate,
+                        badge: mod.warranty ? `Warranty: ${mod.warranty}` : '5 Years',
+                      }))}
+                      catalogHeading="Mattress Models"
+                      productsHeading="From Product Listing"
+                      rateUnitLabel="/Sq.Ft"
+                      accent="teal"
+                      placeholder="Select Mattress Model or Product..."
+                      onChangeText={(text) =>
+                        onUpdateRow(r.id, { modelId: '', modelName: text })
+                      }
+                      onSelectCatalogItem={(item) => handleModelSelect(r.id, item.id)}
+                      onSelectProduct={(p, label) => {
+                        const warrantyText =
+                          String(p.materialType || p.brand || p.category || '').trim();
+                        onUpdateRow(r.id, {
+                          modelId: '',
+                          modelName: label,
+                          ...(warrantyText ? { warranty: warrantyText } : {}),
+                          ...(Number(p.sellingPrice) > 0
+                            ? { ratePerSqFt: Number(p.sellingPrice) }
+                            : {}),
+                        });
+                      }}
+                    />
                     {displayWarranty && (
                       <div className="mt-1 flex items-center gap-1 pl-0.5">
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-800">

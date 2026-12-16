@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   AsterCatalogItem,
   CurtainPannaMode,
@@ -15,6 +15,9 @@ import {
   formatConversionPreview,
   formatPannaSplit,
 } from '../../lib/estimationCalculator';
+import EstimationProductInput, {
+  formatProductSrTag,
+} from './EstimationProductInput';
 import {
   SlidersHorizontal,
   Plus,
@@ -33,6 +36,7 @@ interface Props {
   settings: CurtainSettings;
   extras: CurtainSectionExtras;
   summary: CurtainSectionSummary;
+  products?: any[];
   onUpdateSettings: (next: CurtainSettings) => void;
   onResetSettings: () => void;
   onUpdateExtras: (patch: Partial<CurtainSectionExtras>) => void;
@@ -48,164 +52,12 @@ const fmtINR = (v: number) =>
     maximumFractionDigits: 2,
   })}`;
 
-function AsterProductInput({
-  value,
-  disabled,
-  catalog,
-  onChangeProduct,
-}: {
-  value: string;
-  disabled?: boolean;
-  catalog: AsterCatalogItem[];
-  onChangeProduct: (name: string, rate?: number) => void;
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [isFiltering, setIsFiltering] = useState(false);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number } | null>(null);
-  const wrapRef = useRef<HTMLDivElement>(null);
-
-  const openMenu = () => {
-    if (disabled || !wrapRef.current) return;
-    const rect = wrapRef.current.getBoundingClientRect();
-    const estHeight = Math.min(220, catalog.length * 40 + 36);
-    const openUp = rect.bottom + estHeight > window.innerHeight && rect.top > estHeight;
-    setMenuPos({
-      top: openUp ? rect.top - estHeight - 4 : rect.bottom + 4,
-      left: rect.left,
-      width: Math.max(rect.width, 260),
-    });
-    setIsFiltering(false);
-    setIsOpen(true);
-  };
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleClose = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    const handleScroll = (e: Event) => {
-      if (wrapRef.current && e.target instanceof Node && wrapRef.current.contains(e.target)) {
-        return;
-      }
-      setIsOpen(false);
-    };
-    document.addEventListener('mousedown', handleClose);
-    window.addEventListener('scroll', handleScroll, true);
-    window.addEventListener('resize', handleScroll);
-    return () => {
-      document.removeEventListener('mousedown', handleClose);
-      window.removeEventListener('scroll', handleScroll, true);
-      window.removeEventListener('resize', handleScroll);
-    };
-  }, [isOpen]);
-
-  const trimmed = value.trim().toLowerCase();
-  const visibleItems = isFiltering && trimmed
-    ? catalog.filter((item) => item.name.toLowerCase().includes(trimmed))
-    : catalog;
-
-  return (
-    <div ref={wrapRef} className="relative flex-1 min-w-[165px]">
-      <input
-        type="text"
-        disabled={disabled}
-        value={value}
-        placeholder="Select or search Aster..."
-        onFocus={openMenu}
-        onClick={openMenu}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') setIsOpen(false);
-        }}
-        onChange={(e) => {
-          const val = e.target.value;
-          setIsFiltering(true);
-          if (!isOpen) openMenu();
-          const exactMatch = catalog.find(
-            (item) => item.name.toLowerCase() === val.trim().toLowerCase()
-          );
-          onChangeProduct(val, exactMatch?.rate);
-        }}
-        className="w-full pl-2.5 pr-7 py-1 rounded-lg border border-purple-300 bg-white text-xs font-bold text-purple-950 focus:outline-none focus:ring-2 focus:ring-purple-500/30 disabled:bg-transparent disabled:border-transparent"
-      />
-      {!disabled && (
-        <button
-          type="button"
-          tabIndex={-1}
-          onMouseDown={(e) => {
-            e.preventDefault();
-            if (isOpen) setIsOpen(false);
-            else openMenu();
-          }}
-          title="Show all Aster options"
-          className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-purple-500 hover:text-purple-800"
-        >
-          <ChevronDown className="w-3.5 h-3.5" />
-        </button>
-      )}
-
-      {isOpen && menuPos && (
-        <div
-          style={{ top: menuPos.top, left: menuPos.left, width: menuPos.width }}
-          className="fixed z-[80] bg-white rounded-xl border border-purple-200 shadow-xl py-1 max-h-56 overflow-y-auto"
-        >
-          <div className="px-2.5 py-1 border-b border-purple-100 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-purple-600">
-            <span>Aster / Lining Catalog ({visibleItems.length})</span>
-            {isFiltering && trimmed && (
-              <button
-                type="button"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  setIsFiltering(false);
-                }}
-                className="text-purple-700 hover:underline normal-case"
-              >
-                Show all
-              </button>
-            )}
-          </div>
-          {visibleItems.length > 0 ? (
-            visibleItems.map((item) => {
-              const isSelected = item.name.toLowerCase() === trimmed;
-              return (
-                <button
-                  key={item.id || item.name}
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    onChangeProduct(item.name, item.rate);
-                    setIsOpen(false);
-                  }}
-                  className={`w-full px-2.5 py-1.5 text-left flex items-center justify-between gap-2 text-xs transition ${
-                    isSelected
-                      ? 'bg-purple-50 text-purple-950 font-bold'
-                      : 'text-slate-800 hover:bg-purple-50/60 font-medium'
-                  }`}
-                >
-                  <span className="truncate">{item.name}</span>
-                  <span className="shrink-0 px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-bold">
-                    ₹{item.rate}/Mtr
-                  </span>
-                </button>
-              );
-            })
-          ) : (
-            <div className="px-2.5 py-2 text-[11px] text-slate-500">
-              Custom lining: <strong className="text-purple-900">{value}</strong>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export default function CurtainEstimateSection({
   rows,
   settings,
   extras,
   summary,
+  products = [],
   onUpdateSettings,
   onResetSettings,
   onUpdateExtras,
@@ -421,13 +273,22 @@ export default function CurtainEstimateSection({
 
                   {/* Cloth / File & Sr No. */}
                   <td className="py-2.5 px-2.5">
-                    <input
-                      type="text"
-                      disabled={disabled}
+                    <EstimationProductInput
                       value={r.clothInfo || ''}
-                      onChange={(e) => onUpdateRow(r.id, { clothInfo: e.target.value })}
-                      placeholder="File # / Sr. No. / Cloth"
-                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white disabled:bg-transparent disabled:border-transparent font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500"
+                      disabled={disabled}
+                      products={products}
+                      rateUnitLabel="/Mtr"
+                      accent="orange"
+                      placeholder="Search cloth / file # or type..."
+                      onChangeText={(text) => onUpdateRow(r.id, { clothInfo: text })}
+                      onSelectProduct={(p, label) =>
+                        onUpdateRow(r.id, {
+                          clothInfo: label,
+                          ...(Number(p.sellingPrice) > 0
+                            ? { ratePerMeter: Number(p.sellingPrice) }
+                            : {}),
+                        })
+                      }
                     />
                   </td>
 
@@ -661,17 +522,43 @@ export default function CurtainEstimateSection({
                     </td>
                     <td className="py-2 px-2.5">
                       <div className="flex items-center gap-1.5">
-                        <AsterProductInput
-                          value={r.asterProduct || ''}
-                          disabled={disabled}
-                          catalog={asterCatalog}
-                          onChangeProduct={(name, rate) =>
-                            onUpdateRow(r.id, {
-                              asterProduct: name,
-                              ...(rate !== undefined ? { asterRatePerMeter: rate } : {}),
-                            })
-                          }
-                        />
+                        <div className="flex-1 min-w-[165px]">
+                          <EstimationProductInput
+                            value={r.asterProduct || ''}
+                            disabled={disabled}
+                            products={products}
+                            catalogItems={asterCatalog.map((item) => ({
+                              id: item.id,
+                              name: item.name,
+                              rate: item.rate,
+                            }))}
+                            catalogHeading="Aster / Lining Catalog"
+                            productsHeading="From Product Listing"
+                            rateUnitLabel="/Mtr"
+                            accent="purple"
+                            placeholder="Select Aster or Product..."
+                            inputClassName="!py-1"
+                            onChangeText={(text) => onUpdateRow(r.id, { asterProduct: text })}
+                            onSelectCatalogItem={(item) =>
+                              onUpdateRow(r.id, {
+                                asterProduct: item.name,
+                                ...(item.rate !== undefined
+                                  ? { asterRatePerMeter: item.rate }
+                                  : {}),
+                              })
+                            }
+                            onSelectProduct={(p, label) => {
+                              const sr = formatProductSrTag(p);
+                              onUpdateRow(r.id, {
+                                asterProduct: label,
+                                ...(sr ? { asterSrNo: sr } : {}),
+                                ...(Number(p.sellingPrice) > 0
+                                  ? { asterRatePerMeter: Number(p.sellingPrice) }
+                                  : {}),
+                              });
+                            }}
+                          />
+                        </div>
                         <input
                           type="text"
                           disabled={disabled}
