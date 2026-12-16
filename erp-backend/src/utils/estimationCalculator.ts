@@ -195,9 +195,35 @@ export interface BlindsRowComputed extends BlindsRowInput {
   totalAmount: number;
 }
 
+export interface MattressModelConfig {
+  id: string;
+  name: string;
+  depth: number;
+  rate: number;
+  warranty: string;
+}
+
+export const MATTRESS_SHEET_SLABS = [36, 48, 60, 72, 78, 84, 90, 96];
+
+export interface MattressSectionExtras {
+  transportCharge?: number;
+  extraWorkCharge?: number;
+}
+
+export interface MattressSectionSummary {
+  totalBillableSqFt: number;
+  mattressSubtotal: number;
+  transportCharge: number;
+  extraWorkCharge: number;
+  grandSectionTotal: number;
+}
+
 export interface MattressRowInput {
   id?: string;
   bedSize: string;
+  modelId?: string;
+  modelName?: string;
+  warranty?: string;
   height: number;
   heightUnit: EstimationUnit;
   width: number;
@@ -208,9 +234,16 @@ export interface MattressRowInput {
 }
 
 export interface MattressRowComputed extends MattressRowInput {
+  heightInches: number;
+  widthInches: number;
+  slabHeightInches: number;
+  slabWidthInches: number;
   heightFeet: number;
   widthFeet: number;
   dipInches: number;
+  actualSqFt: number;
+  billableSqFt: number;
+  isSnapped: boolean;
   totalSqFt: number;
   totalAmount: number;
 }
@@ -603,18 +636,37 @@ export function calculateBlindsSummary(
   };
 }
 
+export function snapToMattressSheetSlab(inches: number): number {
+  if (inches <= 0) return 0;
+  const slab = MATTRESS_SHEET_SLABS.find((s) => inches <= s);
+  return slab || Math.ceil(inches / 6) * 6;
+}
+
 export function calculateMattressRow(row: MattressRowInput): MattressRowComputed {
   const height = nonNeg(row.height);
   const width = nonNeg(row.width);
   const dip = nonNeg(row.dip);
   const ratePerSqFt = nonNeg(row.ratePerSqFt);
 
-  const heightFeet = toFeet(height, row.heightUnit || 'ft');
-  const widthFeet = toFeet(width, row.widthUnit || 'ft');
+  const heightInches = toInches(height, row.heightUnit || 'inch');
+  const widthInches = toInches(width, row.widthUnit || 'inch');
+  const slabHeightInches = snapToMattressSheetSlab(heightInches);
+  const slabWidthInches = snapToMattressSheetSlab(widthInches);
+
+  const heightFeet = heightInches / 12;
+  const widthFeet = widthInches / 12;
   const dipInches = toInches(dip, row.dipUnit || 'inch');
 
-  const totalSqFt = heightFeet * widthFeet;
-  const totalAmount = roundCurrency(totalSqFt * ratePerSqFt);
+  const actualSqFt =
+    heightInches > 0 && widthInches > 0 ? (heightInches * widthInches) / 144 : 0;
+  const billableSqFt =
+    slabHeightInches > 0 && slabWidthInches > 0 ? (slabHeightInches * slabWidthInches) / 144 : 0;
+  const isSnapped =
+    Math.abs(slabHeightInches - heightInches) > 0.01 ||
+    Math.abs(slabWidthInches - widthInches) > 0.01;
+
+  const totalSqFt = billableSqFt;
+  const totalAmount = roundCurrency(billableSqFt * ratePerSqFt);
 
   return {
     ...row,
@@ -622,10 +674,42 @@ export function calculateMattressRow(row: MattressRowInput): MattressRowComputed
     width,
     dip,
     ratePerSqFt,
+    heightInches,
+    widthInches,
+    slabHeightInches,
+    slabWidthInches,
     heightFeet,
     widthFeet,
     dipInches,
+    actualSqFt,
+    billableSqFt,
+    isSnapped,
     totalSqFt,
     totalAmount,
+  };
+}
+
+export function calculateMattressSummary(
+  rows: MattressRowComputed[],
+  extras?: MattressSectionExtras
+): MattressSectionSummary {
+  const totalBillableSqFt = roundCurrency(
+    rows.reduce((s, r) => s + (r.billableSqFt || r.totalSqFt || 0), 0)
+  );
+  const mattressSubtotal = roundCurrency(rows.reduce((s, r) => s + (r.totalAmount || 0), 0));
+
+  const transportCharge = roundCurrency(nonNeg(extras?.transportCharge));
+  const extraWorkCharge = roundCurrency(nonNeg(extras?.extraWorkCharge));
+  const grandSectionTotal =
+    rows.length > 0
+      ? roundCurrency(mattressSubtotal + transportCharge + extraWorkCharge)
+      : 0;
+
+  return {
+    totalBillableSqFt,
+    mattressSubtotal,
+    transportCharge,
+    extraWorkCharge,
+    grandSectionTotal,
   };
 }

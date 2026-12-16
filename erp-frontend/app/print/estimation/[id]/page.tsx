@@ -141,6 +141,8 @@ export default function PrintableEstimationPage() {
       blindsSettings: estimation.blindsSettings,
       blindsSummary: estimation.blindsSummary,
       mattressRows: mattressItems,
+      mattressSettings: estimation.mattressSettings,
+      mattressSummary: estimation.mattressSummary,
       curtainTotal: Number(estimation.curtainTotal || 0),
       romanTotal: Number(estimation.romanTotal || 0),
       blindsTotal: Number(estimation.blindsTotal || 0),
@@ -628,42 +630,107 @@ export default function PrintableEstimationPage() {
 
               {/* Mattress Estimate */}
               {mattressItems.length > 0 && (
-                <div>
-                  <h3 className="text-[11px] font-black uppercase tracking-wider text-blue-900 mb-1">
-                    {mattressSectionNo}. Mattress Estimate
-                  </h3>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[11px] font-black uppercase tracking-wider text-blue-900">
+                      {mattressSectionNo}. Mattress Estimate
+                    </h3>
+                  </div>
                   <table className="w-full border border-gray-800 text-[9.5px] border-collapse font-semibold text-gray-800">
                     <thead>
                       <tr className="bg-action-50 text-blue-900 font-bold">
-                        <th className="border border-gray-800 px-2 py-1 text-center">Sr</th>
-                        <th className="border border-gray-800 px-2 py-1 text-left">Bed Size</th>
-                        <th className="border border-gray-800 px-2 py-1 text-center">Height &times; Width</th>
-                        <th className="border border-gray-800 px-2 py-1 text-center">Dip (Depth)</th>
-                        <th className="border border-gray-800 px-2 py-1 text-right">Total Sq.Ft</th>
-                        <th className="border border-gray-800 px-2 py-1 text-right">Rate/Sq.Ft</th>
-                        <th className="border border-gray-800 px-2 py-1 text-right">Amount</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-center w-8">Sr</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-left">Bed Size</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-left">Model &amp; Warranty</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-center">Height &times; Width</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-center">Dip</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-center">Sheet Slab</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-right">Billable Sq.Ft</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-right">Rate/Sq.Ft</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-right">Amount</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {mattressItems.map((r, i) => (
-                        <tr key={i} className={i % 2 === 1 ? 'bg-slate-50/70' : ''}>
-                          <td className="border border-gray-800 px-2 py-1 text-center">{i + 1}</td>
-                          <td className="border border-gray-800 px-2 py-1 font-bold">{r.bedSize}</td>
-                          <td className="border border-gray-800 px-2 py-1 text-center">{r.height} {r.heightUnit} &times; {r.width} {r.widthUnit}</td>
-                          <td className="border border-gray-800 px-2 py-1 text-center">{r.dip} {r.dipUnit}</td>
-                          <td className="border border-gray-800 px-2 py-1 text-right font-bold">{Number(r.totalSqFt || 0).toFixed(2)}</td>
-                          <td className="border border-gray-800 px-2 py-1 text-right">₹{Number(r.ratePerSqFt || 0)}</td>
-                          <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(r.totalAmount)}</td>
-                        </tr>
-                      ))}
+                      {mattressItems.map((r, i) => {
+                        const modelText = r.modelName
+                          ? `${r.modelName}${r.warranty ? ` (${r.warranty})` : ''}`
+                          : '-';
+                        const slabText =
+                          r.slabHeightInches && r.slabWidthInches
+                            ? `${r.slabHeightInches}" × ${r.slabWidthInches}"`
+                            : '-';
+                        const sqFt = Number(r.billableSqFt ?? r.totalSqFt ?? 0);
+                        return (
+                          <tr key={i} className={i % 2 === 1 ? 'bg-slate-50/70' : ''}>
+                            <td className="border border-gray-800 px-1.5 py-1 text-center">{i + 1}</td>
+                            <td className="border border-gray-800 px-1.5 py-1 font-bold">{r.bedSize || 'Custom'}</td>
+                            <td className="border border-gray-800 px-1.5 py-1 text-gray-700">{modelText}</td>
+                            <td className="border border-gray-800 px-1.5 py-1 text-center">{r.height} {r.heightUnit} &times; {r.width} {r.widthUnit}</td>
+                            <td className="border border-gray-800 px-1.5 py-1 text-center">{r.dip} {r.dipUnit}</td>
+                            <td className="border border-gray-800 px-1.5 py-1 text-center">{slabText}</td>
+                            <td className="border border-gray-800 px-1.5 py-1 text-right font-bold">{sqFt.toFixed(2)}</td>
+                            <td className="border border-gray-800 px-1.5 py-1 text-right">₹{Number(r.ratePerSqFt || 0)}</td>
+                            <td className="border border-gray-800 px-1.5 py-1 text-right font-bold">{fmtINR(r.totalAmount)}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                     <tfoot>
                       <tr className="bg-action-50 font-bold text-blue-900">
-                        <td colSpan={6} className="border border-gray-800 px-2 py-1 text-right">Mattress Total</td>
-                        <td className="border border-gray-800 px-2 py-1 text-right">{fmtINR(estimation.mattressTotal)}</td>
+                        <td colSpan={6} className="border border-gray-800 px-2 py-1 text-right">Mattress Subtotal</td>
+                        <td className="border border-gray-800 px-1.5 py-1 text-right">
+                          {Number(estimation.mattressSummary?.totalBillableSqFt ?? mattressItems.reduce((s, r) => s + Number(r.billableSqFt ?? r.totalSqFt ?? 0), 0)).toFixed(2)}
+                        </td>
+                        <td className="border border-gray-800 px-1.5 py-1" />
+                        <td className="border border-gray-800 px-1.5 py-1 text-right">
+                          {fmtINR(estimation.mattressSummary?.mattressSubtotal ?? mattressItems.reduce((s, r) => s + Number(r.totalAmount || 0), 0))}
+                        </td>
                       </tr>
                     </tfoot>
                   </table>
+
+                  {estimation.mattressSummary && (
+                    <table className="w-full border border-gray-800 text-[9.5px] border-collapse font-semibold text-gray-800">
+                      <thead>
+                        <tr className="bg-action-50 text-blue-900 font-bold">
+                          <th className="border border-gray-800 px-2 py-1 text-left">Mattress Billing Breakdown</th>
+                          <th className="border border-gray-800 px-2 py-1 text-left">Calculation</th>
+                          <th className="border border-gray-800 px-2 py-1 text-right">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td className="border border-gray-800 px-2 py-1 font-bold">1. Total Mattress Cost (Sq.Ft &times; Model Rate)</td>
+                          <td className="border border-gray-800 px-2 py-1 text-gray-600">
+                            {Number(estimation.mattressSummary.totalBillableSqFt || 0).toFixed(2)} Billable Sq.Ft across all beds
+                          </td>
+                          <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.mattressSummary.mattressSubtotal)}</td>
+                        </tr>
+                        {Number(estimation.mattressSummary.transportCharge || 0) > 0 && (
+                          <tr>
+                            <td className="border border-gray-800 px-2 py-1 font-bold">2. Transportation Charge</td>
+                            <td className="border border-gray-800 px-2 py-1 text-gray-600">Mattress delivery &amp; vehicle charge</td>
+                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.mattressSummary.transportCharge)}</td>
+                          </tr>
+                        )}
+                        {Number(estimation.mattressSummary.extraWorkCharge || 0) > 0 && (
+                          <tr>
+                            <td className="border border-gray-800 px-2 py-1 font-bold">
+                              {Number(estimation.mattressSummary.transportCharge || 0) > 0 ? '3' : '2'}. Pillows / Mattress Protector / Extra
+                            </td>
+                            <td className="border border-gray-800 px-2 py-1 text-gray-600">Optional bedding accessories</td>
+                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.mattressSummary.extraWorkCharge)}</td>
+                          </tr>
+                        )}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-action-50 font-bold text-blue-900">
+                          <td colSpan={2} className="border border-gray-800 px-2 py-1 text-right">Mattress Section Grand Total</td>
+                          <td className="border border-gray-800 px-2 py-1 text-right">{fmtINR(estimation.mattressTotal)}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  )}
                 </div>
               )}
             </div>

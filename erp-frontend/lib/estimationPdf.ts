@@ -12,6 +12,8 @@ import {
   BlindsSectionSummary,
   BlindsSettings,
   MattressRowComputed,
+  MattressSectionSummary,
+  MattressSettings,
 } from './estimationCalculator';
 import { getCachedBusinessProfile, fmtDate } from './report-export';
 
@@ -40,6 +42,8 @@ export interface EstimationPdfPayload {
   blindsSettings?: BlindsSettings;
   blindsSummary?: BlindsSectionSummary;
   mattressRows: MattressRowComputed[];
+  mattressSettings?: MattressSettings;
+  mattressSummary?: MattressSectionSummary;
   curtainTotal: number;
   romanTotal?: number;
   blindsTotal: number;
@@ -678,34 +682,94 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
     doc.text(`${sectionIdx}. MATTRESS ESTIMATE`, margin, y);
     y += 2;
 
+    const totalMatSqFt =
+      payload.mattressSummary?.totalBillableSqFt ??
+      payload.mattressRows.reduce((s, r) => s + (r.billableSqFt ?? r.totalSqFt ?? 0), 0);
+    const matSubtotal =
+      payload.mattressSummary?.mattressSubtotal ??
+      payload.mattressRows.reduce((s, r) => s + r.totalAmount, 0);
+
     autoTable(doc, {
       ...billTableBase,
       startY: y,
-      head: [['Sr', 'Bed Size', 'Height × Width', 'Dip (Depth)', 'Total Sq.Ft', 'Rate/Sq.Ft', 'Amount']],
-      body: payload.mattressRows.map((r, i) => [
-        String(i + 1),
-        r.bedSize || 'Custom',
-        `${r.height} ${r.heightUnit} × ${r.width} ${r.widthUnit}`,
-        `${r.dip} ${r.dipUnit}`,
-        r.totalSqFt.toFixed(2),
-        `Rs. ${Number(r.ratePerSqFt || 0).toFixed(0)}`,
-        fmtCurrency(r.totalAmount),
-      ]),
+      head: [['Sr', 'Bed Size', 'Model & Warranty', 'Height × Width', 'Dip', 'Sheet Slab', 'Billable Sq.Ft', 'Rate/Sq.Ft', 'Amount']],
+      body: payload.mattressRows.map((r, i) => {
+        const modelText = r.modelName
+          ? `${r.modelName}${r.warranty ? ` (${r.warranty})` : ''}`
+          : '-';
+        const slabText =
+          r.slabHeightInches && r.slabWidthInches
+            ? `${r.slabHeightInches}" × ${r.slabWidthInches}"`
+            : '-';
+        const sqFt = r.billableSqFt ?? r.totalSqFt ?? 0;
+        return [
+          String(i + 1),
+          r.bedSize || 'Custom',
+          modelText,
+          `${r.height} ${r.heightUnit} × ${r.width} ${r.widthUnit}`,
+          `${r.dip} ${r.dipUnit}`,
+          slabText,
+          sqFt.toFixed(2),
+          `Rs. ${Number(r.ratePerSqFt || 0).toFixed(0)}`,
+          fmtCurrency(r.totalAmount),
+        ];
+      }),
       foot: [[
-        '', 'Mattress Total', '', '',
-        payload.mattressRows.reduce((s, r) => s + r.totalSqFt, 0).toFixed(2),
+        '', 'Mattress Subtotal', '', '', '', '',
+        totalMatSqFt.toFixed(2),
         '',
-        fmtCurrency(payload.mattressTotal),
+        fmtCurrency(matSubtotal),
       ]],
       columnStyles: {
         0: { halign: 'center', cellWidth: 8 },
         1: { fontStyle: 'bold' },
-        4: { halign: 'right', fontStyle: 'bold' },
-        5: { halign: 'right' },
+        5: { halign: 'center' },
         6: { halign: 'right', fontStyle: 'bold' },
+        7: { halign: 'right' },
+        8: { halign: 'right', fontStyle: 'bold' },
       },
     });
-    y = ((doc as any).lastAutoTable?.finalY || y) + 6;
+    y = ((doc as any).lastAutoTable?.finalY || y) + 3;
+
+    if (payload.mattressSummary) {
+      const ms = payload.mattressSummary;
+      const mRows: string[][] = [
+        [
+          '1. Total Mattress Cost (Sq.Ft × Model Rate)',
+          `${ms.totalBillableSqFt.toFixed(2)} Billable Sq.Ft across all beds`,
+          fmtCurrency(ms.mattressSubtotal),
+        ],
+      ];
+      if (ms.transportCharge > 0) {
+        mRows.push([
+          '2. Transportation Charge',
+          'Mattress delivery & vehicle charge',
+          fmtCurrency(ms.transportCharge),
+        ]);
+      }
+      if (ms.extraWorkCharge > 0) {
+        mRows.push([
+          `${mRows.length + 1}. Pillows / Mattress Protector / Extra`,
+          'Optional bedding accessories',
+          fmtCurrency(ms.extraWorkCharge),
+        ]);
+      }
+
+      autoTable(doc, {
+        ...billTableBase,
+        startY: y,
+        head: [['Mattress Billing Breakdown', 'Calculation', 'Amount']],
+        body: mRows,
+        foot: [['Mattress Section Grand Total', '', fmtCurrency(ms.grandSectionTotal)]],
+        columnStyles: {
+          0: { fontStyle: 'bold' },
+          2: { halign: 'right', fontStyle: 'bold' },
+        },
+      });
+      y = ((doc as any).lastAutoTable?.finalY || y) + 6;
+    } else {
+      y += 4;
+    }
   }
 
   // ── 6. Bill-Print Split Summary Footer Box ────────────────────────────────
@@ -951,12 +1015,27 @@ export function buildEstimationWhatsAppUrl(payload: EstimationPdfPayload): strin
   if (payload.mattressRows.length > 0) {
     lines.push('*Mattress Estimate:*');
     payload.mattressRows.forEach((r, idx) => {
+      const modelPart = r.modelName ? ` [${r.modelName}${r.warranty ? `, ${r.warranty}` : ''}]` : '';
+      const slabPart =
+        r.slabHeightInches && r.slabWidthInches
+          ? ` → Sheet ${r.slabHeightInches}"×${r.slabWidthInches}"`
+          : '';
+      const sqFt = r.billableSqFt ?? r.totalSqFt ?? 0;
       lines.push(
-        `${idx + 1}. ${r.bedSize} (${r.height}${r.heightUnit}×${r.width}${r.widthUnit}, Dip ${r.dip}${r.dipUnit}) — ${r.totalSqFt.toFixed(2)} Sq.Ft = ₹${r.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+        `${idx + 1}. ${r.bedSize}${modelPart} (${r.height}${r.heightUnit}×${r.width}${r.widthUnit}${slabPart}, Dip ${r.dip}${r.dipUnit}) — ${sqFt.toFixed(2)} Sq.Ft = ₹${r.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
       );
     });
+    if (payload.mattressSummary) {
+      const ms = payload.mattressSummary;
+      if (ms.transportCharge > 0) {
+        lines.push(`Transportation: ₹${ms.transportCharge.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`);
+      }
+      if (ms.extraWorkCharge > 0) {
+        lines.push(`Pillows / Protector / Extra: ₹${ms.extraWorkCharge.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`);
+      }
+    }
     lines.push(
-      `_Mattress Subtotal: ₹${payload.mattressTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}_`,
+      `_Mattress Section Total: ₹${payload.mattressTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}_`,
       ''
     );
   }

@@ -12,6 +12,7 @@ import {
   calculateBlindsRow,
   calculateBlindsSummary,
   calculateMattressRow,
+  calculateMattressSummary,
   roundCurrency,
 } from '../utils/estimationCalculator';
 
@@ -35,6 +36,7 @@ function computeEstimationPayload(body: any) {
   const romanExtras = body.romanSummary || body.romanExtras || {};
   const blindsSettings = body.blindsSettings || {};
   const blindsExtras = body.blindsSummary || body.blindsExtras || {};
+  const mattressExtras = body.mattressSummary || body.mattressExtras || {};
 
   const curtainItems = curtainRaw.map((row) => calculateCurtainRow(row, curtainSettings));
   const curtainSummary = calculateCurtainSummary(curtainItems, curtainSettings, curtainExtras);
@@ -43,11 +45,12 @@ function computeEstimationPayload(body: any) {
   const blindsItems = blindsRaw.map((row) => calculateBlindsRow(row, blindsSettings));
   const blindsSummary = calculateBlindsSummary(blindsItems, blindsExtras);
   const mattressItems = mattressRaw.map((row) => calculateMattressRow(row));
+  const mattressSummary = calculateMattressSummary(mattressItems, mattressExtras);
 
   const curtainTotal = curtainSummary.grandSectionTotal;
   const romanTotal = romanSummary.grandSectionTotal;
   const blindsTotal = blindsSummary.grandSectionTotal;
-  const mattressTotal = roundCurrency(mattressItems.reduce((s, r) => s + r.totalAmount, 0));
+  const mattressTotal = mattressSummary.grandSectionTotal;
   const grandTotal = roundCurrency(curtainTotal + romanTotal + blindsTotal + mattressTotal);
 
   return {
@@ -58,6 +61,7 @@ function computeEstimationPayload(body: any) {
     blindsItems,
     blindsSummary,
     mattressItems,
+    mattressSummary,
     curtainTotal,
     romanTotal,
     blindsTotal,
@@ -340,6 +344,10 @@ export const convertEstimationToQuotation = async (req: AuthRequest, res: Respon
       estimation.blindsSummary || {}
     );
     const mattressItems = (estimation.mattressItems || []).map((r: any) => calculateMattressRow(r));
+    const mattressSummary = calculateMattressSummary(
+      mattressItems,
+      estimation.mattressSummary || {}
+    );
 
     const lineItems: any[] = [];
 
@@ -584,9 +592,15 @@ export const convertEstimationToQuotation = async (req: AuthRequest, res: Respon
 
     for (const m of mattressItems) {
       if (m.totalAmount <= 0 && m.totalSqFt <= 0) continue;
+      const modelPart = m.modelName ? ` | ${m.modelName}` : '';
+      const warrantyPart = m.warranty ? ` (Warranty: ${m.warranty})` : '';
+      const slabPart =
+        m.slabHeightInches && m.slabWidthInches
+          ? ` | Sheet Slab: ${m.slabHeightInches}" × ${m.slabWidthInches}"`
+          : '';
       lineItems.push({
         productName: `${m.bedSize || 'Custom'} Mattress`,
-        description: `Size: ${m.height} ${m.heightUnit} × ${m.width} ${m.widthUnit} | Dip: ${m.dip} ${m.dipUnit}`,
+        description: `Size: ${m.height} ${m.heightUnit} × ${m.width} ${m.widthUnit}${slabPart} | Dip: ${m.dip} ${m.dipUnit}${modelPart}${warrantyPart}`,
         quantity: Number(m.totalSqFt.toFixed(2)) || 1,
         unit: 'Sq.Ft',
         rate: m.ratePerSqFt,
@@ -597,6 +611,38 @@ export const convertEstimationToQuotation = async (req: AuthRequest, res: Respon
         sgst: 0,
         igst: 0,
         totalAmount: m.totalAmount,
+      });
+    }
+    if (mattressItems.length > 0 && mattressSummary.transportCharge > 0) {
+      lineItems.push({
+        productName: 'Mattress — Transportation Charge',
+        description: 'Mattress delivery & tempo / vehicle charge',
+        quantity: 1,
+        unit: 'Job',
+        rate: mattressSummary.transportCharge,
+        discount: 0,
+        taxableAmount: mattressSummary.transportCharge,
+        gstRate: 0,
+        cgst: 0,
+        sgst: 0,
+        igst: 0,
+        totalAmount: mattressSummary.transportCharge,
+      });
+    }
+    if (mattressItems.length > 0 && mattressSummary.extraWorkCharge > 0) {
+      lineItems.push({
+        productName: 'Mattress — Pillows / Protector / Extra',
+        description: 'Optional bedding accessories',
+        quantity: 1,
+        unit: 'Job',
+        rate: mattressSummary.extraWorkCharge,
+        discount: 0,
+        taxableAmount: mattressSummary.extraWorkCharge,
+        gstRate: 0,
+        cgst: 0,
+        sgst: 0,
+        igst: 0,
+        totalAmount: mattressSummary.extraWorkCharge,
       });
     }
 

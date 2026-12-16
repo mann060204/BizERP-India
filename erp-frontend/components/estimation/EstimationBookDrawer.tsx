@@ -12,6 +12,8 @@ import {
   BlindsRowInput,
   BlindsSectionExtras,
   MattressRowInput,
+  MattressSectionExtras,
+  DEFAULT_MATTRESS_MODELS,
   calculateCurtainRow,
   calculateCurtainSummary,
   calculateRomanBlindsRow,
@@ -19,6 +21,7 @@ import {
   calculateBlindsRow,
   calculateBlindsSummary,
   calculateMattressRow,
+  calculateMattressSummary,
   roundCurrency,
   EstimationUnit,
 } from '../../lib/estimationCalculator';
@@ -106,10 +109,17 @@ const DEFAULT_BLINDS_EXTRAS: BlindsSectionExtras = {
 
 const DEFAULT_MATTRESS_SETTINGS: MattressSettings = {
   editableMargin: true,
-  defaultUnit: 'ft',
+  defaultUnit: 'inch',
   defaultDipUnit: 'inch',
   defaultDip: 6,
-  defaultRatePerSqFt: 450,
+  defaultRatePerSqFt: 310,
+  defaultTransportCharge: 400,
+  models: DEFAULT_MATTRESS_MODELS,
+};
+
+const DEFAULT_MATTRESS_EXTRAS: MattressSectionExtras = {
+  transportCharge: 400,
+  extraWorkCharge: 0,
 };
 
 const DRAFT_STORAGE_KEY = 'erp_estimation_book_draft_v1';
@@ -158,6 +168,7 @@ export default function EstimationBookDrawer() {
   const [blindsSettings, setBlindsSettings] = useState<BlindsSettings>(DEFAULT_BLINDS_SETTINGS);
   const [blindsExtras, setBlindsExtras] = useState<BlindsSectionExtras>(DEFAULT_BLINDS_EXTRAS);
   const [mattressSettings, setMattressSettings] = useState<MattressSettings>(DEFAULT_MATTRESS_SETTINGS);
+  const [mattressExtras, setMattressExtras] = useState<MattressSectionExtras>(DEFAULT_MATTRESS_EXTRAS);
 
   const [curtainRows, setCurtainRows] = useState<CurtainRowInput[]>(() => [
     {
@@ -243,14 +254,17 @@ export default function EstimationBookDrawer() {
   const [mattressRows, setMattressRows] = useState<MattressRowInput[]>(() => [
     {
       id: makeId(),
-      bedSize: 'King',
-      height: 6.5,
-      heightUnit: 'ft',
-      width: 6,
-      widthUnit: 'ft',
+      bedSize: 'Master Bed (72x72)',
+      modelId: 'm6_40d_mem',
+      modelName: '6" — 95mm 40D Foam + 42mm Memory Foam',
+      warranty: '10 Years',
+      height: 72,
+      heightUnit: 'inch',
+      width: 72,
+      widthUnit: 'inch',
       dip: 6,
       dipUnit: 'inch',
-      ratePerSqFt: 450,
+      ratePerSqFt: 310,
     },
   ]);
 
@@ -338,7 +352,17 @@ export default function EstimationBookDrawer() {
         if (d.romanExtras) setRomanExtras({ ...DEFAULT_ROMAN_EXTRAS, ...d.romanExtras });
         if (d.blindsSettings) setBlindsSettings({ ...DEFAULT_BLINDS_SETTINGS, ...d.blindsSettings });
         if (d.blindsExtras) setBlindsExtras({ ...DEFAULT_BLINDS_EXTRAS, ...d.blindsExtras });
-        if (d.mattressSettings) setMattressSettings({ ...DEFAULT_MATTRESS_SETTINGS, ...d.mattressSettings });
+        if (d.mattressSettings) {
+          setMattressSettings({
+            ...DEFAULT_MATTRESS_SETTINGS,
+            ...d.mattressSettings,
+            models:
+              Array.isArray(d.mattressSettings.models) && d.mattressSettings.models.length > 0
+                ? d.mattressSettings.models
+                : DEFAULT_MATTRESS_MODELS,
+          });
+        }
+        if (d.mattressExtras) setMattressExtras({ ...DEFAULT_MATTRESS_EXTRAS, ...d.mattressExtras });
         if (d.convertedQuotationId) setConvertedQuotationId(d.convertedQuotationId);
         if (d.convertedQuotationNumber) setConvertedQuotationNumber(d.convertedQuotationNumber);
       }
@@ -486,7 +510,34 @@ export default function EstimationBookDrawer() {
         extraWorkCharge: 0,
       });
     }
-    if (est.mattressSettings) setMattressSettings({ ...DEFAULT_MATTRESS_SETTINGS, ...est.mattressSettings });
+    if (est.mattressSettings) {
+      setMattressSettings({
+        ...DEFAULT_MATTRESS_SETTINGS,
+        ...est.mattressSettings,
+        models:
+          Array.isArray(est.mattressSettings.models) && est.mattressSettings.models.length > 0
+            ? est.mattressSettings.models
+            : DEFAULT_MATTRESS_MODELS,
+      });
+    } else {
+      setMattressSettings(DEFAULT_MATTRESS_SETTINGS);
+    }
+
+    if (est.mattressSummary) {
+      setMattressExtras({
+        transportCharge:
+          est.mattressSummary.transportCharge ??
+          est.mattressSettings?.defaultTransportCharge ??
+          DEFAULT_MATTRESS_EXTRAS.transportCharge,
+        extraWorkCharge: est.mattressSummary.extraWorkCharge ?? 0,
+      });
+    } else {
+      setMattressExtras({
+        transportCharge:
+          est.mattressSettings?.defaultTransportCharge ?? DEFAULT_MATTRESS_EXTRAS.transportCharge,
+        extraWorkCharge: 0,
+      });
+    }
 
     setCurtainRows(
       (est.curtainItems || []).map((r: any) => ({
@@ -583,6 +634,7 @@ export default function EstimationBookDrawer() {
           blindsSettings,
           blindsExtras,
           mattressSettings,
+          mattressExtras,
           convertedQuotationId,
           convertedQuotationNumber,
         })
@@ -591,7 +643,7 @@ export default function EstimationBookDrawer() {
   }, [
     hydrated, estimateId, estimateNumber, estimateDate, validUntil, customerId, customerName,
     customerPhone, customerAddress, customerGstin, notes, curtainRows, romanRows, blindsRows,
-    mattressRows, curtainSettings, curtainExtras, romanSettings, romanExtras, blindsSettings, blindsExtras, mattressSettings,
+    mattressRows, curtainSettings, curtainExtras, romanSettings, romanExtras, blindsSettings, blindsExtras, mattressSettings, mattressExtras,
     convertedQuotationId, convertedQuotationNumber,
   ]);
 
@@ -621,11 +673,15 @@ export default function EstimationBookDrawer() {
     [computedBlinds, blindsExtras]
   );
   const computedMattress = useMemo(() => mattressRows.map(calculateMattressRow), [mattressRows]);
+  const mattressSummary = useMemo(
+    () => calculateMattressSummary(computedMattress, mattressExtras),
+    [computedMattress, mattressExtras]
+  );
 
   const curtainTotal = curtainSummary.grandSectionTotal;
   const romanTotal = romanSummary.grandSectionTotal;
   const blindsTotal = blindsSummary.grandSectionTotal;
-  const mattressTotal = useMemo(() => roundCurrency(computedMattress.reduce((s, r) => s + r.totalAmount, 0)), [computedMattress]);
+  const mattressTotal = mattressSummary.grandSectionTotal;
   const grandTotal = useMemo(
     () => roundCurrency(curtainTotal + romanTotal + blindsTotal + mattressTotal),
     [curtainTotal, romanTotal, blindsTotal, mattressTotal]
@@ -680,6 +736,10 @@ export default function EstimationBookDrawer() {
       extraWorkCharge: 0,
     });
     setBlindsRows([]);
+    setMattressExtras({
+      transportCharge: mattressSettings.defaultTransportCharge,
+      extraWorkCharge: 0,
+    });
     setMattressRows([]);
     try {
       const res = await estimationsApi.nextNumber();
@@ -752,6 +812,11 @@ export default function EstimationBookDrawer() {
       extraWorkCharge: Number(blindsExtras.extraWorkCharge || 0),
     },
     mattressSettings,
+    mattressSummary: {
+      ...mattressSummary,
+      transportCharge: Number(mattressExtras.transportCharge || 0),
+      extraWorkCharge: Number(mattressExtras.extraWorkCharge || 0),
+    },
     curtainItems: curtainRows.map((r) => {
       const pannaVal = Number(r.panna ?? r.manualPana ?? 0);
       return {
@@ -791,6 +856,9 @@ export default function EstimationBookDrawer() {
     })),
     mattressItems: mattressRows.map((r) => ({
       ...r,
+      modelId: r.modelId || '',
+      modelName: r.modelName || '',
+      warranty: r.warranty || '',
       height: Number(r.height || 0),
       width: Number(r.width || 0),
       dip: Number(r.dip || 0),
@@ -906,6 +974,8 @@ export default function EstimationBookDrawer() {
       blindsSettings,
       blindsSummary,
       mattressRows: computedMattress,
+      mattressSettings,
+      mattressSummary,
       curtainTotal,
       romanTotal,
       blindsTotal,
@@ -934,6 +1004,8 @@ export default function EstimationBookDrawer() {
       blindsSettings,
       blindsSummary,
       mattressRows: computedMattress,
+      mattressSettings,
+      mattressSummary,
       curtainTotal,
       romanTotal,
       blindsTotal,
@@ -1432,38 +1504,59 @@ export default function EstimationBookDrawer() {
             <MattressEstimateSection
               rows={computedMattress}
               settings={mattressSettings}
+              extras={mattressExtras}
+              summary={mattressSummary}
               onUpdateSettings={setMattressSettings}
-              onApplySettingsToAll={(s) => {
+              onSyncModelChange={(updatedModel) =>
                 setMattressRows((prev) =>
-                  prev.map((r) => ({
-                    ...r,
-                    dip: s.defaultDip,
-                    dipUnit: s.defaultDipUnit,
-                    ratePerSqFt: s.defaultRatePerSqFt,
-                  }))
-                );
-                toast.success('Applied mattress defaults to all rows');
+                  prev.map((r) =>
+                    r.modelId === updatedModel.id
+                      ? {
+                          ...r,
+                          modelName: updatedModel.name,
+                          warranty: updatedModel.warranty,
+                          dip: updatedModel.depth,
+                          dipUnit: 'inch',
+                          ratePerSqFt: updatedModel.rate,
+                        }
+                      : r
+                  )
+                )
+              }
+              onResetSettings={() => {
+                setMattressSettings(DEFAULT_MATTRESS_SETTINGS);
+                setMattressExtras({
+                  transportCharge: DEFAULT_MATTRESS_SETTINGS.defaultTransportCharge,
+                  extraWorkCharge: 0,
+                });
+                toast.success('Mattress settings reset to defaults');
               }}
+              onUpdateExtras={(patch) => setMattressExtras((prev) => ({ ...prev, ...patch }))}
               onBulkUnitChange={(unit: EstimationUnit) => {
                 setMattressSettings((s) => ({ ...s, defaultUnit: unit }));
                 setMattressRows((prev) => prev.map((r) => ({ ...r, heightUnit: unit, widthUnit: unit })));
               }}
-              onAddRow={() =>
+              onAddRow={() => {
+                const defaultModel =
+                  mattressSettings.models?.[0] || DEFAULT_MATTRESS_MODELS[0];
                 setMattressRows((prev) => [
                   ...prev,
                   {
                     id: makeId(),
-                    bedSize: 'King',
-                    height: 6.5,
-                    heightUnit: 'ft',
-                    width: 6,
-                    widthUnit: 'ft',
-                    dip: mattressSettings.defaultDip,
-                    dipUnit: mattressSettings.defaultDipUnit,
-                    ratePerSqFt: mattressSettings.defaultRatePerSqFt,
+                    bedSize: `Bed ${prev.length + 1}`,
+                    modelId: defaultModel.id,
+                    modelName: defaultModel.name,
+                    warranty: defaultModel.warranty,
+                    height: 72,
+                    heightUnit: mattressSettings.defaultUnit,
+                    width: 72,
+                    widthUnit: mattressSettings.defaultUnit,
+                    dip: defaultModel.depth,
+                    dipUnit: 'inch',
+                    ratePerSqFt: defaultModel.rate,
                   },
-                ])
-              }
+                ]);
+              }}
               onUpdateRow={(id, patch) =>
                 setMattressRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)))
               }

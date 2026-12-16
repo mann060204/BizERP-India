@@ -66,12 +66,22 @@ export interface IEstimationBlindsItem {
 export interface IEstimationMattressItem {
   id?: string;
   bedSize: string;
+  modelId?: string;
+  modelName?: string;
+  warranty?: string;
   height: number;
   heightUnit: EstimationUnit;
   width: number;
   widthUnit: EstimationUnit;
   dip: number;
   dipUnit: EstimationUnit;
+  heightInches?: number;
+  widthInches?: number;
+  slabHeightInches?: number;
+  slabWidthInches?: number;
+  actualSqFt?: number;
+  billableSqFt?: number;
+  isSnapped?: boolean;
   totalSqFt: number;
   ratePerSqFt: number;
   totalAmount: number;
@@ -164,6 +174,21 @@ export interface IEstimation extends Document {
     defaultDipUnit: EstimationUnit;
     defaultDip: number;
     defaultRatePerSqFt: number;
+    defaultTransportCharge?: number;
+    models?: {
+      id: string;
+      name: string;
+      depth: number;
+      rate: number;
+      warranty: string;
+    }[];
+  };
+  mattressSummary?: {
+    totalBillableSqFt: number;
+    mattressSubtotal: number;
+    transportCharge: number;
+    extraWorkCharge: number;
+    grandSectionTotal: number;
   };
   curtainItems: IEstimationCurtainItem[];
   romanItems?: IEstimationRomanBlindsItem[];
@@ -258,12 +283,22 @@ const MattressItemSchema = new Schema<IEstimationMattressItem>(
   {
     id: String,
     bedSize: { type: String, default: 'King' },
+    modelId: { type: String, default: '' },
+    modelName: { type: String, default: '' },
+    warranty: { type: String, default: '' },
     height: { type: Number, default: 0, min: 0 },
-    heightUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'ft' },
+    heightUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
     width: { type: Number, default: 0, min: 0 },
-    widthUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'ft' },
+    widthUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
     dip: { type: Number, default: 6, min: 0 },
     dipUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
+    heightInches: { type: Number, default: 0, min: 0 },
+    widthInches: { type: Number, default: 0, min: 0 },
+    slabHeightInches: { type: Number, default: 0, min: 0 },
+    slabWidthInches: { type: Number, default: 0, min: 0 },
+    actualSqFt: { type: Number, default: 0, min: 0 },
+    billableSqFt: { type: Number, default: 0, min: 0 },
+    isSnapped: { type: Boolean, default: false },
     totalSqFt: { type: Number, default: 0, min: 0 },
     ratePerSqFt: { type: Number, default: 0, min: 0 },
     totalAmount: { type: Number, default: 0, min: 0 },
@@ -355,10 +390,19 @@ const EstimationSchema = new Schema<IEstimation>(
     },
     mattressSettings: {
       editableMargin: { type: Boolean, default: true },
-      defaultUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'ft' },
+      defaultUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
       defaultDipUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
       defaultDip: { type: Number, default: 6 },
-      defaultRatePerSqFt: { type: Number, default: 450 },
+      defaultRatePerSqFt: { type: Number, default: 310 },
+      defaultTransportCharge: { type: Number, default: 400 },
+      models: { type: [Schema.Types.Mixed], default: [] },
+    },
+    mattressSummary: {
+      totalBillableSqFt: { type: Number, default: 0 },
+      mattressSubtotal: { type: Number, default: 0 },
+      transportCharge: { type: Number, default: 400 },
+      extraWorkCharge: { type: Number, default: 0 },
+      grandSectionTotal: { type: Number, default: 0 },
     },
     curtainItems: [CurtainItemSchema],
     romanItems: [RomanBlindsItemSchema],
