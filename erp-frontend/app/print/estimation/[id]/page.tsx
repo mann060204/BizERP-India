@@ -3,6 +3,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Loader2, Download, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
+import PdfWatermark from '../../../../components/shared/PdfWatermark';
 import {
   exportEstimationPDF,
   buildEstimationFileTitle,
@@ -302,8 +303,9 @@ export default function PrintableEstimationPage() {
       </div>
 
       <div className="bg-[#525659] min-h-screen text-black print:bg-white p-6 pt-16 print:p-0 font-sans flex justify-center text-[11px]">
-        <div className="w-[210mm] min-h-[297mm] bg-white shadow-2xl print:shadow-none p-6 print:p-0 box-border flex flex-col">
-          <div className="border-2 border-gray-800 flex-1 flex flex-col">
+        <div className="w-[210mm] min-h-[297mm] bg-white shadow-2xl print:shadow-none p-6 print:p-0 box-border relative flex flex-col">
+          <PdfWatermark logo={business?.logo} multiPage />
+          <div className="border-2 border-gray-800 flex-1 flex flex-col relative z-10">
             {/* Header (Matches Invoice / Purchase Bill Print) */}
             <div className="flex justify-between items-start border-b-2 border-gray-800 p-2.5">
               <div className="flex items-center gap-3.5">

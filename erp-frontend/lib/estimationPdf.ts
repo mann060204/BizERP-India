@@ -19,6 +19,10 @@ import {
   MosquitoSettings,
 } from './estimationCalculator';
 import { getCachedBusinessProfile, fmtDate } from './report-export';
+import {
+  prepareThemeWatermarkPng,
+  drawJsPdfWatermarkOnAllPages,
+} from './pdfWatermark';
 
 export type EstimationSectionFilter =
   | 'all'
@@ -242,7 +246,10 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
     cachedBiz?.logoDataUrl ||
     cachedBiz?.logo ||
     '';
-  const logoSrc = await resolveLogoPng(rawLogo);
+  const [logoSrc, watermarkAsset] = await Promise.all([
+    resolveLogoPng(rawLogo),
+    prepareThemeWatermarkPng(rawLogo),
+  ]);
 
   // ── 1. Bill-Print Style Header Box ────────────────────────────────────────
   const headerTop = margin;
@@ -1108,6 +1115,8 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
     doc.setTextColor(...NAVY);
     doc.text(`Page ${i} of ${totalPages}`, pageWidth - margin, footerY, { align: 'right' });
   }
+
+  drawJsPdfWatermarkOnAllPages(doc, watermarkAsset);
 
   const fileTitle = buildEstimationFileTitle(
     payload.customerName,

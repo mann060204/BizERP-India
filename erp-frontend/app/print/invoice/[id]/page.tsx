@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import PdfWatermark from '../../../../components/shared/PdfWatermark';
 
 // Helper to convert number to words
 function numberToWords(num: number): string {
@@ -291,9 +292,10 @@ export default function PrintableInvoicePage() {
       </div>
       <div className="bg-[#525659] min-h-screen text-black print:bg-white print:p-0 p-8 pt-20 font-sans flex justify-center text-[11px]">
         <div id="invoice-print-area" className="a4-page w-[210mm] h-[297mm] bg-white shadow-2xl print:shadow-none p-8 print:p-0 box-border relative flex flex-col overflow-hidden">
+        <PdfWatermark logo={business.logo} />
         
         {/* Container */}
-        <div className="border-2 border-gray-800 flex-1 flex flex-col">
+        <div className="border-2 border-gray-800 flex-1 flex flex-col relative z-10">
           
           {/* Header */}
           <div className="flex justify-between items-start border-b-2 border-gray-800 p-2">

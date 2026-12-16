@@ -3,6 +3,11 @@
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import {
+  getCachedThemeWatermark,
+  prepareThemeWatermarkPng,
+  drawJsPdfWatermarkOnAllPages,
+} from './pdfWatermark';
 
 export interface ExportColumn {
   label: string;
@@ -27,6 +32,9 @@ export interface CachedBusinessProfile {
   businessName?: string;
   logo?: string;
   logoDataUrl?: string;
+  watermarkDataUrl?: string;
+  watermarkWidth?: number;
+  watermarkHeight?: number;
   gstin?: string;
   pan?: string;
   mobile?: string;
@@ -113,6 +121,21 @@ export function setCachedBusinessProfile(biz: any) {
         }
       }
     });
+    prepareThemeWatermarkPng(normalized.logo).then((wm) => {
+      if (wm && memoryBizCache) {
+        memoryBizCache = {
+          ...memoryBizCache,
+          watermarkDataUrl: wm.dataUrl,
+          watermarkWidth: wm.width,
+          watermarkHeight: wm.height,
+        };
+        try {
+          localStorage.setItem(BIZ_CACHE_KEY, JSON.stringify(memoryBizCache));
+        } catch {
+          // ignore
+        }
+      }
+    });
   }
 }
 
@@ -123,6 +146,19 @@ export function getCachedBusinessProfile(): CachedBusinessProfile | null {
     const raw = localStorage.getItem(BIZ_CACHE_KEY);
     if (raw) {
       memoryBizCache = JSON.parse(raw);
+      const rawLogo = memoryBizCache?.logo || memoryBizCache?.logoDataUrl;
+      if (rawLogo && !memoryBizCache?.watermarkDataUrl && !getCachedThemeWatermark(rawLogo)) {
+        prepareThemeWatermarkPng(rawLogo).then((wm) => {
+          if (wm && memoryBizCache) {
+            memoryBizCache = {
+              ...memoryBizCache,
+              watermarkDataUrl: wm.dataUrl,
+              watermarkWidth: wm.width,
+              watermarkHeight: wm.height,
+            };
+          }
+        });
+      }
       return memoryBizCache;
     }
   } catch {
@@ -623,6 +659,19 @@ export function exportReportPDF(
       align: 'right',
     });
   }
+
+  const rawLogoForWm = biz?.logo || logoSrc || '';
+  const watermarkAsset =
+    getCachedThemeWatermark(rawLogoForWm) ||
+    getCachedThemeWatermark(logoSrc) ||
+    (biz?.watermarkDataUrl
+      ? {
+          dataUrl: biz.watermarkDataUrl,
+          width: biz.watermarkWidth || 200,
+          height: biz.watermarkHeight || 200,
+        }
+      : null);
+  drawJsPdfWatermarkOnAllPages(doc, watermarkAsset);
 
   doc.save(`${fileName.replace(/\s+/g, '_')}.pdf`);
 }

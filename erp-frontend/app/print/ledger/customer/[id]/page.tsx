@@ -4,6 +4,7 @@ import { useParams, useSearchParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { customersApi, businessApi } from '../../../../../lib/erp-api';
+import PdfWatermark from '../../../../../components/shared/PdfWatermark';
 
 export default function PrintableLedger() {
   const { id } = useParams();
@@ -105,7 +106,8 @@ export default function PrintableLedger() {
       </div>
 
       <div className="bg-gray-100 min-h-screen text-black print:bg-white p-8 pt-20 flex justify-center tally-font">
-        <div className="print-container w-[210mm] bg-white shadow-xl p-8 box-border">
+        <div className="print-container w-[210mm] bg-white shadow-xl p-8 box-border relative">
+          <PdfWatermark logo={business.logo} multiPage />
           
           <div className="text-center mb-4">
             <h1 className="text-lg font-bold uppercase">{business.businessName || business.name}</h1>
