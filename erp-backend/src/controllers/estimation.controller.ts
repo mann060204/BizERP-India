@@ -410,6 +410,26 @@ export const convertEstimationToQuotation = async (req: AuthRequest, res: Respon
           totalAmount: c.stitchingAmount,
         });
       }
+      if (c.asterEnabled && (Number(c.asterAmount || 0) > 0 || Number(c.asterMeters || 0) > 0)) {
+        const asterMtrs = Number(c.asterMeters || c.totalMeters || 0);
+        const asterRate = Number(c.asterRatePerMeter || 0);
+        const asterAmt = Number(c.asterAmount || 0);
+        const srPart = c.asterSrNo?.trim() ? ` (${c.asterSrNo.trim()})` : '';
+        lineItems.push({
+          productName: `${roomLabel} — Aster Lining`,
+          description: `${c.asterProduct?.trim() || 'Aster Lining'}${srPart} | Matched to Curtain ${asterMtrs.toFixed(2)} Mtr`,
+          quantity: Number(asterMtrs.toFixed(2)) || 1,
+          unit: 'Mtr',
+          rate: asterRate,
+          discount: 0,
+          taxableAmount: asterAmt,
+          gstRate: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalAmount: asterAmt,
+        });
+      }
     }
 
     if (curtainItems.length > 0) {

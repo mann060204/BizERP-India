@@ -7,6 +7,7 @@ import { useEstimationDrawer } from './EstimationContext';
 import {
   CurtainRowInput,
   CurtainSectionExtras,
+  DEFAULT_ASTER_CATALOG,
   RomanBlindsRowInput,
   RomanBlindsSectionExtras,
   BlindsRowInput,
@@ -82,6 +83,8 @@ const DEFAULT_CURTAIN_SETTINGS: CurtainSettings = {
   defaultReadyWidthPerPana: 20,
   defaultHeightMargin: 18,
   defaultRatePerMeter: 380,
+  defaultAsterRatePerMeter: 110,
+  asterCatalog: DEFAULT_ASTER_CATALOG,
   defaultStitchingPerPart: 250,
   defaultTrackRatePerFt: 160,
   defaultInstallationCharge: 250,
@@ -220,6 +223,10 @@ export default function EstimationBookDrawer() {
       panna: 6,
       manualPana: 6,
       ratePerMeter: 450,
+      asterEnabled: true,
+      asterProduct: 'Aster - Heavy Satin Lining',
+      asterSrNo: 'A-04',
+      asterRatePerMeter: 135,
     },
     {
       id: makeId(),
@@ -232,6 +239,10 @@ export default function EstimationBookDrawer() {
       panna: 6,
       manualPana: 6,
       ratePerMeter: 320,
+      asterEnabled: false,
+      asterProduct: 'Aster - Pure Cotton Lining',
+      asterSrNo: 'A-01',
+      asterRatePerMeter: 110,
     },
     {
       id: makeId(),
@@ -244,6 +255,10 @@ export default function EstimationBookDrawer() {
       panna: 5,
       manualPana: 5,
       ratePerMeter: 380,
+      asterEnabled: true,
+      asterProduct: 'Aster - Pure Cotton Lining',
+      asterSrNo: 'A-02',
+      asterRatePerMeter: 110,
     },
   ]);
 
@@ -399,7 +414,16 @@ export default function EstimationBookDrawer() {
         }
         if (Array.isArray(d.mattressRows)) setMattressRows(d.mattressRows);
         if (Array.isArray(d.mosquitoRows)) setMosquitoRows(d.mosquitoRows);
-        if (d.curtainSettings) setCurtainSettings({ ...DEFAULT_CURTAIN_SETTINGS, ...d.curtainSettings });
+        if (d.curtainSettings) {
+          setCurtainSettings({
+            ...DEFAULT_CURTAIN_SETTINGS,
+            ...d.curtainSettings,
+            asterCatalog:
+              Array.isArray(d.curtainSettings.asterCatalog) && d.curtainSettings.asterCatalog.length > 0
+                ? d.curtainSettings.asterCatalog
+                : DEFAULT_ASTER_CATALOG,
+          });
+        }
         if (d.curtainExtras) setCurtainExtras({ ...DEFAULT_CURTAIN_EXTRAS, ...d.curtainExtras });
         if (d.romanSettings) {
           setRomanSettings({ ...DEFAULT_ROMAN_SETTINGS, ...d.romanSettings });
@@ -506,7 +530,14 @@ export default function EstimationBookDrawer() {
     setConvertedQuotationNumber(est.convertedQuotationNumber || '');
 
     if (est.curtainSettings) {
-      setCurtainSettings({ ...DEFAULT_CURTAIN_SETTINGS, ...est.curtainSettings });
+      setCurtainSettings({
+        ...DEFAULT_CURTAIN_SETTINGS,
+        ...est.curtainSettings,
+        asterCatalog:
+          Array.isArray(est.curtainSettings.asterCatalog) && est.curtainSettings.asterCatalog.length > 0
+            ? est.curtainSettings.asterCatalog
+            : DEFAULT_ASTER_CATALOG,
+      });
     }
     if (est.curtainSummary) {
       setCurtainExtras({
@@ -854,6 +885,10 @@ export default function EstimationBookDrawer() {
         panna: 0,
         manualPana: 0,
         ratePerMeter: curtainSettings.defaultRatePerMeter,
+        asterEnabled: false,
+        asterProduct: curtainSettings.asterCatalog?.[0]?.name || DEFAULT_ASTER_CATALOG[0].name,
+        asterSrNo: '',
+        asterRatePerMeter: curtainSettings.defaultAsterRatePerMeter ?? 110,
       },
     ]);
     setRomanExtras({
@@ -981,6 +1016,14 @@ export default function EstimationBookDrawer() {
             : curtainSettings.defaultRatePerMeter
         ),
         stitchingPerPart: curtainSettings.defaultStitchingPerPart,
+        asterEnabled: Boolean(r.asterEnabled),
+        asterProduct: r.asterProduct || '',
+        asterSrNo: r.asterSrNo || '',
+        asterRatePerMeter: Number(
+          r.asterRatePerMeter !== undefined && r.asterRatePerMeter !== ''
+            ? r.asterRatePerMeter
+            : curtainSettings.defaultAsterRatePerMeter ?? 110
+        ),
       };
     }),
     romanItems: romanRows.map((r) => ({
@@ -1570,6 +1613,11 @@ export default function EstimationBookDrawer() {
                     panna: 0,
                     manualPana: 0,
                     ratePerMeter: curtainSettings.defaultRatePerMeter,
+                    asterEnabled: false,
+                    asterProduct:
+                      curtainSettings.asterCatalog?.[0]?.name || DEFAULT_ASTER_CATALOG[0].name,
+                    asterSrNo: '',
+                    asterRatePerMeter: curtainSettings.defaultAsterRatePerMeter ?? 110,
                   },
                 ])
               }
@@ -1812,7 +1860,7 @@ export default function EstimationBookDrawer() {
           <div className="space-y-0.5">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
               <span>
-                Curtains: <strong className="text-slate-900">₹{curtainTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                Curtains (+Aster): <strong className="text-slate-900">₹{curtainTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
               </span>
               <span className="text-slate-300">|</span>
               <span>

@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Loader2, Download, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -412,42 +412,97 @@ export default function PrintableEstimationPage() {
                         <th className="border border-gray-800 px-1.5 py-1 text-center">Panna</th>
                         <th className="border border-gray-800 px-1.5 py-1 text-right">Total Mtrs</th>
                         <th className="border border-gray-800 px-1.5 py-1 text-right">Rate/Mtr</th>
-                        <th className="border border-gray-800 px-1.5 py-1 text-right">Fabric Amt</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-right">Amount</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {curtainItems.map((r, i) => (
-                        <tr key={i} className={i % 2 === 1 ? 'bg-slate-50/70' : ''}>
-                          <td className="border border-gray-800 px-1.5 py-1 text-center">{i + 1}</td>
-                          <td className="border border-gray-800 px-1.5 py-1 font-bold text-gray-900">{r.areaName || '-'}</td>
-                          <td className="border border-gray-800 px-1.5 py-1 text-gray-700">{r.clothInfo || '-'}</td>
-                          <td className="border border-gray-800 px-1.5 py-1 text-center">{r.height} {r.heightUnit}</td>
-                          <td className="border border-gray-800 px-1.5 py-1 text-center">{r.width} {r.widthUnit}</td>
-                          <td className="border border-gray-800 px-1.5 py-1 text-center font-bold">{r.numberOfPana ?? r.panna ?? 0}</td>
-                          <td className="border border-gray-800 px-1.5 py-1 text-right font-bold">{Number(r.totalMeters || 0).toFixed(2)} Mtr</td>
-                          <td className="border border-gray-800 px-1.5 py-1 text-right">₹{Number(r.ratePerMeter || 0)}</td>
-                          <td className="border border-gray-800 px-1.5 py-1 text-right font-bold">{fmtINR(r.fabricAmount)}</td>
-                        </tr>
-                      ))}
+                      {curtainItems.map((r, i) => {
+                        const roomLabel = r.areaName || `Room ${i + 1}`;
+                        const asterMtrs = Number(r.asterMeters ?? r.totalMeters ?? 0);
+                        const asterRate = Number(r.asterRatePerMeter || 0);
+                        const asterAmt = Number(r.asterAmount || 0);
+                        return (
+                          <Fragment key={i}>
+                            <tr className={i % 2 === 1 ? 'bg-slate-50/70' : ''}>
+                              <td className="border border-gray-800 px-1.5 py-1 text-center">{i + 1}</td>
+                              <td className="border border-gray-800 px-1.5 py-1 font-bold text-gray-900">{r.areaName || '-'}</td>
+                              <td className="border border-gray-800 px-1.5 py-1 text-gray-700">{r.clothInfo || '-'}</td>
+                              <td className="border border-gray-800 px-1.5 py-1 text-center">{r.height} {r.heightUnit}</td>
+                              <td className="border border-gray-800 px-1.5 py-1 text-center">{r.width} {r.widthUnit}</td>
+                              <td className="border border-gray-800 px-1.5 py-1 text-center font-bold">{r.numberOfPana ?? r.panna ?? 0}</td>
+                              <td className="border border-gray-800 px-1.5 py-1 text-right font-bold">{Number(r.totalMeters || 0).toFixed(2)} Mtr</td>
+                              <td className="border border-gray-800 px-1.5 py-1 text-right">₹{Number(r.ratePerMeter || 0)}</td>
+                              <td className="border border-gray-800 px-1.5 py-1 text-right font-bold">{fmtINR(r.fabricAmount)}</td>
+                            </tr>
+                            {r.asterEnabled && (
+                              <tr className="bg-purple-50/70 text-purple-950">
+                                <td className="border border-gray-800 px-1.5 py-1 text-center font-bold text-purple-700">&rarr;</td>
+                                <td className="border border-gray-800 px-1.5 py-1 font-bold">Aster (Lining) &bull; {roomLabel}</td>
+                                <td className="border border-gray-800 px-1.5 py-1">
+                                  {r.asterProduct || 'Aster Lining'}{r.asterSrNo ? ` (${r.asterSrNo})` : ''}
+                                </td>
+                                <td className="border border-gray-800 px-1.5 py-1 text-center text-gray-600">Matched</td>
+                                <td className="border border-gray-800 px-1.5 py-1 text-center text-gray-600">Curtain</td>
+                                <td className="border border-gray-800 px-1.5 py-1 text-center">-</td>
+                                <td className="border border-gray-800 px-1.5 py-1 text-right font-bold">{asterMtrs.toFixed(2)} Mtr</td>
+                                <td className="border border-gray-800 px-1.5 py-1 text-right">₹{asterRate}</td>
+                                <td className="border border-gray-800 px-1.5 py-1 text-right font-bold">{fmtINR(asterAmt)}</td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
                     </tbody>
                     <tfoot>
-                      <tr className="bg-action-50 font-bold text-blue-900">
-                        <td colSpan={5} className="border border-gray-800 px-2 py-1 text-right">All Totals</td>
-                        <td className="border border-gray-800 px-1.5 py-1 text-center">
-                          {estimation.curtainSummary?.totalPanna ?? curtainItems.reduce((s, r) => s + Number(r.numberOfPana ?? r.panna ?? 0), 0)} Panna
-                        </td>
-                        <td className="border border-gray-800 px-1.5 py-1 text-right">
-                          {Number(estimation.curtainSummary?.totalMeters ?? curtainItems.reduce((s, r) => s + Number(r.totalMeters || 0), 0)).toFixed(2)} Mtrs
-                        </td>
-                        <td className="border border-gray-800 px-1.5 py-1" />
-                        <td className="border border-gray-800 px-1.5 py-1 text-right">
-                          {fmtINR(estimation.curtainSummary?.fabricCost ?? curtainItems.reduce((s, r) => s + Number(r.fabricAmount || 0), 0))}
-                        </td>
-                      </tr>
+                      {(() => {
+                        const totalAsterMtrs = Number(
+                          estimation.curtainSummary?.totalAsterMeters ??
+                            curtainItems.reduce((s, r) => s + (r.asterEnabled ? Number(r.asterMeters ?? r.totalMeters ?? 0) : 0), 0)
+                        );
+                        const totalAsterCost = Number(
+                          estimation.curtainSummary?.asterCost ??
+                            curtainItems.reduce((s, r) => s + (r.asterEnabled ? Number(r.asterAmount || 0) : 0), 0)
+                        );
+                        const hasAster = totalAsterCost > 0 || totalAsterMtrs > 0;
+                        const totalFabric = Number(
+                          estimation.curtainSummary?.fabricCost ??
+                            curtainItems.reduce((s, r) => s + Number(r.fabricAmount || 0), 0)
+                        );
+                        const totalMtrs = Number(
+                          estimation.curtainSummary?.totalMeters ??
+                            curtainItems.reduce((s, r) => s + Number(r.totalMeters || 0), 0)
+                        );
+                        return (
+                          <tr className="bg-action-50 font-bold text-blue-900">
+                            <td colSpan={5} className="border border-gray-800 px-2 py-1 text-right">
+                              {hasAster ? 'All Totals (Cloth + Aster)' : 'All Totals'}
+                            </td>
+                            <td className="border border-gray-800 px-1.5 py-1 text-center">
+                              {estimation.curtainSummary?.totalPanna ?? curtainItems.reduce((s, r) => s + Number(r.numberOfPana ?? r.panna ?? 0), 0)} Panna
+                            </td>
+                            <td className="border border-gray-800 px-1.5 py-1 text-right">
+                              {totalMtrs.toFixed(2)} Mtrs
+                              {hasAster && (
+                                <span className="block text-[8.5px] text-purple-800">
+                                  + {totalAsterMtrs.toFixed(2)} Aster
+                                </span>
+                              )}
+                            </td>
+                            <td className="border border-gray-800 px-1.5 py-1" />
+                            <td className="border border-gray-800 px-1.5 py-1 text-right">
+                              {fmtINR(totalFabric + totalAsterCost)}
+                            </td>
+                          </tr>
+                        );
+                      })()}
                     </tfoot>
                   </table>
 
-                  {estimation.curtainSummary && (
+                  {estimation.curtainSummary && (() => {
+                    const cs = estimation.curtainSummary;
+                    const hasAster = Number(cs.asterCost || 0) > 0 || Number(cs.totalAsterMeters || 0) > 0;
+                    let stepNo = 1;
+                    return (
                     <table className="w-full border border-gray-800 text-[9.5px] border-collapse font-semibold text-gray-800">
                       <thead>
                         <tr className="bg-action-50 text-blue-900 font-bold">
@@ -458,49 +513,58 @@ export default function PrintableEstimationPage() {
                       </thead>
                       <tbody>
                         <tr>
-                          <td className="border border-gray-800 px-2 py-1 font-bold">1. Total Fabric Cost (Room-Wise Sum)</td>
+                          <td className="border border-gray-800 px-2 py-1 font-bold">{stepNo++}. Total Fabric Cost (Room-Wise Sum)</td>
                           <td className="border border-gray-800 px-2 py-1 text-gray-600">
-                            Total {Number(estimation.curtainSummary.totalMeters || 0).toFixed(2)} Mtrs across all rooms
+                            Total {Number(cs.totalMeters || 0).toFixed(2)} Mtrs across all rooms
                           </td>
-                          <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.curtainSummary.fabricCost)}</td>
+                          <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(cs.fabricCost)}</td>
                         </tr>
-                        <tr>
-                          <td className="border border-gray-800 px-2 py-1 font-bold">2. Stitching Cost (Panna-Wise)</td>
-                          <td className="border border-gray-800 px-2 py-1 text-gray-600">
-                            {estimation.curtainSummary.totalPanna || 0} Panna &times; ₹{estimation.curtainSettings?.defaultStitchingPerPart ?? 0}/Panna
-                          </td>
-                          <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.curtainSummary.stitchingCost)}</td>
-                        </tr>
-                        {(Number(estimation.curtainSummary.trackCost || 0) > 0 || Number(estimation.curtainSummary.trackFeet || 0) > 0) && (
-                          <tr>
-                            <td className="border border-gray-800 px-2 py-1 font-bold">3. Track / Channel</td>
-                            <td className="border border-gray-800 px-2 py-1 text-gray-600">
-                              {estimation.curtainSummary.trackFeet} Ft &times; ₹{estimation.curtainSummary.trackRatePerFt}/Ft
+                        {hasAster && (
+                          <tr className="bg-purple-50/50 text-purple-950">
+                            <td className="border border-gray-800 px-2 py-1 font-bold">{stepNo++}. Aster / Lining Cloth Cost (Ticked Windows)</td>
+                            <td className="border border-gray-800 px-2 py-1 text-purple-800">
+                              Matched Aster: {Number(cs.totalAsterMeters || 0).toFixed(2)} Mtrs
                             </td>
-                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.curtainSummary.trackCost)}</td>
+                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(cs.asterCost)}</td>
                           </tr>
                         )}
-                        {(Number(estimation.curtainSummary.installationCharge || 0) > 0 || installWindows > 0) && (
+                        <tr>
+                          <td className="border border-gray-800 px-2 py-1 font-bold">{stepNo++}. Stitching Cost (Panna-Wise)</td>
+                          <td className="border border-gray-800 px-2 py-1 text-gray-600">
+                            {cs.totalPanna || 0} Panna &times; ₹{estimation.curtainSettings?.defaultStitchingPerPart ?? 0}/Panna
+                          </td>
+                          <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(cs.stitchingCost)}</td>
+                        </tr>
+                        {(Number(cs.trackCost || 0) > 0 || Number(cs.trackFeet || 0) > 0) && (
                           <tr>
-                            <td className="border border-gray-800 px-2 py-1 font-bold">4. Installation Charge (Per Window)</td>
+                            <td className="border border-gray-800 px-2 py-1 font-bold">{stepNo++}. Track / Channel</td>
+                            <td className="border border-gray-800 px-2 py-1 text-gray-600">
+                              {cs.trackFeet} Ft &times; ₹{cs.trackRatePerFt}/Ft
+                            </td>
+                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(cs.trackCost)}</td>
+                          </tr>
+                        )}
+                        {(Number(cs.installationCharge || 0) > 0 || installWindows > 0) && (
+                          <tr>
+                            <td className="border border-gray-800 px-2 py-1 font-bold">{stepNo++}. Installation Charge (Per Window)</td>
                             <td className="border border-gray-800 px-2 py-1 text-gray-600">
                               {installWindows} Win &times; ₹{installRate}/Window
                             </td>
-                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.curtainSummary.installationCharge)}</td>
+                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(cs.installationCharge)}</td>
                           </tr>
                         )}
-                        {Number(estimation.curtainSummary.extraWorkCharge || 0) > 0 && (
+                        {Number(cs.extraWorkCharge || 0) > 0 && (
                           <tr>
-                            <td className="border border-gray-800 px-2 py-1 font-bold">5. Extra Work</td>
+                            <td className="border border-gray-800 px-2 py-1 font-bold">{stepNo++}. Extra Work</td>
                             <td className="border border-gray-800 px-2 py-1 text-gray-600">Tie-backs, pelmet, alterations</td>
-                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.curtainSummary.extraWorkCharge)}</td>
+                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(cs.extraWorkCharge)}</td>
                           </tr>
                         )}
-                        {Number(estimation.curtainSummary.transportCharge || 0) > 0 && (
+                        {Number(cs.transportCharge || 0) > 0 && (
                           <tr>
-                            <td className="border border-gray-800 px-2 py-1 font-bold">6. Transport Charge</td>
+                            <td className="border border-gray-800 px-2 py-1 font-bold">{stepNo++}. Transport Charge</td>
                             <td className="border border-gray-800 px-2 py-1 text-gray-600">Site delivery &amp; logistics</td>
-                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.curtainSummary.transportCharge)}</td>
+                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(cs.transportCharge)}</td>
                           </tr>
                         )}
                       </tbody>
@@ -511,7 +575,8 @@ export default function PrintableEstimationPage() {
                         </tr>
                       </tfoot>
                     </table>
-                  )}
+                    );
+                  })()}
                 </div>
               )}
 

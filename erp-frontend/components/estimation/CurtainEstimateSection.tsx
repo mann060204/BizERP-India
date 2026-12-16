@@ -2,12 +2,14 @@
 
 import React, { useState } from 'react';
 import {
+  AsterCatalogItem,
   CurtainPannaMode,
   CurtainRowComputed,
   CurtainRowInput,
   CurtainSectionExtras,
   CurtainSectionSummary,
   CurtainSettings,
+  DEFAULT_ASTER_CATALOG,
   EstimationUnit,
   ESTIMATION_UNITS,
   formatConversionPreview,
@@ -60,6 +62,13 @@ export default function CurtainEstimateSection({
   onBulkUnitChange,
 }: Props) {
   const [showSettingsDrawer, setShowSettingsDrawer] = useState(false);
+  const [newAsterName, setNewAsterName] = useState('');
+  const [newAsterRate, setNewAsterRate] = useState('120');
+
+  const asterCatalog: AsterCatalogItem[] =
+    settings.asterCatalog && settings.asterCatalog.length > 0
+      ? settings.asterCatalog
+      : DEFAULT_ASTER_CATALOG;
 
   const activeMargin = settings.applyMarginInBackend
     ? Math.max(0, Number(settings.defaultHeightMargin || 0))
@@ -70,8 +79,45 @@ export default function CurtainEstimateSection({
     onUpdateSettings({ ...settings, pannaMode: mode });
   };
 
+  const handleAddAsterCatalogItem = () => {
+    const cleanName = newAsterName.trim();
+    if (!cleanName) return;
+    const rateVal = Math.max(0, Number(newAsterRate) || 0);
+    const nextItem: AsterCatalogItem = {
+      id: `ac_${Date.now()}`,
+      name: cleanName,
+      rate: rateVal,
+    };
+    onUpdateSettings({
+      ...settings,
+      asterCatalog: [...asterCatalog, nextItem],
+    });
+    setNewAsterName('');
+    setNewAsterRate('120');
+  };
+
+  const handleUpdateAsterCatalogItem = (idx: number, patch: Partial<AsterCatalogItem>) => {
+    const next = asterCatalog.map((item, i) => (i === idx ? { ...item, ...patch } : item));
+    onUpdateSettings({ ...settings, asterCatalog: next });
+  };
+
+  const handleDeleteAsterCatalogItem = (idx: number) => {
+    if (asterCatalog.length <= 1) return;
+    onUpdateSettings({
+      ...settings,
+      asterCatalog: asterCatalog.filter((_, i) => i !== idx),
+    });
+  };
+
   return (
     <section className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <datalist id="asterProductCatalogList">
+        {asterCatalog.map((item) => (
+          <option key={item.id} value={item.name}>
+            ₹{item.rate}/Mtr
+          </option>
+        ))}
+      </datalist>
       {/* Section Header */}
       <div className="px-4 py-3 bg-[#f3ead8]/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -135,7 +181,7 @@ export default function CurtainEstimateSection({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-orange-50 text-slate-800 hover:text-orange-600 border border-slate-300 text-[11px] font-semibold transition shadow-sm"
           >
             <SlidersHorizontal className="w-3.5 h-3.5 text-orange-600" />
-            <span>Unit / Stitching &amp; Track Settings</span>
+            <span>Cloth, Aster &amp; Track Settings</span>
             <ChevronDown className="w-3 h-3 text-slate-400" />
           </button>
         </div>
@@ -172,6 +218,12 @@ export default function CurtainEstimateSection({
                   {isAutoPanna ? '(Auto from Width)' : '(Manual Count)'}
                 </span>
               </th>
+              <th className="py-2.5 px-2.5 w-20 text-center">
+                Aster
+                <span className="block text-[9px] font-normal text-purple-600 normal-case">
+                  (Lining &#10003;)
+                </span>
+              </th>
               <th className="py-2.5 px-2.5 w-28 text-right">
                 Total Mtrs
                 <span className="block text-[9px] font-normal text-orange-600 normal-case">
@@ -196,14 +248,15 @@ export default function CurtainEstimateSection({
           <tbody className="divide-y divide-slate-100">
             {rows.map((r, idx) => {
               const disabled = !!r.isLocked;
+              const roomLabel = r.areaName?.trim() || `Room ${idx + 1}`;
 
               return (
-                <tr
-                  key={r.id}
-                  className={`hover:bg-[#fdfaf5] transition-colors ${
-                    disabled ? 'bg-slate-50/40' : ''
-                  }`}
-                >
+                <React.Fragment key={r.id}>
+                  <tr
+                    className={`hover:bg-[#fdfaf5] transition-colors ${
+                      disabled ? 'bg-slate-50/40' : ''
+                    }`}
+                  >
                   <td className="py-2.5 px-2.5 text-center font-bold text-slate-500">
                     {idx + 1}
                   </td>
@@ -346,6 +399,37 @@ export default function CurtainEstimateSection({
                     )}
                   </td>
 
+                  {/* Aster (Lining) Checkbox */}
+                  <td className="py-2.5 px-2.5 text-center">
+                    <label className="inline-flex flex-col items-center gap-0.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        disabled={disabled}
+                        checked={!!r.asterEnabled}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          const fallbackProd = asterCatalog[0];
+                          onUpdateRow(r.id, {
+                            asterEnabled: checked,
+                            asterProduct: r.asterProduct || fallbackProd?.name || 'Aster - Pure Cotton Lining',
+                            asterRatePerMeter:
+                              r.asterRatePerMeter !== undefined && r.asterRatePerMeter !== ''
+                                ? r.asterRatePerMeter
+                                : settings.defaultAsterRatePerMeter ?? fallbackProd?.rate ?? 110,
+                          });
+                        }}
+                        className="w-4 h-4 accent-purple-600 rounded cursor-pointer disabled:opacity-60"
+                      />
+                      <span
+                        className={`text-[10px] font-bold ${
+                          r.asterEnabled ? 'text-purple-700' : 'text-slate-400'
+                        }`}
+                      >
+                        {r.asterEnabled ? 'Yes' : 'No'}
+                      </span>
+                    </label>
+                  </td>
+
                   {/* Total Mtrs */}
                   <td className="py-2.5 px-2.5 text-right">
                     <div
@@ -419,11 +503,100 @@ export default function CurtainEstimateSection({
                     </div>
                   </td>
                 </tr>
+                {r.asterEnabled && (
+                  <tr className="bg-purple-50/60 border-b border-purple-200/80">
+                    <td className="py-2 px-2.5 text-center text-xs font-extrabold text-purple-600">
+                      &#8627;
+                    </td>
+                    <td className="py-2 px-2.5">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-100 text-purple-900 text-[11px] font-bold">
+                        Aster (Lining) &bull; {roomLabel}
+                      </span>
+                    </td>
+                    <td className="py-2 px-2.5">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          list="asterProductCatalogList"
+                          disabled={disabled}
+                          value={r.asterProduct || ''}
+                          placeholder="Search Aster Product..."
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const match = asterCatalog.find(
+                              (item) => item.name.toLowerCase() === val.trim().toLowerCase()
+                            );
+                            onUpdateRow(r.id, {
+                              asterProduct: val,
+                              ...(match ? { asterRatePerMeter: match.rate } : {}),
+                            });
+                          }}
+                          className="w-full min-w-[125px] px-2 py-1 rounded-lg border border-purple-300 bg-white text-xs font-bold text-purple-950 focus:outline-none focus:ring-2 focus:ring-purple-500/30 disabled:bg-transparent disabled:border-transparent"
+                        />
+                        <input
+                          type="text"
+                          disabled={disabled}
+                          value={r.asterSrNo || ''}
+                          placeholder="Sr. No."
+                          onChange={(e) => onUpdateRow(r.id, { asterSrNo: e.target.value })}
+                          className="w-20 shrink-0 px-2 py-1 rounded-lg border border-purple-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-purple-400/30 disabled:bg-transparent disabled:border-transparent"
+                        />
+                      </div>
+                    </td>
+                    <td colSpan={4} className="py-2 px-2.5 text-[11px] text-purple-800 font-medium">
+                      Auto-matched to <strong>{roomLabel}</strong> curtain length (
+                      {r.totalMeters.toFixed(2)} Mtrs)
+                    </td>
+                    <td className="py-2 px-2.5 text-right">
+                      <div className="text-xs font-extrabold text-purple-900 whitespace-nowrap">
+                        {r.asterMeters.toFixed(2)} Mtr
+                      </div>
+                    </td>
+                    <td className="py-2 px-2.5 text-right">
+                      <div className="relative inline-block w-24">
+                        <span className="absolute left-2 top-1 text-[11px] font-bold text-purple-400">
+                          ₹
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="5"
+                          disabled={disabled}
+                          value={r.asterRatePerMeter}
+                          onChange={(e) =>
+                            onUpdateRow(r.id, {
+                              asterRatePerMeter:
+                                e.target.value === '' ? '' : Math.max(0, Number(e.target.value)),
+                            })
+                          }
+                          className="w-full pl-5 pr-2 py-1 rounded-lg border border-purple-300 bg-white text-right text-xs font-bold text-purple-950 focus:outline-none focus:ring-2 focus:ring-purple-500/30 disabled:bg-transparent"
+                        />
+                      </div>
+                    </td>
+                    <td className="py-2 px-2.5 text-right">
+                      <div className="text-xs font-extrabold text-purple-900 whitespace-nowrap">
+                        {fmtINR(r.asterAmount)}
+                      </div>
+                    </td>
+                    <td className="py-2 px-2.5 text-center">
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => onUpdateRow(r.id, { asterEnabled: false })}
+                        title="Remove Aster"
+                        className="p-1 rounded-lg text-purple-500 hover:text-rose-600 hover:bg-rose-50 transition text-sm font-bold leading-none disabled:opacity-40"
+                      >
+                        &times;
+                      </button>
+                    </td>
+                  </tr>
+                )}
+              </React.Fragment>
               );
             })}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={10} className="px-4 py-6 text-center text-slate-400 text-xs">
+                <td colSpan={11} className="px-4 py-6 text-center text-slate-400 text-xs">
                   No curtain rows added yet. Click &ldquo;+ Add Row&rdquo; to begin.
                 </td>
               </tr>
@@ -455,10 +628,19 @@ export default function CurtainEstimateSection({
 
           <div className="flex items-center gap-1.5">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Total Fabric Amt:
+              Aster Lining:
+            </span>
+            <span className="px-2.5 py-0.5 rounded-md bg-purple-50 border border-purple-200 text-xs font-extrabold text-purple-800">
+              {summary.totalAsterMeters.toFixed(2)} Mtrs
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Cloth + Aster Amt:
             </span>
             <span className="px-2.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-extrabold text-emerald-700">
-              {fmtINR(summary.fabricCost)}
+              {fmtINR(summary.fabricCost + summary.asterCost)}
             </span>
           </div>
         </div>
@@ -515,12 +697,12 @@ export default function CurtainEstimateSection({
               </div>
 
               <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
-                <span className="text-[11px] text-slate-500 block">Default Fabric Rate</span>
+                <span className="text-[11px] text-slate-500 block">Default Fabric / Aster</span>
                 <span className="text-xs font-bold text-slate-900">
-                  ₹{settings.defaultRatePerMeter} / Mtr
+                  ₹{settings.defaultRatePerMeter} / ₹{settings.defaultAsterRatePerMeter ?? 110} / Mtr
                 </span>
-                <span className="text-[10px] text-slate-500 block mt-0.5">
-                  Editable room-wise in table
+                <span className="text-[10px] text-purple-700 block mt-0.5">
+                  Aster matches room mtrs
                 </span>
               </div>
 
@@ -565,11 +747,24 @@ export default function CurtainEstimateSection({
                 <div className="font-bold text-slate-900">{fmtINR(summary.fabricCost)}</div>
               </div>
 
-              {/* 2. Stitching Cost */}
+              {/* 2. Aster / Lining Cloth Cost (Ticked Windows) */}
+              <div className="px-4 py-2.5 flex items-center justify-between gap-2 bg-purple-50/40">
+                <div>
+                  <div className="font-semibold text-purple-950">
+                    2. Aster / Lining Cloth Cost (Ticked Windows)
+                  </div>
+                  <div className="text-[11px] text-purple-700">
+                    Matched Aster: <strong className="text-purple-900">{summary.totalAsterMeters.toFixed(2)}</strong> Mtrs (Room-Wise Rate)
+                  </div>
+                </div>
+                <div className="font-bold text-purple-900">{fmtINR(summary.asterCost)}</div>
+              </div>
+
+              {/* 3. Stitching Cost */}
               <div className="px-4 py-2.5 flex items-center justify-between gap-2">
                 <div>
                   <div className="font-semibold text-slate-800">
-                    2. Stitching Cost (Panna-Wise)
+                    3. Stitching Cost (Panna-Wise)
                   </div>
                   <div className="text-[11px] text-slate-500">
                     <strong className="text-slate-700">{summary.totalPanna}</strong> Panna &times; ₹
@@ -579,11 +774,11 @@ export default function CurtainEstimateSection({
                 <div className="font-bold text-slate-900">{fmtINR(summary.stitchingCost)}</div>
               </div>
 
-              {/* 3. Track / Channel */}
+              {/* 4. Track / Channel */}
               <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-slate-50/50">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-slate-800">3. Track / Channel</span>
+                    <span className="font-semibold text-slate-800">4. Track / Channel</span>
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                         settings.autoTrackFt
@@ -652,7 +847,7 @@ export default function CurtainEstimateSection({
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-slate-800">
-                      4. Installation Charge (Per Window)
+                      5. Installation Charge (Per Window)
                     </span>
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
@@ -717,10 +912,10 @@ export default function CurtainEstimateSection({
                 <div className="font-bold text-slate-900">{fmtINR(summary.installationCharge)}</div>
               </div>
 
-              {/* 5. Extra Work */}
+              {/* 6. Extra Work */}
               <div className="px-4 py-2.5 flex items-center justify-between gap-3">
                 <div>
-                  <div className="font-semibold text-slate-800">5. Extra Work</div>
+                  <div className="font-semibold text-slate-800">6. Extra Work</div>
                   <div className="text-[11px] text-slate-400">
                     Tie-backs, pelmet, alterations, etc.
                   </div>
@@ -742,10 +937,10 @@ export default function CurtainEstimateSection({
                 </div>
               </div>
 
-              {/* 6. Transport Charge */}
+              {/* 7. Transport Charge */}
               <div className="px-4 py-2.5 flex items-center justify-between gap-3">
                 <div>
-                  <div className="font-semibold text-slate-800">6. Transport Charge</div>
+                  <div className="font-semibold text-slate-800">7. Transport Charge</div>
                   <div className="text-[11px] text-slate-400">Site delivery &amp; logistics</div>
                 </div>
                 <div className="flex items-center gap-1">
@@ -774,7 +969,7 @@ export default function CurtainEstimateSection({
                   <div className="text-[10px] text-orange-700">
                     {rows.length === 0
                       ? 'Add at least one curtain row to calculate section charges'
-                      : 'Fabric + Stitching + Track + Installation + Extras'}
+                      : 'Main Cloth + Aster + Stitching + Track + Installation + Extras'}
                   </div>
                 </div>
                 <div className="text-lg font-black text-orange-600">
@@ -922,14 +1117,14 @@ export default function CurtainEstimateSection({
                 </div>
               </div>
 
-              {/* Default Fabric Rate & Stitching Rate */}
-              <div className="grid grid-cols-2 gap-3">
+              {/* Default Fabric Rate, Aster Rate & Stitching Rate */}
+              <div className="grid grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-600 mb-1">
                     Default Fabric Rate
                   </label>
                   <div className="relative">
-                    <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">₹</span>
+                    <span className="absolute left-2.5 top-2 text-xs font-bold text-slate-400">₹</span>
                     <input
                       type="number"
                       min={0}
@@ -940,20 +1135,44 @@ export default function CurtainEstimateSection({
                           defaultRatePerMeter: Math.max(0, Number(e.target.value) || 0),
                         })
                       }
-                      className="w-full pl-7 pr-11 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500"
+                      className="w-full pl-6 pr-9 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500"
                     />
-                    <span className="absolute right-2.5 top-2 text-[11px] font-medium text-slate-400">
+                    <span className="absolute right-2 top-2 text-[10px] font-medium text-slate-400">
                       /Mtr
                     </span>
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-purple-700 mb-1">
+                    Default Aster Rate
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-2.5 top-2 text-xs font-bold text-purple-400">₹</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={settings.defaultAsterRatePerMeter ?? 110}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          defaultAsterRatePerMeter: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className="w-full pl-6 pr-9 py-2 rounded-lg bg-purple-50/50 border border-purple-300 text-xs font-bold text-purple-950 focus:bg-white focus:outline-none focus:border-purple-500"
+                    />
+                    <span className="absolute right-2 top-2 text-[10px] font-medium text-purple-400">
+                      /Mtr
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-600 mb-1">
                     Stitching Rate
                   </label>
                   <div className="relative">
-                    <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">₹</span>
+                    <span className="absolute left-2.5 top-2 text-xs font-bold text-slate-400">₹</span>
                     <input
                       type="number"
                       min={0}
@@ -964,12 +1183,91 @@ export default function CurtainEstimateSection({
                           defaultStitchingPerPart: Math.max(0, Number(e.target.value) || 0),
                         })
                       }
-                      className="w-full pl-7 pr-12 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500"
+                      className="w-full pl-6 pr-11 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500"
                     />
-                    <span className="absolute right-2 top-2 text-[11px] font-medium text-slate-400">
+                    <span className="absolute right-1.5 top-2 text-[10px] font-medium text-slate-400">
                       /Panna
                     </span>
                   </div>
+                </div>
+              </div>
+
+              {/* Aster / Lining Product Catalog */}
+              <div className="p-3.5 rounded-xl bg-purple-50/60 border border-purple-200 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-purple-950">
+                    Aster / Lining Product Catalog (₹ / Mtr)
+                  </span>
+                  <span className="text-[10px] font-semibold text-purple-700">
+                    Searchable in Aster rows
+                  </span>
+                </div>
+
+                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                  {asterCatalog.map((item, idx) => (
+                    <div key={item.id || idx} className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={item.name}
+                        onChange={(e) =>
+                          handleUpdateAsterCatalogItem(idx, { name: e.target.value })
+                        }
+                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-purple-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-purple-500"
+                      />
+                      <div className="relative w-20 shrink-0">
+                        <span className="absolute left-2 top-1.5 text-[11px] font-bold text-purple-400">
+                          ₹
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          step={5}
+                          value={item.rate}
+                          onChange={(e) =>
+                            handleUpdateAsterCatalogItem(idx, {
+                              rate: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-full pl-5 pr-2 py-1.5 rounded-lg border border-purple-200 bg-white text-right text-xs font-bold text-purple-950 focus:outline-none focus:border-purple-500"
+                        />
+                      </div>
+                      {asterCatalog.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAsterCatalogItem(idx)}
+                          title="Remove Aster Item"
+                          className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5 pt-1 border-t border-purple-200/70">
+                  <input
+                    type="text"
+                    value={newAsterName}
+                    onChange={(e) => setNewAsterName(e.target.value)}
+                    placeholder="e.g. Aster - Thermal Blackout"
+                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-purple-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:border-purple-500"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    step={5}
+                    value={newAsterRate}
+                    onChange={(e) => setNewAsterRate(e.target.value)}
+                    className="w-20 px-2 py-1.5 rounded-lg border border-purple-200 bg-white text-right text-xs font-bold text-purple-950 focus:outline-none focus:border-purple-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddAsterCatalogItem}
+                    className="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shrink-0"
+                  >
+                    + Add
+                  </button>
                 </div>
               </div>
 

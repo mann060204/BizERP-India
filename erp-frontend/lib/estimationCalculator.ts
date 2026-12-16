@@ -15,6 +15,19 @@ export const MATTRESS_BED_PRESETS: Record<string, { height: number; width: numbe
 
 export type CurtainPannaMode = 'auto' | 'manual';
 
+export interface AsterCatalogItem {
+  id: string;
+  name: string;
+  rate: number;
+}
+
+export const DEFAULT_ASTER_CATALOG: AsterCatalogItem[] = [
+  { id: 'ac_cotton', name: 'Aster - Pure Cotton Lining', rate: 110 },
+  { id: 'ac_satin', name: 'Aster - Heavy Satin Lining', rate: 135 },
+  { id: 'ac_blackout', name: 'Aster - 3-Pass Blackout Lining', rate: 180 },
+  { id: 'ac_poly', name: 'Aster - Standard Poly Lining', rate: 85 },
+];
+
 export interface CurtainSettings {
   editableMargin: boolean;
   pannaMode: CurtainPannaMode;
@@ -27,6 +40,8 @@ export interface CurtainSettings {
   defaultReadyWidthPerPana: number;
   defaultHeightMargin: number;
   defaultRatePerMeter: number;
+  defaultAsterRatePerMeter?: number;
+  asterCatalog?: AsterCatalogItem[];
   defaultStitchingPerPart: number;
   defaultTrackRatePerFt: number;
   defaultInstallationCharge: number;
@@ -45,7 +60,9 @@ export interface CurtainSectionExtras {
 export interface CurtainSectionSummary {
   totalPanna: number;
   totalMeters: number;
+  totalAsterMeters: number;
   fabricCost: number;
+  asterCost: number;
   stitchingCost: number;
   autoTrackFt: number;
   autoTrackParts: number[];
@@ -77,6 +94,10 @@ export interface CurtainRowInput {
   heightMargin?: number;
   ratePerMeter?: number | string;
   stitchingPerPart?: number | string;
+  asterEnabled?: boolean;
+  asterProduct?: string;
+  asterSrNo?: string;
+  asterRatePerMeter?: number | string;
   isLocked?: boolean;
 }
 
@@ -88,6 +109,12 @@ export interface CurtainRowComputed extends CurtainRowInput {
   heightMargin: number;
   ratePerMeter: number | string;
   stitchingPerPart: number;
+  asterEnabled: boolean;
+  asterProduct: string;
+  asterSrNo: string;
+  asterRatePerMeter: number | string;
+  asterMeters: number;
+  asterAmount: number;
   heightInches: number;
   effectiveHeightInches: number;
   widthInches: number;
@@ -444,6 +471,14 @@ export function calculateCurtainRow(
   const rawFabricAmount = totalMeters * ratePerMeter;
   const rawStitchingAmount = numberOfPana * stitchingPerPart;
 
+  const asterEnabled = Boolean(row.asterEnabled);
+  const asterRate =
+    row.asterRatePerMeter !== undefined && row.asterRatePerMeter !== ''
+      ? nonNeg(row.asterRatePerMeter)
+      : nonNeg(settings?.defaultAsterRatePerMeter ?? 110);
+  const asterMeters = asterEnabled ? totalMeters : 0;
+  const asterAmount = asterEnabled ? roundCurrency(asterMeters * asterRate) : 0;
+
   return {
     ...row,
     clothInfo: row.clothInfo ?? '',
@@ -453,6 +488,12 @@ export function calculateCurtainRow(
     heightMargin,
     ratePerMeter: row.ratePerMeter === '' ? '' : ratePerMeter,
     stitchingPerPart,
+    asterEnabled,
+    asterProduct: row.asterProduct ?? 'Aster - Pure Cotton Lining',
+    asterSrNo: row.asterSrNo ?? '',
+    asterRatePerMeter: row.asterRatePerMeter === '' ? '' : asterRate,
+    asterMeters,
+    asterAmount,
     heightInches,
     effectiveHeightInches,
     widthInches,
@@ -466,7 +507,7 @@ export function calculateCurtainRow(
     roundedTrackFt,
     fabricAmount: roundCurrency(rawFabricAmount),
     stitchingAmount: roundCurrency(rawStitchingAmount),
-    totalAmount: roundCurrency(rawFabricAmount + rawStitchingAmount),
+    totalAmount: roundCurrency(rawFabricAmount + rawStitchingAmount + asterAmount),
   };
 }
 
@@ -477,7 +518,9 @@ export function calculateCurtainSummary(
 ): CurtainSectionSummary {
   const totalPanna = roundCurrency(rows.reduce((s, r) => s + (r.numberOfPana || 0), 0));
   const totalMeters = roundCurrency(rows.reduce((s, r) => s + (r.totalMeters || 0), 0));
+  const totalAsterMeters = roundCurrency(rows.reduce((s, r) => s + (r.asterMeters || 0), 0));
   const fabricCost = roundCurrency(rows.reduce((s, r) => s + (r.fabricAmount || 0), 0));
+  const asterCost = roundCurrency(rows.reduce((s, r) => s + (r.asterAmount || 0), 0));
 
   const stitchingRate = nonNeg(settings?.defaultStitchingPerPart);
   const stitchingCost = roundCurrency(totalPanna * stitchingRate);
@@ -522,6 +565,7 @@ export function calculateCurtainSummary(
     rows.length > 0
       ? roundCurrency(
           fabricCost +
+            asterCost +
             stitchingCost +
             trackCost +
             installationCharge +
@@ -533,7 +577,9 @@ export function calculateCurtainSummary(
   return {
     totalPanna,
     totalMeters,
+    totalAsterMeters,
     fabricCost,
+    asterCost,
     stitchingCost,
     autoTrackFt,
     autoTrackParts,

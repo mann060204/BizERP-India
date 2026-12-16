@@ -456,9 +456,16 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
     const totalMtrs =
       payload.curtainSummary?.totalMeters ??
       payload.curtainRows.reduce((s, r) => s + r.totalMeters, 0);
+    const totalAsterMtrs =
+      payload.curtainSummary?.totalAsterMeters ??
+      payload.curtainRows.reduce((s, r) => s + (r.asterEnabled ? Number(r.asterMeters ?? r.totalMeters ?? 0) : 0), 0);
     const totalFabricAmt =
       payload.curtainSummary?.fabricCost ??
       payload.curtainRows.reduce((s, r) => s + r.fabricAmount, 0);
+    const totalAsterAmt =
+      payload.curtainSummary?.asterCost ??
+      payload.curtainRows.reduce((s, r) => s + (r.asterEnabled ? Number(r.asterAmount || 0) : 0), 0);
+    const hasAster = totalAsterAmt > 0 || totalAsterMtrs > 0;
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
@@ -467,13 +474,12 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
     sectionIdx += 1;
     y += 2;
 
-    autoTable(doc, {
-      ...billTableBase,
-      startY: y,
-      head: [['Sr', 'Area / Room', 'Cloth / File & Sr No.', 'Height', 'Width', 'Panna', 'Total Mtrs', 'Rate/Mtr', 'Fabric Amt']],
-      body: payload.curtainRows.map((r, i) => [
+    const curtainBody: any[] = [];
+    payload.curtainRows.forEach((r, i) => {
+      const roomName = r.areaName || `Room ${i + 1}`;
+      curtainBody.push([
         String(i + 1),
-        r.areaName || `Room ${i + 1}`,
+        roomName,
         r.clothInfo || '-',
         `${r.height} ${r.heightUnit}`,
         `${r.width} ${r.widthUnit}`,
@@ -481,13 +487,39 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
         `${r.totalMeters.toFixed(2)} Mtr`,
         `Rs. ${Number(r.ratePerMeter || 0).toFixed(0)}`,
         fmtCurrency(r.fabricAmount),
-      ]),
+      ]);
+      if (r.asterEnabled) {
+        const asterMtrs = Number(r.asterMeters ?? r.totalMeters ?? 0);
+        const asterRate = Number(r.asterRatePerMeter || 0);
+        const asterAmt = Number(r.asterAmount || 0);
+        const asterLabel = `${r.asterProduct || 'Aster Lining'}${r.asterSrNo ? ` (${r.asterSrNo})` : ''}`;
+        curtainBody.push([
+          { content: '->', styles: { textColor: [109, 40, 217], halign: 'center' } },
+          { content: `Aster (Lining) - ${roomName}`, styles: { textColor: [88, 28, 135], fontStyle: 'bold', fillColor: [250, 245, 255] } },
+          { content: asterLabel, styles: { textColor: [88, 28, 135], fillColor: [250, 245, 255] } },
+          { content: 'Matched', styles: { textColor: [107, 114, 128], fillColor: [250, 245, 255] } },
+          { content: 'Curtain', styles: { textColor: [107, 114, 128], fillColor: [250, 245, 255] } },
+          { content: '-', styles: { halign: 'center', fillColor: [250, 245, 255] } },
+          { content: `${asterMtrs.toFixed(2)} Mtr`, styles: { halign: 'right', fontStyle: 'bold', textColor: [88, 28, 135], fillColor: [250, 245, 255] } },
+          { content: `Rs. ${asterRate.toFixed(0)}`, styles: { halign: 'right', textColor: [88, 28, 135], fillColor: [250, 245, 255] } },
+          { content: fmtCurrency(asterAmt), styles: { halign: 'right', fontStyle: 'bold', textColor: [88, 28, 135], fillColor: [250, 245, 255] } },
+        ]);
+      }
+    });
+
+    autoTable(doc, {
+      ...billTableBase,
+      startY: y,
+      head: [['Sr', 'Area / Room', 'Cloth / File & Sr No.', 'Height', 'Width', 'Panna', 'Total Mtrs', 'Rate/Mtr', 'Amount']],
+      body: curtainBody,
       foot: [[
-        '', 'All Totals', '', '', '',
+        '', hasAster ? 'All Totals (Cloth + Aster)' : 'All Totals', '', '', '',
         `${totalPanna} Panna`,
-        `${totalMtrs.toFixed(2)} Mtrs`,
+        hasAster
+          ? `${totalMtrs.toFixed(2)} + ${totalAsterMtrs.toFixed(2)} Aster`
+          : `${totalMtrs.toFixed(2)} Mtrs`,
         '',
-        fmtCurrency(totalFabricAmt),
+        fmtCurrency(totalFabricAmt + totalAsterAmt),
       ]],
       columnStyles: {
         0: { halign: 'center', cellWidth: 8 },
@@ -503,25 +535,37 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
     if (payload.curtainSummary) {
       const s = payload.curtainSummary;
       const stitchingRate = payload.curtainSettings?.defaultStitchingPerPart ?? 0;
+      let stepNo = 1;
       const breakdownRows: string[][] = [
-        ['1. Total Fabric Cost (Room-Wise Sum)', `Total ${s.totalMeters.toFixed(2)} Mtrs across all rooms`, fmtCurrency(s.fabricCost)],
-        ['2. Stitching Cost (Panna-Wise)', `${s.totalPanna} Panna x Rs. ${stitchingRate}/Panna`, fmtCurrency(s.stitchingCost)],
+        [`${stepNo++}. Total Fabric Cost (Room-Wise Sum)`, `Total ${s.totalMeters.toFixed(2)} Mtrs across all rooms`, fmtCurrency(s.fabricCost)],
       ];
+      if (Number(s.asterCost || 0) > 0 || Number(s.totalAsterMeters || 0) > 0) {
+        breakdownRows.push([
+          `${stepNo++}. Aster / Lining Cloth Cost (Ticked Windows)`,
+          `Matched Aster: ${Number(s.totalAsterMeters || 0).toFixed(2)} Mtrs`,
+          fmtCurrency(Number(s.asterCost || 0)),
+        ]);
+      }
+      breakdownRows.push([
+        `${stepNo++}. Stitching Cost (Panna-Wise)`,
+        `${s.totalPanna} Panna x Rs. ${stitchingRate}/Panna`,
+        fmtCurrency(s.stitchingCost),
+      ]);
       if (s.trackCost > 0 || s.trackFeet > 0) {
-        breakdownRows.push(['3. Track / Channel', `${s.trackFeet} Ft x Rs. ${s.trackRatePerFt}/Ft`, fmtCurrency(s.trackCost)]);
+        breakdownRows.push([`${stepNo++}. Track / Channel`, `${s.trackFeet} Ft x Rs. ${s.trackRatePerFt}/Ft`, fmtCurrency(s.trackCost)]);
       }
       if (s.installationCharge > 0 || s.installationWindows > 0) {
         breakdownRows.push([
-          '4. Installation Charge (Per Window)',
+          `${stepNo++}. Installation Charge (Per Window)`,
           `${s.installationWindows} Win x Rs. ${s.installationRatePerWindow}/Window`,
           fmtCurrency(s.installationCharge),
         ]);
       }
       if (s.extraWorkCharge > 0) {
-        breakdownRows.push(['5. Extra Work', 'Tie-backs, pelmet, alterations', fmtCurrency(s.extraWorkCharge)]);
+        breakdownRows.push([`${stepNo++}. Extra Work`, 'Tie-backs, pelmet, alterations', fmtCurrency(s.extraWorkCharge)]);
       }
       if (s.transportCharge > 0) {
-        breakdownRows.push(['6. Transport Charge', 'Site delivery & logistics', fmtCurrency(s.transportCharge)]);
+        breakdownRows.push([`${stepNo++}. Transport Charge`, 'Site delivery & logistics', fmtCurrency(s.transportCharge)]);
       }
 
       autoTable(doc, {
@@ -1099,11 +1143,23 @@ export function buildEstimationWhatsAppUrl(payload: EstimationPdfPayload): strin
       lines.push(
         `${idx + 1}. ${r.areaName || 'Room'}${clothPart} (${r.height}${r.heightUnit} × ${r.width}${r.widthUnit}) — ${r.numberOfPana} Panna, ${r.totalMeters.toFixed(2)} Mtr × ₹${r.ratePerMeter} = ₹${r.fabricAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
       );
+      if (r.asterEnabled) {
+        const aMtrs = Number(r.asterMeters ?? r.totalMeters ?? 0);
+        const aRate = Number(r.asterRatePerMeter || 0);
+        const aAmt = Number(r.asterAmount || 0);
+        const aSr = r.asterSrNo ? ` (${r.asterSrNo})` : '';
+        lines.push(
+          `   ↳ Aster Lining [${r.asterProduct || 'Lining'}${aSr}]: ${aMtrs.toFixed(2)} Mtr × ₹${aRate} = ₹${aAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+        );
+      }
     });
     if (payload.curtainSummary) {
       const s = payload.curtainSummary;
       lines.push(
         `Fabric (${s.totalMeters.toFixed(2)} Mtrs): ₹${s.fabricCost.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+        ...(Number(s.asterCost || 0) > 0 || Number(s.totalAsterMeters || 0) > 0
+          ? [`Aster Lining (${Number(s.totalAsterMeters || 0).toFixed(2)} Mtrs): ₹${Number(s.asterCost || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`]
+          : []),
         `Stitching (${s.totalPanna} Panna): ₹${s.stitchingCost.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
       );
       if (s.trackCost > 0) {

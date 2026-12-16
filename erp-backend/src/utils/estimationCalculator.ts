@@ -2,6 +2,12 @@ export type EstimationUnit = 'inch' | 'ft' | 'cm' | 'm';
 
 export type CurtainPannaMode = 'auto' | 'manual';
 
+export interface AsterCatalogItem {
+  id: string;
+  name: string;
+  rate: number;
+}
+
 export interface CurtainSettingsInput {
   editableMargin?: boolean;
   pannaMode?: CurtainPannaMode;
@@ -14,6 +20,8 @@ export interface CurtainSettingsInput {
   defaultReadyWidthPerPana?: number;
   defaultHeightMargin?: number;
   defaultRatePerMeter?: number;
+  defaultAsterRatePerMeter?: number;
+  asterCatalog?: AsterCatalogItem[];
   defaultStitchingPerPart?: number;
   defaultTrackRatePerFt?: number;
   defaultInstallationCharge?: number;
@@ -32,7 +40,9 @@ export interface CurtainSectionExtras {
 export interface CurtainSectionSummary {
   totalPanna: number;
   totalMeters: number;
+  totalAsterMeters: number;
   fabricCost: number;
+  asterCost: number;
   stitchingCost: number;
   autoTrackFt: number;
   autoTrackParts: number[];
@@ -64,6 +74,10 @@ export interface CurtainRowInput {
   heightMargin?: number;
   ratePerMeter?: number;
   stitchingPerPart?: number;
+  asterEnabled?: boolean;
+  asterProduct?: string;
+  asterSrNo?: string;
+  asterRatePerMeter?: number;
 }
 
 export interface CurtainRowComputed extends CurtainRowInput {
@@ -74,6 +88,12 @@ export interface CurtainRowComputed extends CurtainRowInput {
   heightMargin: number;
   ratePerMeter: number;
   stitchingPerPart: number;
+  asterEnabled: boolean;
+  asterProduct: string;
+  asterSrNo: string;
+  asterRatePerMeter: number;
+  asterMeters: number;
+  asterAmount: number;
   heightInches: number;
   effectiveHeightInches: number;
   widthInches: number;
@@ -371,6 +391,14 @@ export function calculateCurtainRow(
   const rawFabricAmount = totalMeters * ratePerMeter;
   const rawStitchingAmount = numberOfPana * stitchingPerPart;
 
+  const asterEnabled = Boolean(row.asterEnabled);
+  const asterRatePerMeter =
+    row.asterRatePerMeter !== undefined
+      ? nonNeg(row.asterRatePerMeter)
+      : nonNeg(settings?.defaultAsterRatePerMeter ?? 110);
+  const asterMeters = asterEnabled ? totalMeters : 0;
+  const asterAmount = asterEnabled ? roundCurrency(asterMeters * asterRatePerMeter) : 0;
+
   return {
     ...row,
     clothInfo: row.clothInfo ?? '',
@@ -382,6 +410,12 @@ export function calculateCurtainRow(
     heightMargin,
     ratePerMeter,
     stitchingPerPart,
+    asterEnabled,
+    asterProduct: row.asterProduct ?? 'Aster - Pure Cotton Lining',
+    asterSrNo: row.asterSrNo ?? '',
+    asterRatePerMeter,
+    asterMeters,
+    asterAmount,
     heightInches,
     effectiveHeightInches,
     widthInches,
@@ -395,7 +429,7 @@ export function calculateCurtainRow(
     roundedTrackFt,
     fabricAmount: roundCurrency(rawFabricAmount),
     stitchingAmount: roundCurrency(rawStitchingAmount),
-    totalAmount: roundCurrency(rawFabricAmount + rawStitchingAmount),
+    totalAmount: roundCurrency(rawFabricAmount + rawStitchingAmount + asterAmount),
   };
 }
 
@@ -406,7 +440,9 @@ export function calculateCurtainSummary(
 ): CurtainSectionSummary {
   const totalPanna = roundCurrency(rows.reduce((s, r) => s + (r.numberOfPana || 0), 0));
   const totalMeters = roundCurrency(rows.reduce((s, r) => s + (r.totalMeters || 0), 0));
+  const totalAsterMeters = roundCurrency(rows.reduce((s, r) => s + (r.asterMeters || 0), 0));
   const fabricCost = roundCurrency(rows.reduce((s, r) => s + (r.fabricAmount || 0), 0));
+  const asterCost = roundCurrency(rows.reduce((s, r) => s + (r.asterAmount || 0), 0));
 
   const stitchingRate = nonNeg(settings?.defaultStitchingPerPart);
   const stitchingCost = roundCurrency(totalPanna * stitchingRate);
@@ -451,6 +487,7 @@ export function calculateCurtainSummary(
     rows.length > 0
       ? roundCurrency(
           fabricCost +
+            asterCost +
             stitchingCost +
             trackCost +
             installationCharge +
@@ -462,7 +499,9 @@ export function calculateCurtainSummary(
   return {
     totalPanna,
     totalMeters,
+    totalAsterMeters,
     fabricCost,
+    asterCost,
     stitchingCost,
     autoTrackFt,
     autoTrackParts,

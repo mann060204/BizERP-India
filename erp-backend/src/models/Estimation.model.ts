@@ -23,6 +23,12 @@ export interface IEstimationCurtainItem {
   roundedTrackFt?: number;
   ratePerMeter: number;
   stitchingPerPart: number;
+  asterEnabled?: boolean;
+  asterProduct?: string;
+  asterSrNo?: string;
+  asterRatePerMeter?: number;
+  asterMeters?: number;
+  asterAmount?: number;
   fabricAmount: number;
   stitchingAmount: number;
   totalAmount: number;
@@ -134,6 +140,8 @@ export interface IEstimation extends Document {
     defaultReadyWidthPerPana: number;
     defaultHeightMargin: number;
     defaultRatePerMeter: number;
+    defaultAsterRatePerMeter?: number;
+    asterCatalog?: { id: string; name: string; rate: number }[];
     defaultStitchingPerPart: number;
     defaultTrackRatePerFt: number;
     defaultInstallationCharge: number;
@@ -141,7 +149,9 @@ export interface IEstimation extends Document {
   curtainSummary?: {
     totalPanna: number;
     totalMeters: number;
+    totalAsterMeters?: number;
     fabricCost: number;
+    asterCost?: number;
     stitchingCost: number;
     autoTrackFt?: number;
     autoTrackParts?: number[];
@@ -277,6 +287,12 @@ const CurtainItemSchema = new Schema<IEstimationCurtainItem>(
     roundedTrackFt: { type: Number, default: 0, min: 0 },
     ratePerMeter: { type: Number, default: 0, min: 0 },
     stitchingPerPart: { type: Number, default: 0, min: 0 },
+    asterEnabled: { type: Boolean, default: false },
+    asterProduct: { type: String, default: '' },
+    asterSrNo: { type: String, default: '' },
+    asterRatePerMeter: { type: Number, default: 110, min: 0 },
+    asterMeters: { type: Number, default: 0, min: 0 },
+    asterAmount: { type: Number, default: 0, min: 0 },
     fabricAmount: { type: Number, default: 0, min: 0 },
     stitchingAmount: { type: Number, default: 0, min: 0 },
     totalAmount: { type: Number, default: 0, min: 0 },
@@ -403,6 +419,15 @@ const EstimationSchema = new Schema<IEstimation>(
       defaultReadyWidthPerPana: { type: Number, default: 20 },
       defaultHeightMargin: { type: Number, default: 18 },
       defaultRatePerMeter: { type: Number, default: 380 },
+      defaultAsterRatePerMeter: { type: Number, default: 110 },
+      asterCatalog: [
+        {
+          _id: false,
+          id: { type: String, default: '' },
+          name: { type: String, default: '' },
+          rate: { type: Number, default: 0 },
+        },
+      ],
       defaultStitchingPerPart: { type: Number, default: 250 },
       defaultTrackRatePerFt: { type: Number, default: 160 },
       defaultInstallationCharge: { type: Number, default: 250 },
@@ -410,7 +435,9 @@ const EstimationSchema = new Schema<IEstimation>(
     curtainSummary: {
       totalPanna: { type: Number, default: 0 },
       totalMeters: { type: Number, default: 0 },
+      totalAsterMeters: { type: Number, default: 0 },
       fabricCost: { type: Number, default: 0 },
+      asterCost: { type: Number, default: 0 },
       stitchingCost: { type: Number, default: 0 },
       autoTrackFt: { type: Number, default: 0 },
       autoTrackParts: [{ type: Number }],
