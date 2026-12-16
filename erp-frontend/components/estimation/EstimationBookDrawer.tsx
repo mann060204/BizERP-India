@@ -8,10 +8,12 @@ import {
   CurtainRowInput,
   CurtainSectionExtras,
   BlindsRowInput,
+  BlindsSectionExtras,
   MattressRowInput,
   calculateCurtainRow,
   calculateCurtainSummary,
   calculateBlindsRow,
+  calculateBlindsSummary,
   calculateMattressRow,
   roundCurrency,
   EstimationUnit,
@@ -63,9 +65,18 @@ const DEFAULT_CURTAIN_EXTRAS: CurtainSectionExtras = {
 
 const DEFAULT_BLINDS_SETTINGS: BlindsSettings = {
   editableMargin: true,
-  defaultUnit: 'ft',
-  defaultMinBillableSqFt: 15,
+  defaultUnit: 'inch',
+  defaultMinBillableSqFt: 12,
   defaultRatePerSqFt: 140,
+  romanAutoPanna: true,
+  romanMarginInches: 12,
+  romanMakingRate: 120,
+  defaultBlindsInstallCharge: 300,
+};
+
+const DEFAULT_BLINDS_EXTRAS: BlindsSectionExtras = {
+  installationCharge: 300,
+  extraWorkCharge: 0,
 };
 
 const DEFAULT_MATTRESS_SETTINGS: MattressSettings = {
@@ -117,6 +128,7 @@ export default function EstimationBookDrawer() {
   const [curtainSettings, setCurtainSettings] = useState<CurtainSettings>(DEFAULT_CURTAIN_SETTINGS);
   const [curtainExtras, setCurtainExtras] = useState<CurtainSectionExtras>(DEFAULT_CURTAIN_EXTRAS);
   const [blindsSettings, setBlindsSettings] = useState<BlindsSettings>(DEFAULT_BLINDS_SETTINGS);
+  const [blindsExtras, setBlindsExtras] = useState<BlindsSectionExtras>(DEFAULT_BLINDS_EXTRAS);
   const [mattressSettings, setMattressSettings] = useState<MattressSettings>(DEFAULT_MATTRESS_SETTINGS);
 
   const [curtainRows, setCurtainRows] = useState<CurtainRowInput[]>(() => [
@@ -161,13 +173,42 @@ export default function EstimationBookDrawer() {
   const [blindsRows, setBlindsRows] = useState<BlindsRowInput[]>(() => [
     {
       id: makeId(),
-      areaName: 'Kitchen Window',
-      height: 5,
-      heightUnit: 'ft',
-      width: 4,
-      widthUnit: 'ft',
-      minBillableSqFt: 15,
+      areaName: 'Window 1 (Living)',
+      blindType: 'roman',
+      clothInfo: 'File #302 - Sr. 14',
+      height: 60,
+      heightUnit: 'inch',
+      width: 40,
+      widthUnit: 'inch',
+      manualPanna: 1,
+      minBillableSqFt: 12,
+      ratePerSqFt: 420,
+    },
+    {
+      id: makeId(),
+      areaName: 'Window 2 (Study)',
+      blindType: 'zebra',
+      clothInfo: 'Zebra #Z-09',
+      height: 32,
+      heightUnit: 'inch',
+      width: 32,
+      widthUnit: 'inch',
+      manualPanna: 0,
+      minBillableSqFt: 12,
       ratePerSqFt: 140,
+    },
+    {
+      id: makeId(),
+      areaName: 'Balcony Door',
+      blindType: 'roller',
+      clothInfo: 'Roller #R-22',
+      height: 72,
+      heightUnit: 'inch',
+      width: 48,
+      widthUnit: 'inch',
+      manualPanna: 0,
+      minBillableSqFt: 12,
+      ratePerSqFt: 115,
     },
   ]);
 
@@ -212,11 +253,19 @@ export default function EstimationBookDrawer() {
             }))
           );
         }
-        if (Array.isArray(d.blindsRows)) setBlindsRows(d.blindsRows);
+        if (Array.isArray(d.blindsRows)) {
+          setBlindsRows(
+            d.blindsRows.map((r: any) => ({
+              ...r,
+              blindType: r.blindType || 'roller',
+            }))
+          );
+        }
         if (Array.isArray(d.mattressRows)) setMattressRows(d.mattressRows);
         if (d.curtainSettings) setCurtainSettings({ ...DEFAULT_CURTAIN_SETTINGS, ...d.curtainSettings });
         if (d.curtainExtras) setCurtainExtras({ ...DEFAULT_CURTAIN_EXTRAS, ...d.curtainExtras });
         if (d.blindsSettings) setBlindsSettings({ ...DEFAULT_BLINDS_SETTINGS, ...d.blindsSettings });
+        if (d.blindsExtras) setBlindsExtras({ ...DEFAULT_BLINDS_EXTRAS, ...d.blindsExtras });
         if (d.mattressSettings) setMattressSettings({ ...DEFAULT_MATTRESS_SETTINGS, ...d.mattressSettings });
         if (d.convertedQuotationId) setConvertedQuotationId(d.convertedQuotationId);
         if (d.convertedQuotationNumber) setConvertedQuotationNumber(d.convertedQuotationNumber);
@@ -315,6 +364,20 @@ export default function EstimationBookDrawer() {
       });
     }
     if (est.blindsSettings) setBlindsSettings({ ...DEFAULT_BLINDS_SETTINGS, ...est.blindsSettings });
+    if (est.blindsSummary) {
+      setBlindsExtras({
+        installationCharge:
+          est.blindsSummary.installationCharge ??
+          est.blindsSettings?.defaultBlindsInstallCharge ??
+          DEFAULT_BLINDS_EXTRAS.installationCharge,
+        extraWorkCharge: est.blindsSummary.extraWorkCharge ?? 0,
+      });
+    } else {
+      setBlindsExtras({
+        installationCharge: est.blindsSettings?.defaultBlindsInstallCharge ?? 0,
+        extraWorkCharge: 0,
+      });
+    }
     if (est.mattressSettings) setMattressSettings({ ...DEFAULT_MATTRESS_SETTINGS, ...est.mattressSettings });
 
     setCurtainRows(
@@ -325,7 +388,11 @@ export default function EstimationBookDrawer() {
       }))
     );
     setBlindsRows(
-      (est.blindsItems || []).map((r: any) => ({ ...r, id: r.id || makeId() }))
+      (est.blindsItems || []).map((r: any) => ({
+        ...r,
+        id: r.id || makeId(),
+        blindType: r.blindType || 'roller',
+      }))
     );
     setMattressRows(
       (est.mattressItems || []).map((r: any) => ({ ...r, id: r.id || makeId() }))
@@ -364,6 +431,7 @@ export default function EstimationBookDrawer() {
           curtainSettings,
           curtainExtras,
           blindsSettings,
+          blindsExtras,
           mattressSettings,
           convertedQuotationId,
           convertedQuotationNumber,
@@ -373,7 +441,7 @@ export default function EstimationBookDrawer() {
   }, [
     hydrated, estimateId, estimateNumber, estimateDate, customerId, customerName,
     customerPhone, customerAddress, customerGstin, notes, curtainRows, blindsRows,
-    mattressRows, curtainSettings, curtainExtras, blindsSettings, mattressSettings,
+    mattressRows, curtainSettings, curtainExtras, blindsSettings, blindsExtras, mattressSettings,
     convertedQuotationId, convertedQuotationNumber,
   ]);
 
@@ -386,11 +454,18 @@ export default function EstimationBookDrawer() {
     () => calculateCurtainSummary(computedCurtains, curtainSettings, curtainExtras),
     [computedCurtains, curtainSettings, curtainExtras]
   );
-  const computedBlinds = useMemo(() => blindsRows.map(calculateBlindsRow), [blindsRows]);
+  const computedBlinds = useMemo(
+    () => blindsRows.map((r) => calculateBlindsRow(r, blindsSettings)),
+    [blindsRows, blindsSettings]
+  );
+  const blindsSummary = useMemo(
+    () => calculateBlindsSummary(computedBlinds, blindsSettings, blindsExtras),
+    [computedBlinds, blindsSettings, blindsExtras]
+  );
   const computedMattress = useMemo(() => mattressRows.map(calculateMattressRow), [mattressRows]);
 
   const curtainTotal = curtainSummary.grandSectionTotal;
-  const blindsTotal = useMemo(() => roundCurrency(computedBlinds.reduce((s, r) => s + r.totalAmount, 0)), [computedBlinds]);
+  const blindsTotal = blindsSummary.grandSectionTotal;
   const mattressTotal = useMemo(() => roundCurrency(computedMattress.reduce((s, r) => s + r.totalAmount, 0)), [computedMattress]);
   const grandTotal = useMemo(() => roundCurrency(curtainTotal + blindsTotal + mattressTotal), [curtainTotal, blindsTotal, mattressTotal]);
 
@@ -431,6 +506,10 @@ export default function EstimationBookDrawer() {
         ratePerMeter: curtainSettings.defaultRatePerMeter,
       },
     ]);
+    setBlindsExtras({
+      installationCharge: blindsSettings.defaultBlindsInstallCharge,
+      extraWorkCharge: 0,
+    });
     setBlindsRows([]);
     setMattressRows([]);
     try {
@@ -491,6 +570,11 @@ export default function EstimationBookDrawer() {
       transportCharge: Number(curtainExtras.transportCharge || 0),
     },
     blindsSettings,
+    blindsSummary: {
+      ...blindsSummary,
+      installationCharge: Number(blindsExtras.installationCharge || 0),
+      extraWorkCharge: Number(blindsExtras.extraWorkCharge || 0),
+    },
     mattressSettings,
     curtainItems: curtainRows.map((r) => {
       const pannaVal = Number(r.panna ?? r.manualPana ?? 0);
@@ -513,8 +597,12 @@ export default function EstimationBookDrawer() {
     }),
     blindsItems: blindsRows.map((r) => ({
       ...r,
+      blindType: r.blindType || 'roller',
+      clothInfo: r.clothInfo || '',
       height: Number(r.height || 0),
       width: Number(r.width || 0),
+      manualPanna: Number(r.manualPanna || 0),
+      minBillableSqFt: blindsSettings.defaultMinBillableSqFt,
       ratePerSqFt: Number(r.ratePerSqFt || 0),
     })),
     mattressItems: mattressRows.map((r) => ({
@@ -589,6 +677,8 @@ export default function EstimationBookDrawer() {
       curtainSettings,
       curtainSummary,
       blindsRows: computedBlinds,
+      blindsSettings,
+      blindsSummary,
       mattressRows: computedMattress,
       curtainTotal,
       blindsTotal,
@@ -610,6 +700,8 @@ export default function EstimationBookDrawer() {
       curtainSettings,
       curtainSummary,
       blindsRows: computedBlinds,
+      blindsSettings,
+      blindsSummary,
       mattressRows: computedMattress,
       curtainTotal,
       blindsTotal,
@@ -1008,17 +1100,18 @@ export default function EstimationBookDrawer() {
             <BlindsEstimateSection
               rows={computedBlinds}
               settings={blindsSettings}
+              extras={blindsExtras}
+              summary={blindsSummary}
               onUpdateSettings={setBlindsSettings}
-              onApplySettingsToAll={(s) => {
-                setBlindsRows((prev) =>
-                  prev.map((r) => ({
-                    ...r,
-                    minBillableSqFt: s.defaultMinBillableSqFt,
-                    ratePerSqFt: s.defaultRatePerSqFt,
-                  }))
-                );
-                toast.success('Applied blinds defaults to all rows');
+              onResetSettings={() => {
+                setBlindsSettings(DEFAULT_BLINDS_SETTINGS);
+                setBlindsExtras({
+                  installationCharge: DEFAULT_BLINDS_SETTINGS.defaultBlindsInstallCharge,
+                  extraWorkCharge: 0,
+                });
+                toast.success('Blinds settings reset to defaults');
               }}
+              onUpdateExtras={(patch) => setBlindsExtras((prev) => ({ ...prev, ...patch }))}
               onBulkUnitChange={(unit: EstimationUnit) => {
                 setBlindsSettings((s) => ({ ...s, defaultUnit: unit }));
                 setBlindsRows((prev) => prev.map((r) => ({ ...r, heightUnit: unit, widthUnit: unit })));
@@ -1029,10 +1122,13 @@ export default function EstimationBookDrawer() {
                   {
                     id: makeId(),
                     areaName: `Window ${prev.length + 1}`,
+                    blindType: 'roller',
+                    clothInfo: '',
                     height: 0,
                     heightUnit: blindsSettings.defaultUnit,
                     width: 0,
                     widthUnit: blindsSettings.defaultUnit,
+                    manualPanna: 1,
                     minBillableSqFt: blindsSettings.defaultMinBillableSqFt,
                     ratePerSqFt: blindsSettings.defaultRatePerSqFt,
                   },

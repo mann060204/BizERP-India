@@ -128,6 +128,8 @@ export default function PrintableEstimationPage() {
       curtainSettings: estimation.curtainSettings,
       curtainSummary: estimation.curtainSummary,
       blindsRows: blindsItems,
+      blindsSettings: estimation.blindsSettings,
+      blindsSummary: estimation.blindsSummary,
       mattressRows: mattressItems,
       curtainTotal: Number(estimation.curtainTotal || 0),
       blindsTotal: Number(estimation.blindsTotal || 0),
@@ -415,44 +417,135 @@ export default function PrintableEstimationPage() {
 
               {/* 2. Blinds Estimate */}
               {blindsItems.length > 0 && (
-                <div>
-                  <h3 className="text-[11px] font-black uppercase tracking-wider text-blue-900 mb-1">
-                    2. Blinds Estimate
-                  </h3>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[11px] font-black uppercase tracking-wider text-blue-900">
+                      2. Blinds Estimate
+                    </h3>
+                    <span className="text-[9.5px] font-semibold text-gray-600">
+                      Roman Margin: +{estimation.blindsSettings?.romanMarginInches ?? 12}&quot; &bull; Min Area: {estimation.blindsSettings?.defaultMinBillableSqFt ?? 12} Sq.Ft
+                    </span>
+                  </div>
                   <table className="w-full border border-gray-800 text-[9.5px] border-collapse font-semibold text-gray-800">
                     <thead>
                       <tr className="bg-action-50 text-blue-900 font-bold">
-                        <th className="border border-gray-800 px-2 py-1 text-center">Sr</th>
-                        <th className="border border-gray-800 px-2 py-1 text-left">Area / Window</th>
-                        <th className="border border-gray-800 px-2 py-1 text-center">Height &times; Width</th>
-                        <th className="border border-gray-800 px-2 py-1 text-right">Actual Sq.Ft</th>
-                        <th className="border border-gray-800 px-2 py-1 text-right">Min Sq.Ft</th>
-                        <th className="border border-gray-800 px-2 py-1 text-right">Billable Sq.Ft</th>
-                        <th className="border border-gray-800 px-2 py-1 text-right">Rate/Sq.Ft</th>
-                        <th className="border border-gray-800 px-2 py-1 text-right">Amount</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-center w-8">Sr</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-left">Area / Window</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-left">Type</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-left">Cloth / File</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-center">Height &times; Width</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-center">Panna / Mtrs</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-right">Billable Sq.Ft</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-right">Rate</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-right">Amount</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {blindsItems.map((r, i) => (
-                        <tr key={i} className={i % 2 === 1 ? 'bg-slate-50/70' : ''}>
-                          <td className="border border-gray-800 px-2 py-1 text-center">{i + 1}</td>
-                          <td className="border border-gray-800 px-2 py-1 font-bold">{r.areaName || '-'}</td>
-                          <td className="border border-gray-800 px-2 py-1 text-center">{r.height} {r.heightUnit} &times; {r.width} {r.widthUnit}</td>
-                          <td className="border border-gray-800 px-2 py-1 text-right">{Number(r.actualSqFt || 0).toFixed(2)}</td>
-                          <td className="border border-gray-800 px-2 py-1 text-right">{r.minBillableSqFt}</td>
-                          <td className="border border-gray-800 px-2 py-1 text-right font-bold">{Number(r.billableSqFt || 0).toFixed(2)}</td>
-                          <td className="border border-gray-800 px-2 py-1 text-right">₹{Number(r.ratePerSqFt || 0)}</td>
-                          <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(r.totalAmount)}</td>
-                        </tr>
-                      ))}
+                      {blindsItems.map((r, i) => {
+                        const isRoman = r.isRoman || r.blindType === 'roman';
+                        const typeMap: Record<string, string> = {
+                          roman: 'Roman',
+                          roller: 'Roller',
+                          zebra: 'Zebra',
+                          digital: 'Digital',
+                          chip: 'Chip/Chick',
+                        };
+                        return (
+                          <tr key={i} className={i % 2 === 1 ? 'bg-slate-50/70' : ''}>
+                            <td className="border border-gray-800 px-1.5 py-1 text-center">{i + 1}</td>
+                            <td className="border border-gray-800 px-1.5 py-1 font-bold">{r.areaName || '-'}</td>
+                            <td className="border border-gray-800 px-1.5 py-1">{typeMap[r.blindType || 'roller'] || 'Roller'}</td>
+                            <td className="border border-gray-800 px-1.5 py-1 text-gray-600">{r.clothInfo || '-'}</td>
+                            <td className="border border-gray-800 px-1.5 py-1 text-center">{r.height} {r.heightUnit} &times; {r.width} {r.widthUnit}</td>
+                            <td className="border border-gray-800 px-1.5 py-1 text-center">
+                              {isRoman ? `${r.pannaCount || 0}P • ${Number(r.totalMeters || 0).toFixed(2)}m` : '-'}
+                            </td>
+                            <td className="border border-gray-800 px-1.5 py-1 text-right font-bold">{Number(r.billableSqFt || 0).toFixed(2)}</td>
+                            <td className="border border-gray-800 px-1.5 py-1 text-right">₹{Number(r.ratePerSqFt || 0)}{isRoman ? '/m' : '/sf'}</td>
+                            <td className="border border-gray-800 px-1.5 py-1 text-right font-bold">{fmtINR(r.totalAmount)}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                     <tfoot>
                       <tr className="bg-action-50 font-bold text-blue-900">
-                        <td colSpan={7} className="border border-gray-800 px-2 py-1 text-right">Blinds Total</td>
-                        <td className="border border-gray-800 px-2 py-1 text-right">{fmtINR(estimation.blindsTotal)}</td>
+                        <td colSpan={5} className="border border-gray-800 px-2 py-1 text-right">Blinds Subtotal</td>
+                        <td className="border border-gray-800 px-1.5 py-1 text-center">
+                          {estimation.blindsSummary?.romanPanna
+                            ? `${estimation.blindsSummary.romanPanna}P • ${Number(estimation.blindsSummary.romanMeters || 0).toFixed(2)}m`
+                            : '-'}
+                        </td>
+                        <td className="border border-gray-800 px-1.5 py-1 text-right">
+                          {Number(estimation.blindsSummary?.totalBillableSqFt ?? blindsItems.reduce((s, r) => s + Number(r.billableSqFt || 0), 0)).toFixed(2)}
+                        </td>
+                        <td className="border border-gray-800 px-1.5 py-1" />
+                        <td className="border border-gray-800 px-1.5 py-1 text-right">
+                          {fmtINR(estimation.blindsSummary?.blindsSubtotal ?? blindsItems.reduce((s, r) => s + Number(r.totalAmount || 0), 0))}
+                        </td>
                       </tr>
                     </tfoot>
                   </table>
+
+                  {estimation.blindsSummary && (
+                    <table className="w-full border border-gray-800 text-[9.5px] border-collapse font-semibold text-gray-800">
+                      <thead>
+                        <tr className="bg-action-50 text-blue-900 font-bold">
+                          <th className="border border-gray-800 px-2 py-1 text-left">Blinds Billing Breakdown</th>
+                          <th className="border border-gray-800 px-2 py-1 text-left">Calculation</th>
+                          <th className="border border-gray-800 px-2 py-1 text-right">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(Number(estimation.blindsSummary.romanClothAmount || 0) > 0 || Number(estimation.blindsSummary.romanPanna || 0) > 0) && (
+                          <tr>
+                            <td className="border border-gray-800 px-2 py-1 font-bold">1. Roman Blinds Cloth Amount</td>
+                            <td className="border border-gray-800 px-2 py-1 text-gray-600">
+                              {estimation.blindsSummary.romanPanna} Panna &bull; {Number(estimation.blindsSummary.romanMeters || 0).toFixed(2)} Mtrs
+                            </td>
+                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.blindsSummary.romanClothAmount)}</td>
+                          </tr>
+                        )}
+                        {(Number(estimation.blindsSummary.romanMakingAmount || 0) > 0 || Number(estimation.blindsSummary.romanBillableSqFt || 0) > 0) && (
+                          <tr>
+                            <td className="border border-gray-800 px-2 py-1 font-bold">2. Roman Stitching &amp; Channel Mechanism</td>
+                            <td className="border border-gray-800 px-2 py-1 text-gray-600">
+                              {Number(estimation.blindsSummary.romanBillableSqFt || 0).toFixed(2)} Sq.Ft &times; ₹{estimation.blindsSummary.romanMakingRate}/Sq.Ft
+                            </td>
+                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.blindsSummary.romanMakingAmount)}</td>
+                          </tr>
+                        )}
+                        {(Number(estimation.blindsSummary.otherBlindsAmount || 0) > 0 || Number(estimation.blindsSummary.otherBlindsSqFt || 0) > 0) && (
+                          <tr>
+                            <td className="border border-gray-800 px-2 py-1 font-bold">3. Roller / Zebra / Digital / Chip Blinds</td>
+                            <td className="border border-gray-800 px-2 py-1 text-gray-600">
+                              {Number(estimation.blindsSummary.otherBlindsSqFt || 0).toFixed(2)} Billable Sq.Ft
+                            </td>
+                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.blindsSummary.otherBlindsAmount)}</td>
+                          </tr>
+                        )}
+                        {Number(estimation.blindsSummary.installationCharge || 0) > 0 && (
+                          <tr>
+                            <td className="border border-gray-800 px-2 py-1 font-bold">4. Blinds Installation Charge</td>
+                            <td className="border border-gray-800 px-2 py-1 text-gray-600">Bracket fitting &amp; blind mounting</td>
+                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.blindsSummary.installationCharge)}</td>
+                          </tr>
+                        )}
+                        {Number(estimation.blindsSummary.extraWorkCharge || 0) > 0 && (
+                          <tr>
+                            <td className="border border-gray-800 px-2 py-1 font-bold">5. Extra Work / Transport</td>
+                            <td className="border border-gray-800 px-2 py-1 text-gray-600">Motorization, side channels, delivery</td>
+                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.blindsSummary.extraWorkCharge)}</td>
+                          </tr>
+                        )}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-action-50 font-bold text-blue-900">
+                          <td colSpan={2} className="border border-gray-800 px-2 py-1 text-right">Blinds Section Grand Total</td>
+                          <td className="border border-gray-800 px-2 py-1 text-right">{fmtINR(estimation.blindsTotal)}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  )}
                 </div>
               )}
 

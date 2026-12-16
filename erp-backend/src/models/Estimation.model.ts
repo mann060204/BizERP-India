@@ -1,5 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
-import { EstimationUnit } from '../utils/estimationCalculator';
+import { EstimationUnit, BlindType } from '../utils/estimationCalculator';
 
 export interface IEstimationCurtainItem {
   id?: string;
@@ -31,10 +31,16 @@ export interface IEstimationCurtainItem {
 export interface IEstimationBlindsItem {
   id?: string;
   areaName: string;
+  blindType?: BlindType;
+  clothInfo?: string;
   height: number;
   heightUnit: EstimationUnit;
   width: number;
   widthUnit: EstimationUnit;
+  manualPanna?: number;
+  pannaCount?: number;
+  rawTotalMeters?: number;
+  totalMeters?: number;
   actualSqFt: number;
   billableSqFt: number;
   minBillableSqFt: number;
@@ -106,6 +112,25 @@ export interface IEstimation extends Document {
     defaultUnit: EstimationUnit;
     defaultMinBillableSqFt: number;
     defaultRatePerSqFt: number;
+    romanAutoPanna?: boolean;
+    romanMarginInches?: number;
+    romanMakingRate?: number;
+    defaultBlindsInstallCharge?: number;
+  };
+  blindsSummary?: {
+    romanPanna: number;
+    romanMeters: number;
+    romanClothAmount: number;
+    romanBillableSqFt: number;
+    romanMakingRate: number;
+    romanMakingAmount: number;
+    otherBlindsSqFt: number;
+    otherBlindsAmount: number;
+    totalBillableSqFt: number;
+    blindsSubtotal: number;
+    installationCharge: number;
+    extraWorkCharge: number;
+    grandSectionTotal: number;
   };
   mattressSettings: {
     editableMargin: boolean;
@@ -164,14 +189,19 @@ const BlindsItemSchema = new Schema<IEstimationBlindsItem>(
   {
     id: String,
     areaName: { type: String, default: '' },
+    blindType: { type: String, enum: ['roman', 'roller', 'zebra', 'digital', 'chip'], default: 'roller' },
     clothInfo: { type: String, default: '' },
     height: { type: Number, default: 0, min: 0 },
-    heightUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'ft' },
+    heightUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
     width: { type: Number, default: 0, min: 0 },
-    widthUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'ft' },
+    widthUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
+    manualPanna: { type: Number, default: 0, min: 0 },
+    pannaCount: { type: Number, default: 0, min: 0 },
+    rawTotalMeters: { type: Number, default: 0, min: 0 },
+    totalMeters: { type: Number, default: 0, min: 0 },
     actualSqFt: { type: Number, default: 0, min: 0 },
     billableSqFt: { type: Number, default: 0, min: 0 },
-    minBillableSqFt: { type: Number, default: 15, min: 0 },
+    minBillableSqFt: { type: Number, default: 12, min: 0 },
     ratePerSqFt: { type: Number, default: 0, min: 0 },
     totalAmount: { type: Number, default: 0, min: 0 },
   },
@@ -243,9 +273,28 @@ const EstimationSchema = new Schema<IEstimation>(
     },
     blindsSettings: {
       editableMargin: { type: Boolean, default: true },
-      defaultUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'ft' },
-      defaultMinBillableSqFt: { type: Number, default: 15 },
+      defaultUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
+      defaultMinBillableSqFt: { type: Number, default: 12 },
       defaultRatePerSqFt: { type: Number, default: 140 },
+      romanAutoPanna: { type: Boolean, default: true },
+      romanMarginInches: { type: Number, default: 12 },
+      romanMakingRate: { type: Number, default: 120 },
+      defaultBlindsInstallCharge: { type: Number, default: 300 },
+    },
+    blindsSummary: {
+      romanPanna: { type: Number, default: 0 },
+      romanMeters: { type: Number, default: 0 },
+      romanClothAmount: { type: Number, default: 0 },
+      romanBillableSqFt: { type: Number, default: 0 },
+      romanMakingRate: { type: Number, default: 120 },
+      romanMakingAmount: { type: Number, default: 0 },
+      otherBlindsSqFt: { type: Number, default: 0 },
+      otherBlindsAmount: { type: Number, default: 0 },
+      totalBillableSqFt: { type: Number, default: 0 },
+      blindsSubtotal: { type: Number, default: 0 },
+      installationCharge: { type: Number, default: 300 },
+      extraWorkCharge: { type: Number, default: 0 },
+      grandSectionTotal: { type: Number, default: 0 },
     },
     mattressSettings: {
       editableMargin: { type: Boolean, default: true },

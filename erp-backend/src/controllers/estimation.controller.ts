@@ -8,6 +8,7 @@ import {
   calculateCurtainRow,
   calculateCurtainSummary,
   calculateBlindsRow,
+  calculateBlindsSummary,
   calculateMattressRow,
   roundCurrency,
 } from '../utils/estimationCalculator';
@@ -19,14 +20,17 @@ function computeEstimationPayload(body: any) {
 
   const curtainSettings = body.curtainSettings || {};
   const curtainExtras = body.curtainSummary || body.curtainExtras || {};
+  const blindsSettings = body.blindsSettings || {};
+  const blindsExtras = body.blindsSummary || body.blindsExtras || {};
 
   const curtainItems = curtainRaw.map((row) => calculateCurtainRow(row, curtainSettings));
   const curtainSummary = calculateCurtainSummary(curtainItems, curtainSettings, curtainExtras);
-  const blindsItems = blindsRaw.map((row) => calculateBlindsRow(row));
+  const blindsItems = blindsRaw.map((row) => calculateBlindsRow(row, blindsSettings));
+  const blindsSummary = calculateBlindsSummary(blindsItems, blindsSettings, blindsExtras);
   const mattressItems = mattressRaw.map((row) => calculateMattressRow(row));
 
   const curtainTotal = curtainSummary.grandSectionTotal;
-  const blindsTotal = roundCurrency(blindsItems.reduce((s, r) => s + r.totalAmount, 0));
+  const blindsTotal = blindsSummary.grandSectionTotal;
   const mattressTotal = roundCurrency(mattressItems.reduce((s, r) => s + r.totalAmount, 0));
   const grandTotal = roundCurrency(curtainTotal + blindsTotal + mattressTotal);
 
@@ -34,6 +38,7 @@ function computeEstimationPayload(body: any) {
     curtainItems,
     curtainSummary,
     blindsItems,
+    blindsSummary,
     mattressItems,
     curtainTotal,
     blindsTotal,
@@ -282,7 +287,14 @@ export const convertEstimationToQuotation = async (req: AuthRequest, res: Respon
       estimation.curtainSettings,
       estimation.curtainSummary || {}
     );
-    const blindsItems = (estimation.blindsItems || []).map((r: any) => calculateBlindsRow(r));
+    const blindsItems = (estimation.blindsItems || []).map((r: any) =>
+      calculateBlindsRow(r.toObject ? r.toObject() : r, estimation.blindsSettings)
+    );
+    const blindsSummary = calculateBlindsSummary(
+      blindsItems,
+      estimation.blindsSettings,
+      estimation.blindsSummary || {}
+    );
     const mattressItems = (estimation.mattressItems || []).map((r: any) => calculateMattressRow(r));
 
     const lineItems: any[] = [];
@@ -393,22 +405,99 @@ export const convertEstimationToQuotation = async (req: AuthRequest, res: Respon
     }
 
     for (const b of blindsItems) {
-      if (b.totalAmount <= 0 && b.billableSqFt <= 0) continue;
+      if (b.totalAmount <= 0 && b.billableSqFt <= 0 && b.totalMeters <= 0) continue;
       const areaLabel = b.areaName?.trim() || 'Window';
-      lineItems.push({
-        productName: `${areaLabel} — Blinds`,
-        description: `Size: ${b.height} ${b.heightUnit} × ${b.width} ${b.widthUnit} | Actual: ${b.actualSqFt.toFixed(2)} Sq.Ft (Min ${b.minBillableSqFt} Sq.Ft)`,
-        quantity: Number(b.billableSqFt.toFixed(2)) || 1,
-        unit: 'Sq.Ft',
-        rate: b.ratePerSqFt,
-        discount: 0,
-        taxableAmount: b.totalAmount,
-        gstRate: 0,
-        cgst: 0,
-        sgst: 0,
-        igst: 0,
-        totalAmount: b.totalAmount,
-      });
+      const clothPart = b.clothInfo?.trim() ? ` | ${b.clothInfo.trim()}` : '';
+      if (b.isRoman) {
+        lineItems.push({
+          productName: `${areaLabel} — Roman Blinds Cloth`,
+          description: `Size: ${b.height} ${b.heightUnit} × ${b.width} ${b.widthUnit}${clothPart} | ${b.pannaCount} Panna | ${b.totalMeters.toFixed(2)} Mtr`,
+          quantity: Number(b.totalMeters.toFixed(2)) || 1,
+          unit: 'Mtr',
+          rate: b.ratePerSqFt,
+          discount: 0,
+          taxableAmount: b.totalAmount,
+          gstRate: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalAmount: b.totalAmount,
+        });
+      } else {
+        const typeLabel =
+          b.blindType === 'zebra'
+            ? 'Zebra Blind'
+            : b.blindType === 'digital'
+              ? 'Digital Blind'
+              : b.blindType === 'chip'
+                ? 'Chip / Chick Blind'
+                : 'Roller Blinds';
+        lineItems.push({
+          productName: `${areaLabel} — ${typeLabel}`,
+          description: `Size: ${b.height} ${b.heightUnit} × ${b.width} ${b.widthUnit}${clothPart} | Actual: ${b.actualSqFt.toFixed(2)} Sq.Ft (Min ${b.minBillableSqFt} Sq.Ft)`,
+          quantity: Number(b.billableSqFt.toFixed(2)) || 1,
+          unit: 'Sq.Ft',
+          rate: b.ratePerSqFt,
+          discount: 0,
+          taxableAmount: b.totalAmount,
+          gstRate: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalAmount: b.totalAmount,
+        });
+      }
+    }
+
+    if (blindsItems.length > 0) {
+      if (blindsSummary.romanMakingAmount > 0) {
+        lineItems.push({
+          productName: 'Roman Blinds Stitching & Channel Mechanism',
+          description: `${blindsSummary.romanBillableSqFt.toFixed(2)} Billable Sq.Ft × ₹${blindsSummary.romanMakingRate}/Sq.Ft`,
+          quantity: Number(blindsSummary.romanBillableSqFt.toFixed(2)) || 1,
+          unit: 'Sq.Ft',
+          rate: blindsSummary.romanMakingRate,
+          discount: 0,
+          taxableAmount: blindsSummary.romanMakingAmount,
+          gstRate: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalAmount: blindsSummary.romanMakingAmount,
+        });
+      }
+      if (blindsSummary.installationCharge > 0) {
+        lineItems.push({
+          productName: 'Blinds Installation Charge',
+          description: 'Bracket fitting & blind mounting',
+          quantity: 1,
+          unit: 'Job',
+          rate: blindsSummary.installationCharge,
+          discount: 0,
+          taxableAmount: blindsSummary.installationCharge,
+          gstRate: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalAmount: blindsSummary.installationCharge,
+        });
+      }
+      if (blindsSummary.extraWorkCharge > 0) {
+        lineItems.push({
+          productName: 'Blinds Extra Work / Transport',
+          description: 'Motorization, side channels, delivery',
+          quantity: 1,
+          unit: 'Job',
+          rate: blindsSummary.extraWorkCharge,
+          discount: 0,
+          taxableAmount: blindsSummary.extraWorkCharge,
+          gstRate: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalAmount: blindsSummary.extraWorkCharge,
+        });
+      }
     }
 
     for (const m of mattressItems) {
