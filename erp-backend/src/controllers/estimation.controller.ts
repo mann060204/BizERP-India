@@ -185,10 +185,14 @@ export const createEstimation = async (req: AuthRequest, res: Response): Promise
       gstin: (req.body.customerSnapshot?.gstin || '').trim(),
     };
 
+    const estDate = req.body.estimateDate ? new Date(req.body.estimateDate) : new Date();
+    const defaultValidUntil = new Date(estDate.getTime() + 15 * 24 * 60 * 60 * 1000);
+
     const estimation = await Estimation.create({
       businessId,
       estimateNumber,
-      estimateDate: req.body.estimateDate ? new Date(req.body.estimateDate) : new Date(),
+      estimateDate: estDate,
+      validUntil: req.body.validUntil ? new Date(req.body.validUntil) : defaultValidUntil,
       customerId: req.body.customerId || undefined,
       customerSnapshot,
       curtainSettings: req.body.curtainSettings,
@@ -227,6 +231,12 @@ export const updateEstimation = async (req: AuthRequest, res: Response): Promise
 
     const updatePayload: any = {
       estimateDate: req.body.estimateDate ? new Date(req.body.estimateDate) : existing.estimateDate,
+      validUntil:
+        req.body.validUntil !== undefined
+          ? req.body.validUntil
+            ? new Date(req.body.validUntil)
+            : null
+          : existing.validUntil,
       customerId: req.body.customerId || null,
       customerSnapshot,
       curtainSettings: req.body.curtainSettings || existing.curtainSettings,

@@ -41,6 +41,13 @@ type ActiveSection = 'all' | 'curtain' | 'roman' | 'blinds' | 'mattress';
 
 const makeId = () => Math.random().toString(36).slice(2, 10);
 
+const addDaysIso = (dateStr: string, days: number): string => {
+  const base = dateStr ? new Date(`${dateStr}T00:00:00`) : new Date();
+  if (Number.isNaN(base.getTime())) return '';
+  base.setDate(base.getDate() + days);
+  return base.toISOString().split('T')[0];
+};
+
 const DEFAULT_CURTAIN_SETTINGS: CurtainSettings = {
   editableMargin: true,
   pannaMode: 'auto',
@@ -133,6 +140,7 @@ export default function EstimationBookDrawer() {
   const [estimateId, setEstimateId] = useState<string | null>(null);
   const [estimateNumber, setEstimateNumber] = useState('');
   const [estimateDate, setEstimateDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [validUntil, setValidUntil] = useState(() => addDaysIso(new Date().toISOString().split('T')[0], 15));
   const [customerId, setCustomerId] = useState<string>('');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -259,6 +267,11 @@ export default function EstimationBookDrawer() {
         if (d.estimateId) setEstimateId(d.estimateId);
         if (d.estimateNumber) setEstimateNumber(d.estimateNumber);
         if (d.estimateDate) setEstimateDate(d.estimateDate);
+        if (d.validUntil) {
+          setValidUntil(d.validUntil);
+        } else if (d.estimateDate) {
+          setValidUntil(addDaysIso(d.estimateDate, 15));
+        }
         if (d.customerId) setCustomerId(d.customerId);
         if (d.customerName) setCustomerName(d.customerName);
         if (d.customerPhone) setCustomerPhone(d.customerPhone);
@@ -377,7 +390,13 @@ export default function EstimationBookDrawer() {
     setEstimateId(est._id || null);
     setEditingEstimateId(est._id || null);
     setEstimateNumber(est.estimateNumber || '');
-    setEstimateDate(est.estimateDate ? new Date(est.estimateDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]);
+    const loadedDate = est.estimateDate ? new Date(est.estimateDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
+    setEstimateDate(loadedDate);
+    setValidUntil(
+      est.validUntil
+        ? new Date(est.validUntil).toISOString().split('T')[0]
+        : addDaysIso(loadedDate, 15)
+    );
     setCustomerId(est.customerId?._id || est.customerId || '');
     setCustomerName(est.customerSnapshot?.name || '');
     setCustomerPhone(est.customerSnapshot?.mobile || '');
@@ -546,6 +565,7 @@ export default function EstimationBookDrawer() {
           estimateId,
           estimateNumber,
           estimateDate,
+          validUntil,
           customerId,
           customerName,
           customerPhone,
@@ -569,7 +589,7 @@ export default function EstimationBookDrawer() {
       );
     } catch {}
   }, [
-    hydrated, estimateId, estimateNumber, estimateDate, customerId, customerName,
+    hydrated, estimateId, estimateNumber, estimateDate, validUntil, customerId, customerName,
     customerPhone, customerAddress, customerGstin, notes, curtainRows, romanRows, blindsRows,
     mattressRows, curtainSettings, curtainExtras, romanSettings, romanExtras, blindsSettings, blindsExtras, mattressSettings,
     convertedQuotationId, convertedQuotationNumber,
@@ -618,7 +638,9 @@ export default function EstimationBookDrawer() {
   const handleResetNew = async () => {
     setEstimateId(null);
     setEditingEstimateId(null);
-    setEstimateDate(new Date().toISOString().split('T')[0]);
+    const today = new Date().toISOString().split('T')[0];
+    setEstimateDate(today);
+    setValidUntil(addDaysIso(today, 15));
     setCustomerId('');
     setCustomerName('');
     setCustomerPhone('');
@@ -692,6 +714,7 @@ export default function EstimationBookDrawer() {
   const buildServerPayload = () => ({
     estimateNumber: estimateNumber.trim() || undefined,
     estimateDate,
+    validUntil: validUntil || undefined,
     customerId: customerId || undefined,
     customerSnapshot: {
       name: customerName.trim() || 'Walk-in Customer',
@@ -777,7 +800,12 @@ export default function EstimationBookDrawer() {
   });
 
   const handleSaveEstimate = async (silent = false): Promise<any | null> => {
-    if (curtainRows.length === 0 && blindsRows.length === 0 && mattressRows.length === 0) {
+    if (
+      curtainRows.length === 0 &&
+      romanRows.length === 0 &&
+      blindsRows.length === 0 &&
+      mattressRows.length === 0
+    ) {
       toast.error('Please add at least one measurement row');
       return null;
     }
@@ -830,6 +858,8 @@ export default function EstimationBookDrawer() {
       businessLogo: business?.logo,
       estimateNumber: estimateNumber || 'DRAFT',
       estimateDate,
+      validUntil,
+      status: estimateId ? 'Saved' : 'Draft',
       customerName: customerName || 'Walk-in Customer',
       customerPhone,
       customerAddress,
@@ -859,6 +889,7 @@ export default function EstimationBookDrawer() {
       businessName: business?.businessName || business?.name || 'BizERP',
       estimateNumber: estimateNumber || 'DRAFT',
       estimateDate,
+      validUntil,
       customerName: customerName || 'Customer',
       customerPhone,
       curtainRows: computedCurtains,
@@ -1179,6 +1210,17 @@ export default function EstimationBookDrawer() {
                 value={estimateDate}
                 onChange={(e) => setEstimateDate(e.target.value)}
                 className="px-2 py-1 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:border-indigo-400"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="text-slate-400 font-semibold">Valid Till:</span>
+              <input
+                type="date"
+                value={validUntil}
+                onChange={(e) => setValidUntil(e.target.value)}
+                className="px-2 py-1 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:border-indigo-400"
+                title="Estimation Valid Date"
               />
             </div>
 

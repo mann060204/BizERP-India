@@ -24,6 +24,8 @@ export interface EstimationPdfPayload {
   businessLogo?: string;
   estimateNumber: string;
   estimateDate: string;
+  validUntil?: string;
+  status?: string;
   customerName: string;
   customerPhone?: string;
   customerAddress?: string;
@@ -286,7 +288,7 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
 
   // ── 2. Split Meta Strip (Customer Detail + Estimate Details) ──────────────
   const metaTop = headerTop + headerHeight;
-  const metaHeight = 20;
+  const metaHeight = 24;
 
   doc.setDrawColor(...DARK_BORDER);
   doc.setLineWidth(0.45);
@@ -338,26 +340,25 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(...NAVY);
-  doc.text('ESTIMATE DETAILS', splitX + 3.5, metaTop + 5);
+  doc.text('ESTIMATE DETAILS', splitX + 3.5, metaTop + 4.8);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.6);
   doc.setTextColor(...BODY_TEXT);
-  const activeMargin =
-    payload.curtainSettings?.applyMarginInBackend === false
-      ? 0
-      : (payload.curtainSettings?.defaultHeightMargin ?? payload.curtainRows[0]?.heightMargin ?? 18);
-  const pannaModeLabel = payload.curtainSettings?.pannaMode === 'manual' ? 'Manual' : 'Auto (Width)';
 
-  doc.text(`Estimate No.   : ${payload.estimateNumber || 'DRAFT'}`, splitX + 3.5, metaTop + 9.5);
-  doc.text(`Estimate Date  : ${fmtDate(payload.estimateDate)}`, splitX + 3.5, metaTop + 13.5);
-  if (payload.curtainRows.length > 0) {
-    doc.text(
-      `Curtain Rules  : Panna ${pannaModeLabel} • +${activeMargin}" Margin`,
-      splitX + 3.5,
-      metaTop + 17.5
-    );
+  const estBaseDate = payload.estimateDate ? new Date(`${payload.estimateDate}T00:00:00`) : new Date();
+  const effectiveValidUntil =
+    payload.validUntil ||
+    (!Number.isNaN(estBaseDate.getTime())
+      ? new Date(estBaseDate.getTime() + 15 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+      : '');
+
+  doc.text(`Estimate No.   : ${payload.estimateNumber || 'DRAFT'}`, splitX + 3.5, metaTop + 9.2);
+  doc.text(`Estimate Date  : ${fmtDate(payload.estimateDate)}`, splitX + 3.5, metaTop + 13.1);
+  if (effectiveValidUntil) {
+    doc.text(`Valid Until    : ${fmtDate(effectiveValidUntil)}`, splitX + 3.5, metaTop + 17.0);
   }
+  doc.text(`Status         : ${payload.status || 'Saved'}`, splitX + 3.5, metaTop + 20.9);
 
   let y = metaTop + metaHeight + 4;
 
@@ -414,7 +415,7 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
     autoTable(doc, {
       ...billTableBase,
       startY: y,
-      head: [['Sr', 'Area / Room', 'Cloth / File & Sr No.', 'Height', 'Width', 'Panna', 'Total Mtrs', 'Rate/m', 'Fabric Amt']],
+      head: [['Sr', 'Area / Room', 'Cloth / File & Sr No.', 'Height', 'Width', 'Panna', 'Total Mtrs', 'Rate/Mtr', 'Fabric Amt']],
       body: payload.curtainRows.map((r, i) => [
         String(i + 1),
         r.areaName || `Room ${i + 1}`,
@@ -471,7 +472,7 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
       autoTable(doc, {
         ...billTableBase,
         startY: y,
-        head: [['Curtain Section Billing Breakdown', 'Calculation', 'Amount']],
+        head: [['Curtain Billing Breakdown', 'Calculation', 'Amount']],
         body: breakdownRows,
         foot: [['Curtain Section Grand Total', '', fmtCurrency(s.grandSectionTotal)]],
         columnStyles: {
@@ -537,7 +538,7 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
       const rRows: string[][] = [
         [
           '1. Roman Blinds Cloth Amount',
-          `${rs.totalPanna} Panna • ${rs.totalMeters.toFixed(2)} Mtrs (File & Sr No. wise)`,
+          `${rs.totalPanna} Panna • ${rs.totalMeters.toFixed(2)} Mtrs`,
           fmtCurrency(rs.clothAmount),
         ],
         [
@@ -652,7 +653,7 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
         autoTable(doc, {
           ...billTableBase,
           startY: y,
-          head: [['Blinds Section Billing Breakdown', 'Calculation', 'Amount']],
+          head: [['Blinds Billing Breakdown', 'Calculation', 'Amount']],
           body: bRows,
           foot: [['Blinds Section Grand Total', '', fmtCurrency(bs.grandSectionTotal)]],
           columnStyles: {
@@ -763,7 +764,7 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
   doc.setTextColor(...MUTED_TEXT);
   const notesText =
     payload.notes?.trim() ||
-    '1. This is a measurement & price estimation sheet, not a GST tax invoice.\n2. Final measurements will be confirmed before fabric cutting.';
+    '1. This is a measurement & price estimation sheet, not a GST tax invoice.\n2. Final site measurements will be confirmed before fabric cutting.';
   const noteLines = doc.splitTextToSize(notesText, leftW - 5);
   doc.text(noteLines.slice(0, 4), boxX + 2.5, y + 17.5);
 
@@ -855,6 +856,7 @@ export function buildEstimationWhatsAppUrl(payload: EstimationPdfPayload): strin
   const lines: string[] = [
     `*${payload.businessName || 'Estimate Book'}*`,
     `Estimate #: *${payload.estimateNumber || 'Draft'}* (${payload.estimateDate})`,
+    ...(payload.validUntil ? [`Valid Till: *${payload.validUntil}*`] : []),
     `Customer: *${payload.customerName || 'Customer'}*`,
     '',
   ];

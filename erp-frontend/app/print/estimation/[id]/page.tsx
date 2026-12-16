@@ -109,6 +109,12 @@ export default function PrintableEstimationPage() {
     .filter(Boolean)
     .join(', ');
 
+  const estDateObj = estimation.estimateDate ? new Date(estimation.estimateDate) : new Date();
+  const validUntilDateObj = estimation.validUntil
+    ? new Date(estimation.validUntil)
+    : new Date(estDateObj.getTime() + 15 * 24 * 60 * 60 * 1000);
+  const validUntilIso = validUntilDateObj.toISOString().split('T')[0];
+
   const handleDownloadBillPdf = async () => {
     await exportEstimationPDF({
       businessName: bizName,
@@ -118,9 +124,9 @@ export default function PrintableEstimationPage() {
       businessPan: business?.pan,
       businessLogo: business?.logo,
       estimateNumber: estimation.estimateNumber || 'DRAFT',
-      estimateDate: estimation.estimateDate
-        ? new Date(estimation.estimateDate).toISOString().split('T')[0]
-        : new Date().toISOString().split('T')[0],
+      estimateDate: estDateObj.toISOString().split('T')[0],
+      validUntil: validUntilIso,
+      status: estimation.status || 'Saved',
       customerName: estimation.customerSnapshot?.name || 'Walk-in Customer',
       customerPhone: estimation.customerSnapshot?.mobile,
       customerAddress: estimation.customerSnapshot?.address,
@@ -145,13 +151,6 @@ export default function PrintableEstimationPage() {
     toast.success('Estimate PDF downloaded');
   };
 
-  const activeMargin =
-    estimation.curtainSettings?.applyMarginInBackend === false
-      ? 0
-      : (estimation.curtainSettings?.defaultHeightMargin ?? 18);
-  const pannaModeLabel =
-    estimation.curtainSettings?.pannaMode === 'manual' ? 'Manual' : 'Auto (Width)';
-
   const installWindows =
     estimation.curtainSummary?.installationWindows ??
     estimation.curtainSummary?.autoInstallWindowsCount ??
@@ -160,6 +159,12 @@ export default function PrintableEstimationPage() {
     estimation.curtainSummary?.installationRatePerWindow ??
     estimation.curtainSummary?.installationCharge ??
     0;
+
+  let nextSectionNo = 1;
+  const curtainSectionNo = curtainItems.length > 0 ? nextSectionNo++ : 0;
+  const romanSectionNo = romanItems.length > 0 ? nextSectionNo++ : 0;
+  const blindsSectionNo = blindsItems.length > 0 ? nextSectionNo++ : 0;
+  const mattressSectionNo = mattressItems.length > 0 ? nextSectionNo++ : 0;
 
   return (
     <>
@@ -278,14 +283,8 @@ export default function PrintableEstimationPage() {
                       ? new Date(estimation.estimateDate).toLocaleDateString('en-GB')
                       : '-'}
                   </span>
-                  {curtainItems.length > 0 && (
-                    <>
-                      <span>Curtain Rules</span>
-                      <span>
-                        : Panna {pannaModeLabel} &bull; +{activeMargin}&quot; Margin
-                      </span>
-                    </>
-                  )}
+                  <span>Valid Until</span>
+                  <span>: {validUntilDateObj.toLocaleDateString('en-GB')}</span>
                   <span>Status</span>
                   <span>: {estimation.status || 'Saved'}</span>
                 </div>
@@ -299,11 +298,8 @@ export default function PrintableEstimationPage() {
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <h3 className="text-[11px] font-black uppercase tracking-wider text-blue-900">
-                      1. Curtain Estimate
+                      {curtainSectionNo}. Curtain Estimate
                     </h3>
-                    <span className="text-[9.5px] font-semibold text-gray-600">
-                      Backend Margin: +{activeMargin}&quot; &bull; 0.25m Round Up
-                    </span>
                   </div>
 
                   <table className="w-full border border-gray-800 text-[9.5px] border-collapse font-semibold text-gray-800">
@@ -421,16 +417,13 @@ export default function PrintableEstimationPage() {
               )}
 
               {/* 2. Blinds Estimate */}
-              {/* 2. Roman Blinds Estimate */}
+              {/* Roman Blinds Estimate */}
               {romanItems.length > 0 && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <h3 className="text-[11px] font-black uppercase tracking-wider text-blue-900">
-                      2. Roman Blinds Estimate
+                      {romanSectionNo}. Roman Blinds Estimate
                     </h3>
-                    <span className="text-[9.5px] font-semibold text-gray-600">
-                      Roman Margin: +{estimation.romanSettings?.romanMarginInches ?? 12}&quot; &bull; Min Area: {estimation.romanSettings?.defaultMinBillableSqFt ?? 12} Sq.Ft &bull; Stitching: ₹{estimation.romanSettings?.romanMakingRate ?? 120}/Sq.Ft
-                    </span>
                   </div>
                   <table className="w-full border border-gray-800 text-[9.5px] border-collapse font-semibold text-gray-800">
                     <thead>
@@ -531,16 +524,13 @@ export default function PrintableEstimationPage() {
                 </div>
               )}
 
-              {/* 3. Blinds Estimate (Sq.Ft Only) */}
+              {/* Blinds Estimate (Sq.Ft Only) */}
               {blindsItems.length > 0 && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <h3 className="text-[11px] font-black uppercase tracking-wider text-blue-900">
-                      {romanItems.length > 0 ? '3' : '2'}. Blinds Estimate
+                      {blindsSectionNo}. Blinds Estimate
                     </h3>
-                    <span className="text-[9.5px] font-semibold text-gray-600">
-                      Min Area: {estimation.blindsSettings?.defaultMinBillableSqFt ?? 12} Sq.Ft &bull; Roller / Zebra / Digital / Chip
-                    </span>
                   </div>
                   <table className="w-full border border-gray-800 text-[9.5px] border-collapse font-semibold text-gray-800">
                     <thead>
@@ -606,7 +596,7 @@ export default function PrintableEstimationPage() {
                         <tr>
                           <td className="border border-gray-800 px-2 py-1 font-bold">1. Roller / Zebra / Digital / Chip Blinds</td>
                           <td className="border border-gray-800 px-2 py-1 text-gray-600">
-                            {Number(estimation.blindsSummary.totalBillableSqFt || 0).toFixed(2)} Billable Sq.Ft
+                            {Number(estimation.blindsSummary.totalBillableSqFt || 0).toFixed(2)} Billable Sq.Ft (Min {estimation.blindsSettings?.defaultMinBillableSqFt ?? 12} Sq.Ft)
                           </td>
                           <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.blindsSummary.blindsSubtotal)}</td>
                         </tr>
@@ -640,7 +630,7 @@ export default function PrintableEstimationPage() {
               {mattressItems.length > 0 && (
                 <div>
                   <h3 className="text-[11px] font-black uppercase tracking-wider text-blue-900 mb-1">
-                    {1 + (romanItems.length > 0 ? 1 : 0) + (blindsItems.length > 0 ? 1 : 0) + (curtainItems.length > 0 ? 1 : 0)}. Mattress Estimate
+                    {mattressSectionNo}. Mattress Estimate
                   </h3>
                   <table className="w-full border border-gray-800 text-[9.5px] border-collapse font-semibold text-gray-800">
                     <thead>
@@ -705,23 +695,25 @@ export default function PrintableEstimationPage() {
                   <span>SUMMARY</span>
                   <span>AMOUNT</span>
                 </div>
-                <div className="flex justify-between border-b border-gray-300 px-2.5 py-1">
-                  <span>Curtains Section</span>
-                  <span>{fmtINR(estimation.curtainTotal)}</span>
-                </div>
-                {Number(estimation.romanTotal || 0) > 0 && (
+                {(Number(estimation.curtainTotal || 0) > 0 || curtainItems.length > 0) && (
+                  <div className="flex justify-between border-b border-gray-300 px-2.5 py-1">
+                    <span>Curtains Section</span>
+                    <span>{fmtINR(estimation.curtainTotal)}</span>
+                  </div>
+                )}
+                {(Number(estimation.romanTotal || 0) > 0 || romanItems.length > 0) && (
                   <div className="flex justify-between border-b border-gray-300 px-2.5 py-1">
                     <span>Roman Blinds Section</span>
                     <span>{fmtINR(estimation.romanTotal)}</span>
                   </div>
                 )}
-                {Number(estimation.blindsTotal || 0) > 0 && (
+                {(Number(estimation.blindsTotal || 0) > 0 || blindsItems.length > 0) && (
                   <div className="flex justify-between border-b border-gray-300 px-2.5 py-1">
                     <span>Blinds Section</span>
                     <span>{fmtINR(estimation.blindsTotal)}</span>
                   </div>
                 )}
-                {Number(estimation.mattressTotal || 0) > 0 && (
+                {(Number(estimation.mattressTotal || 0) > 0 || mattressItems.length > 0) && (
                   <div className="flex justify-between border-b border-gray-300 px-2.5 py-1">
                     <span>Mattress Section</span>
                     <span>{fmtINR(estimation.mattressTotal)}</span>

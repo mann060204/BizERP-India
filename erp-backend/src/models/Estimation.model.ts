@@ -81,6 +81,7 @@ export interface IEstimation extends Document {
   businessId: mongoose.Types.ObjectId;
   estimateNumber: string;
   estimateDate: Date;
+  validUntil?: Date;
   customerId?: mongoose.Types.ObjectId;
   customerSnapshot: {
     name: string;
@@ -275,6 +276,7 @@ const EstimationSchema = new Schema<IEstimation>(
     businessId: { type: Schema.Types.ObjectId, ref: 'Business', required: true, index: true },
     estimateNumber: { type: String, required: true, index: true },
     estimateDate: { type: Date, required: true, default: Date.now },
+    validUntil: { type: Date },
     customerId: { type: Schema.Types.ObjectId, ref: 'Customer', index: true },
     customerSnapshot: {
       name: { type: String, default: 'Walk-in Customer' },
