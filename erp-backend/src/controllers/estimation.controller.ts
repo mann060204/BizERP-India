@@ -291,9 +291,10 @@ export const convertEstimationToQuotation = async (req: AuthRequest, res: Respon
       if (c.totalAmount <= 0 && c.totalMeters <= 0) continue;
       const roomLabel = c.areaName?.trim() || 'Curtain';
       if (c.fabricAmount > 0 || c.totalMeters > 0) {
+        const clothPart = c.clothInfo?.trim() ? ` | ${c.clothInfo.trim()}` : '';
         lineItems.push({
           productName: `${roomLabel} — Curtain Fabric`,
-          description: `Size: ${c.height} ${c.heightUnit} × ${c.width} ${c.widthUnit} | ${c.numberOfPana} Panna | Cut Ht: ${c.cutHeightMeters.toFixed(2)} m (+${c.heightMargin}" margin)`,
+          description: `Size: ${c.height} ${c.heightUnit} × ${c.width} ${c.widthUnit}${clothPart} | ${c.numberOfPana} Panna | Cut Ht: ${c.cutHeightMeters.toFixed(2)} m (+${c.heightMargin}" margin)`,
           quantity: Number(c.totalMeters.toFixed(2)) || 1,
           unit: 'Mtr',
           rate: c.ratePerMeter,

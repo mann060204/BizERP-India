@@ -4,6 +4,7 @@ import { EstimationUnit } from '../utils/estimationCalculator';
 export interface IEstimationCurtainItem {
   id?: string;
   areaName: string;
+  clothInfo?: string;
   height: number;
   heightUnit: EstimationUnit;
   width: number;
@@ -19,6 +20,7 @@ export interface IEstimationCurtainItem {
   cutHeightMeters: number;
   rawTotalMeters?: number;
   totalMeters: number;
+  roundedTrackFt?: number;
   ratePerMeter: number;
   stitchingPerPart: number;
   fabricAmount: number;
@@ -67,6 +69,9 @@ export interface IEstimation extends Document {
   };
   curtainSettings: {
     editableMargin: boolean;
+    pannaMode: 'auto' | 'manual';
+    autoTrackFt: boolean;
+    minTrackFt: number;
     applyMarginInBackend: boolean;
     defaultUnit: EstimationUnit;
     defaultPannoWidth: number;
@@ -82,6 +87,8 @@ export interface IEstimation extends Document {
     totalMeters: number;
     fabricCost: number;
     stitchingCost: number;
+    autoTrackFt?: number;
+    autoTrackParts?: number[];
     trackFeet: number;
     trackRatePerFt: number;
     trackCost: number;
@@ -123,6 +130,7 @@ const CurtainItemSchema = new Schema<IEstimationCurtainItem>(
   {
     id: String,
     areaName: { type: String, default: '' },
+    clothInfo: { type: String, default: '' },
     height: { type: Number, default: 0, min: 0 },
     heightUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
     width: { type: Number, default: 0, min: 0 },
@@ -138,6 +146,7 @@ const CurtainItemSchema = new Schema<IEstimationCurtainItem>(
     cutHeightMeters: { type: Number, default: 0, min: 0 },
     rawTotalMeters: { type: Number, default: 0, min: 0 },
     totalMeters: { type: Number, default: 0, min: 0 },
+    roundedTrackFt: { type: Number, default: 0, min: 0 },
     ratePerMeter: { type: Number, default: 0, min: 0 },
     stitchingPerPart: { type: Number, default: 0, min: 0 },
     fabricAmount: { type: Number, default: 0, min: 0 },
@@ -151,6 +160,7 @@ const BlindsItemSchema = new Schema<IEstimationBlindsItem>(
   {
     id: String,
     areaName: { type: String, default: '' },
+    clothInfo: { type: String, default: '' },
     height: { type: Number, default: 0, min: 0 },
     heightUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'ft' },
     width: { type: Number, default: 0, min: 0 },
@@ -195,6 +205,9 @@ const EstimationSchema = new Schema<IEstimation>(
     },
     curtainSettings: {
       editableMargin: { type: Boolean, default: true },
+      pannaMode: { type: String, enum: ['auto', 'manual'], default: 'auto' },
+      autoTrackFt: { type: Boolean, default: true },
+      minTrackFt: { type: Number, default: 4 },
       applyMarginInBackend: { type: Boolean, default: true },
       defaultUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
       defaultPannoWidth: { type: Number, default: 48 },
@@ -210,6 +223,8 @@ const EstimationSchema = new Schema<IEstimation>(
       totalMeters: { type: Number, default: 0 },
       fabricCost: { type: Number, default: 0 },
       stitchingCost: { type: Number, default: 0 },
+      autoTrackFt: { type: Number, default: 0 },
+      autoTrackParts: [{ type: Number }],
       trackFeet: { type: Number, default: 12 },
       trackRatePerFt: { type: Number, default: 160 },
       trackCost: { type: Number, default: 0 },

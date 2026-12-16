@@ -35,6 +35,9 @@ const makeId = () => Math.random().toString(36).slice(2, 10);
 
 const DEFAULT_CURTAIN_SETTINGS: CurtainSettings = {
   editableMargin: true,
+  pannaMode: 'auto',
+  autoTrackFt: true,
+  minTrackFt: 4,
   applyMarginInBackend: true,
   defaultUnit: 'inch',
   defaultPannoWidth: 48,
@@ -47,7 +50,7 @@ const DEFAULT_CURTAIN_SETTINGS: CurtainSettings = {
 };
 
 const DEFAULT_CURTAIN_EXTRAS: CurtainSectionExtras = {
-  trackFeet: 12,
+  trackFeet: 28,
   trackRatePerFt: 160,
   installationCharge: 500,
   extraWorkCharge: 0,
@@ -115,25 +118,39 @@ export default function EstimationBookDrawer() {
   const [curtainRows, setCurtainRows] = useState<CurtainRowInput[]>(() => [
     {
       id: makeId(),
-      areaName: 'Living Room',
-      height: 96,
+      areaName: 'Hall (Main)',
+      clothInfo: 'File #104 - Sr. 12 (Main)',
+      height: 108,
       heightUnit: 'inch',
-      width: 120,
+      width: 110,
       widthUnit: 'inch',
-      panna: 4,
-      isManualPana: true,
-      manualPana: 4,
+      panna: 6,
+      manualPana: 6,
+      ratePerMeter: 450,
     },
     {
       id: makeId(),
-      areaName: 'Master Bedroom',
-      height: 84,
+      areaName: 'Hall (Sheer)',
+      clothInfo: 'File #201 - Sr. 05 (Sheer)',
+      height: 108,
       heightUnit: 'inch',
-      width: 72,
+      width: 110,
       widthUnit: 'inch',
-      panna: 2,
-      isManualPana: true,
-      manualPana: 2,
+      panna: 6,
+      manualPana: 6,
+      ratePerMeter: 320,
+    },
+    {
+      id: makeId(),
+      areaName: 'Parents Room',
+      clothInfo: 'File #108 - Sr. 19',
+      height: 91,
+      heightUnit: 'inch',
+      width: 91,
+      widthUnit: 'inch',
+      panna: 5,
+      manualPana: 5,
+      ratePerMeter: 380,
     },
   ]);
 
@@ -380,13 +397,14 @@ export default function EstimationBookDrawer() {
       {
         id: makeId(),
         areaName: '',
+        clothInfo: '',
         height: 0,
         heightUnit: curtainSettings.defaultUnit,
         width: 0,
         widthUnit: curtainSettings.defaultUnit,
         panna: 0,
-        isManualPana: true,
         manualPana: 0,
+        ratePerMeter: curtainSettings.defaultRatePerMeter,
       },
     ]);
     setBlindsRows([]);
@@ -434,7 +452,9 @@ export default function EstimationBookDrawer() {
     curtainSettings,
     curtainSummary: {
       ...curtainSummary,
-      trackFeet: Number(curtainExtras.trackFeet || 0),
+      trackFeet: curtainSettings.autoTrackFt
+        ? curtainSummary.trackFeet
+        : Number(curtainExtras.trackFeet || 0),
       trackRatePerFt: Number(curtainExtras.trackRatePerFt || 0),
       installationCharge: Number(curtainExtras.installationCharge || 0),
       extraWorkCharge: Number(curtainExtras.extraWorkCharge || 0),
@@ -446,13 +466,18 @@ export default function EstimationBookDrawer() {
       const pannaVal = Number(r.panna ?? r.manualPana ?? 0);
       return {
         ...r,
+        clothInfo: r.clothInfo || '',
         height: Number(r.height || 0),
         width: Number(r.width || 0),
         panna: pannaVal,
-        isManualPana: true,
+        isManualPana: curtainSettings.pannaMode === 'manual',
         manualPana: pannaVal,
         heightMargin: curtainSettings.applyMarginInBackend ? curtainSettings.defaultHeightMargin : 0,
-        ratePerMeter: curtainSettings.defaultRatePerMeter,
+        ratePerMeter: Number(
+          r.ratePerMeter !== undefined && r.ratePerMeter !== ''
+            ? r.ratePerMeter
+            : curtainSettings.defaultRatePerMeter
+        ),
         stitchingPerPart: curtainSettings.defaultStitchingPerPart,
       };
     }),
@@ -920,13 +945,14 @@ export default function EstimationBookDrawer() {
                   {
                     id: makeId(),
                     areaName: `Room ${prev.length + 1}`,
+                    clothInfo: '',
                     height: 0,
                     heightUnit: curtainSettings.defaultUnit,
                     width: 0,
                     widthUnit: curtainSettings.defaultUnit,
-                    panna: 2,
-                    isManualPana: true,
-                    manualPana: 2,
+                    panna: 0,
+                    manualPana: 0,
+                    ratePerMeter: curtainSettings.defaultRatePerMeter,
                   },
                 ])
               }

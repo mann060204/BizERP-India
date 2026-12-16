@@ -130,12 +130,15 @@ export default function PrintableEstimationPage() {
               <table className="w-full border border-slate-300 text-[10px] border-collapse">
                 <thead>
                   <tr className="bg-slate-100 text-slate-700 font-bold">
-                    <th className="border border-slate-300 px-2 py-1.5 text-center w-10">Sr</th>
+                    <th className="border border-slate-300 px-2 py-1.5 text-center w-9">Sr</th>
                     <th className="border border-slate-300 px-2 py-1.5 text-left">Area / Room</th>
+                    <th className="border border-slate-300 px-2 py-1.5 text-left">Cloth / File &amp; Sr No.</th>
                     <th className="border border-slate-300 px-2 py-1.5 text-center">Height</th>
                     <th className="border border-slate-300 px-2 py-1.5 text-center">Width</th>
                     <th className="border border-slate-300 px-2 py-1.5 text-center">Panna</th>
                     <th className="border border-slate-300 px-2 py-1.5 text-right">Total Mtrs</th>
+                    <th className="border border-slate-300 px-2 py-1.5 text-right">Rate/Mtr</th>
+                    <th className="border border-slate-300 px-2 py-1.5 text-right">Fabric Amt</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -143,21 +146,28 @@ export default function PrintableEstimationPage() {
                     <tr key={i}>
                       <td className="border border-slate-300 px-2 py-1 text-center">{i + 1}</td>
                       <td className="border border-slate-300 px-2 py-1 font-semibold">{r.areaName || '-'}</td>
+                      <td className="border border-slate-300 px-2 py-1 text-slate-600">{r.clothInfo || '-'}</td>
                       <td className="border border-slate-300 px-2 py-1 text-center">{r.height} {r.heightUnit}</td>
                       <td className="border border-slate-300 px-2 py-1 text-center">{r.width} {r.widthUnit}</td>
                       <td className="border border-slate-300 px-2 py-1 text-center font-bold">{r.numberOfPana ?? r.panna ?? 0}</td>
                       <td className="border border-slate-300 px-2 py-1 text-right font-bold">{Number(r.totalMeters || 0).toFixed(2)} Mtr</td>
+                      <td className="border border-slate-300 px-2 py-1 text-right">₹{Number(r.ratePerMeter || 0)}</td>
+                      <td className="border border-slate-300 px-2 py-1 text-right font-bold">{fmtINR(r.fabricAmount)}</td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
                   <tr className="bg-slate-50 font-bold">
-                    <td colSpan={4} className="border border-slate-300 px-2 py-1.5 text-right">All Totals</td>
+                    <td colSpan={5} className="border border-slate-300 px-2 py-1.5 text-right">All Totals</td>
                     <td className="border border-slate-300 px-2 py-1.5 text-center">
                       {estimation.curtainSummary?.totalPanna ?? curtainItems.reduce((s, r) => s + Number(r.numberOfPana ?? r.panna ?? 0), 0)} Panna
                     </td>
                     <td className="border border-slate-300 px-2 py-1.5 text-right">
                       {Number(estimation.curtainSummary?.totalMeters ?? curtainItems.reduce((s, r) => s + Number(r.totalMeters || 0), 0)).toFixed(2)} Mtrs
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5" />
+                    <td className="border border-slate-300 px-2 py-1.5 text-right">
+                      {fmtINR(estimation.curtainSummary?.fabricCost ?? curtainItems.reduce((s, r) => s + Number(r.fabricAmount || 0), 0))}
                     </td>
                   </tr>
                 </tfoot>
@@ -175,9 +185,9 @@ export default function PrintableEstimationPage() {
                   </thead>
                   <tbody>
                     <tr>
-                      <td className="border border-slate-300 px-2 py-1 font-semibold">1. Fabric Cost</td>
+                      <td className="border border-slate-300 px-2 py-1 font-semibold">1. Total Fabric Cost (Room-Wise Sum)</td>
                       <td className="border border-slate-300 px-2 py-1 text-slate-600">
-                        {Number(estimation.curtainSummary.totalMeters || 0).toFixed(2)} Mtrs &times; ₹{estimation.curtainSettings?.defaultRatePerMeter ?? 0}/Mtr
+                        Total {Number(estimation.curtainSummary.totalMeters || 0).toFixed(2)} Mtrs across all rooms
                       </td>
                       <td className="border border-slate-300 px-2 py-1 text-right font-semibold">{fmtINR(estimation.curtainSummary.fabricCost)}</td>
                     </tr>

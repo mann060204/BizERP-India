@@ -102,22 +102,27 @@ export function exportEstimationPDF(payload: EstimationPdfPayload) {
 
     autoTable(doc, {
       startY: y,
-      head: [['Sr', 'Area / Room', 'Height', 'Width', 'Panna', 'Total Mtrs']],
+      head: [['Sr', 'Area / Room', 'Cloth / File & Sr No.', 'Height', 'Width', 'Panna', 'Total Mtrs', 'Rate/m', 'Fabric Amt']],
       body: payload.curtainRows.map((r, i) => [
         String(i + 1),
         r.areaName || `Room ${i + 1}`,
+        r.clothInfo || '-',
         `${r.height} ${r.heightUnit}`,
         `${r.width} ${r.widthUnit}`,
         String(r.numberOfPana),
         `${r.totalMeters.toFixed(2)} Mtr`,
+        `Rs. ${Number(r.ratePerMeter || 0).toFixed(0)}`,
+        fmtCurrency(r.fabricAmount),
       ]),
       foot: [[
-        '', 'All Totals', '', '',
+        '', 'All Totals', '', '', '',
         `${totalPanna} Panna`,
         `${totalMtrs.toFixed(2)} Mtrs`,
+        '',
+        fmtCurrency(payload.curtainSummary?.fabricCost ?? payload.curtainRows.reduce((s, r) => s + r.fabricAmount, 0)),
       ]],
       theme: 'grid',
-      styles: { fontSize: 8, cellPadding: 2 },
+      styles: { fontSize: 7.5, cellPadding: 1.8 },
       headStyles: { fillColor: [30, 41, 59], textColor: 255 },
       footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold' },
       margin: { left: 14, right: 14 },
@@ -126,10 +131,9 @@ export function exportEstimationPDF(payload: EstimationPdfPayload) {
 
     if (payload.curtainSummary) {
       const s = payload.curtainSummary;
-      const fabricRate = payload.curtainSettings?.defaultRatePerMeter ?? 0;
       const stitchingRate = payload.curtainSettings?.defaultStitchingPerPart ?? 0;
       const breakdownRows: string[][] = [
-        ['1. Fabric Cost', `${s.totalMeters.toFixed(2)} Mtrs x Rs. ${fabricRate}/Mtr`, fmtCurrency(s.fabricCost)],
+        ['1. Total Fabric Cost (Room-Wise Sum)', `Total ${s.totalMeters.toFixed(2)} Mtrs across all rooms`, fmtCurrency(s.fabricCost)],
         ['2. Stitching Cost (Panna-Wise)', `${s.totalPanna} Panna x Rs. ${stitchingRate}/Panna`, fmtCurrency(s.stitchingCost)],
       ];
       if (s.trackCost > 0 || s.trackFeet > 0) {
@@ -265,8 +269,9 @@ export function buildEstimationWhatsAppUrl(payload: EstimationPdfPayload): strin
   if (payload.curtainRows.length > 0) {
     lines.push('*Curtain Estimate:*');
     payload.curtainRows.forEach((r, idx) => {
+      const clothPart = r.clothInfo ? ` [${r.clothInfo}]` : '';
       lines.push(
-        `${idx + 1}. ${r.areaName || 'Room'} (${r.height}${r.heightUnit} × ${r.width}${r.widthUnit}) — ${r.numberOfPana} Panna, ${r.totalMeters.toFixed(2)} Mtr`
+        `${idx + 1}. ${r.areaName || 'Room'}${clothPart} (${r.height}${r.heightUnit} × ${r.width}${r.widthUnit}) — ${r.numberOfPana} Panna, ${r.totalMeters.toFixed(2)} Mtr × ₹${r.ratePerMeter} = ₹${r.fabricAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
       );
     });
     if (payload.curtainSummary) {

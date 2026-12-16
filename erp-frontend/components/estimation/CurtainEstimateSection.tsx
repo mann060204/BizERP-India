@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import {
+  CurtainPannaMode,
   CurtainRowComputed,
   CurtainRowInput,
   CurtainSectionExtras,
@@ -10,7 +11,7 @@ import {
   EstimationUnit,
   ESTIMATION_UNITS,
   formatConversionPreview,
-  toInches,
+  formatPannaSplit,
 } from '../../lib/estimationCalculator';
 import {
   SlidersHorizontal,
@@ -63,11 +64,16 @@ export default function CurtainEstimateSection({
   const activeMargin = settings.applyMarginInBackend
     ? Math.max(0, Number(settings.defaultHeightMargin || 0))
     : 0;
+  const isAutoPanna = settings.pannaMode === 'auto';
+
+  const handlePannaModeChange = (mode: CurtainPannaMode) => {
+    onUpdateSettings({ ...settings, pannaMode: mode });
+  };
 
   return (
     <section className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
       {/* Section Header */}
-      <div className="px-4 py-3 bg-[#f3ead8]/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
+      <div className="px-4 py-3 bg-[#f3ead8]/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
           <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
             CURTAIN ESTIMATE
@@ -95,6 +101,14 @@ export default function CurtainEstimateSection({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-orange-50 border border-orange-200 text-orange-800 text-[11px] font-semibold">
+            <span className="w-2 h-2 rounded-full bg-orange-600" />
+            <span>
+              Panna Mode:{' '}
+              <strong>{isAutoPanna ? 'Automatic (Width)' : 'Manual Entry'}</strong>
+            </span>
+          </div>
+
           <div
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
               settings.applyMarginInBackend
@@ -127,79 +141,113 @@ export default function CurtainEstimateSection({
         </div>
       </div>
 
-      {/* Simplified Curtain Table */}
+      {/* Curtain Table */}
       <div className="overflow-x-auto">
         <table className="w-full text-xs border-collapse">
           <thead>
-            <tr className="bg-slate-50/90 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-600">
-              <th className="py-2.5 px-3 w-11 text-center">Sr.</th>
-              <th className="py-2.5 px-3 text-left min-w-[165px]">Area / Room</th>
-              <th className="py-2.5 px-3 text-left min-w-[175px]">
+            <tr className="bg-[#faf6ef] border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+              <th className="py-2.5 px-2.5 w-10 text-center">Sr.</th>
+              <th className="py-2.5 px-2.5 text-left min-w-[140px]">Area / Room</th>
+              <th className="py-2.5 px-2.5 text-left min-w-[155px]">
+                Cloth / File &amp; Sr No.
+                <span className="block text-[9px] font-normal text-slate-400 normal-case">
+                  (Main / Sheer, File &amp; Design #)
+                </span>
+              </th>
+              <th className="py-2.5 px-2.5 text-left min-w-[145px]">
                 Height
                 <span className="block text-[9px] font-normal text-slate-400 normal-case">
                   (+{activeMargin}&quot; margin in backend)
                 </span>
               </th>
-              <th className="py-2.5 px-3 text-left min-w-[160px]">
+              <th className="py-2.5 px-2.5 text-left min-w-[145px]">
                 Width
                 <span className="block text-[9px] font-normal text-slate-400 normal-case">
-                  (Reference size)
+                  (Counts Auto Panna &amp; Track)
                 </span>
               </th>
-              <th className="py-2.5 px-3 w-32 text-center">
+              <th className="py-2.5 px-2.5 w-28 text-center">
                 Panna
                 <span className="block text-[9px] font-normal text-orange-600 normal-case">
-                  (Manual Panels)
+                  {isAutoPanna ? '(Auto from Width)' : '(Manual Count)'}
                 </span>
               </th>
-              <th className="py-2.5 px-3 w-40 text-right">
+              <th className="py-2.5 px-2.5 w-28 text-right">
                 Total Mtrs
                 <span className="block text-[9px] font-normal text-orange-600 normal-case">
-                  Round Up (+0.25 m step)
+                  Round Up (+0.25m)
                 </span>
               </th>
-              <th className="py-2.5 px-3 w-20 text-center">Action</th>
+              <th className="py-2.5 px-2.5 w-28 text-right">
+                Rate / Mtr
+                <span className="block text-[9px] font-normal text-slate-400 normal-case">
+                  (₹ / Mtr)
+                </span>
+              </th>
+              <th className="py-2.5 px-2.5 w-28 text-right">
+                Fabric Amt
+                <span className="block text-[9px] font-normal text-slate-400 normal-case">
+                  (Mtrs &times; Rate)
+                </span>
+              </th>
+              <th className="py-2.5 px-2.5 w-16 text-center">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map((r, idx) => {
               const disabled = !!r.isLocked;
-              const widthFeet = toInches(r.width, r.widthUnit) / 12;
 
               return (
                 <tr
                   key={r.id}
-                  className={`hover:bg-slate-50/60 transition ${disabled ? 'bg-slate-50/40' : ''}`}
+                  className={`hover:bg-[#fdfaf5] transition-colors ${
+                    disabled ? 'bg-slate-50/40' : ''
+                  }`}
                 >
-                  <td className="py-2.5 px-3 text-center font-bold text-slate-500">{idx + 1}</td>
+                  <td className="py-2.5 px-2.5 text-center font-bold text-slate-500">
+                    {idx + 1}
+                  </td>
 
                   {/* Area / Room */}
-                  <td className="py-2.5 px-3">
+                  <td className="py-2.5 px-2.5">
                     <input
                       type="text"
                       disabled={disabled}
                       value={r.areaName}
                       onChange={(e) => onUpdateRow(r.id, { areaName: e.target.value })}
-                      placeholder="Living Room"
-                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white disabled:bg-transparent disabled:border-transparent font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500"
+                      placeholder="e.g. Hall, Bedroom"
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white disabled:bg-transparent disabled:border-transparent font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500"
+                    />
+                  </td>
+
+                  {/* Cloth / File & Sr No. */}
+                  <td className="py-2.5 px-2.5">
+                    <input
+                      type="text"
+                      disabled={disabled}
+                      value={r.clothInfo || ''}
+                      onChange={(e) => onUpdateRow(r.id, { clothInfo: e.target.value })}
+                      placeholder="File # / Sr. No. / Cloth"
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white disabled:bg-transparent disabled:border-transparent font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500"
                     />
                   </td>
 
                   {/* Height + Unit */}
-                  <td className="py-2.5 px-3">
+                  <td className="py-2.5 px-2.5">
                     <div className="flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-orange-500/30 focus-within:border-orange-500">
                       <input
                         type="number"
                         min={0}
-                        step="any"
+                        step="0.5"
                         disabled={disabled}
                         value={r.height}
                         onChange={(e) =>
                           onUpdateRow(r.id, {
-                            height: e.target.value === '' ? '' : Math.max(0, Number(e.target.value)),
+                            height:
+                              e.target.value === '' ? '' : Math.max(0, Number(e.target.value)),
                           })
                         }
-                        className="w-20 px-2 py-1.5 text-xs font-bold text-slate-900 bg-transparent focus:outline-none"
+                        className="w-16 px-2 py-1.5 text-xs font-bold text-slate-900 bg-transparent focus:outline-none"
                       />
                       <select
                         disabled={disabled}
@@ -207,7 +255,7 @@ export default function CurtainEstimateSection({
                         onChange={(e) =>
                           onUpdateRow(r.id, { heightUnit: e.target.value as EstimationUnit })
                         }
-                        className="bg-slate-50 border-l border-slate-200 px-2 py-1.5 text-[11px] font-semibold text-slate-700 focus:outline-none cursor-pointer"
+                        className="bg-slate-50 border-l border-slate-200 px-1.5 py-1.5 text-[11px] font-semibold text-slate-700 focus:outline-none cursor-pointer"
                       >
                         {ESTIMATION_UNITS.map((u) => (
                           <option key={u.value} value={u.value}>
@@ -220,27 +268,26 @@ export default function CurtainEstimateSection({
                       className="text-[10px] text-slate-400 mt-1 truncate"
                       title={formatConversionPreview(r.height, r.heightUnit)}
                     >
-                      {Number(r.height || 0) > 0
-                        ? `${r.heightInches.toFixed(1)}" + ${activeMargin}" = ${r.effectiveHeightInches.toFixed(1)}" (${r.metersPerPanna.toFixed(2)}m/panna)`
-                        : 'Enter height'}
+                      {r.heightInches.toFixed(1)}&quot; (+{activeMargin}&quot; margin)
                     </p>
                   </td>
 
                   {/* Width + Unit */}
-                  <td className="py-2.5 px-3">
+                  <td className="py-2.5 px-2.5">
                     <div className="flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-orange-500/30 focus-within:border-orange-500">
                       <input
                         type="number"
                         min={0}
-                        step="any"
+                        step="0.5"
                         disabled={disabled}
                         value={r.width}
                         onChange={(e) =>
                           onUpdateRow(r.id, {
-                            width: e.target.value === '' ? '' : Math.max(0, Number(e.target.value)),
+                            width:
+                              e.target.value === '' ? '' : Math.max(0, Number(e.target.value)),
                           })
                         }
-                        className="w-20 px-2 py-1.5 text-xs font-bold text-slate-900 bg-transparent focus:outline-none"
+                        className="w-16 px-2 py-1.5 text-xs font-bold text-slate-900 bg-transparent focus:outline-none"
                       />
                       <select
                         disabled={disabled}
@@ -248,7 +295,7 @@ export default function CurtainEstimateSection({
                         onChange={(e) =>
                           onUpdateRow(r.id, { widthUnit: e.target.value as EstimationUnit })
                         }
-                        className="bg-slate-50 border-l border-slate-200 px-2 py-1.5 text-[11px] font-semibold text-slate-700 focus:outline-none cursor-pointer"
+                        className="bg-slate-50 border-l border-slate-200 px-1.5 py-1.5 text-[11px] font-semibold text-slate-700 focus:outline-none cursor-pointer"
                       >
                         {ESTIMATION_UNITS.map((u) => (
                           <option key={u.value} value={u.value}>
@@ -261,51 +308,92 @@ export default function CurtainEstimateSection({
                       className="text-[10px] text-slate-400 mt-1 truncate"
                       title={formatConversionPreview(r.width, r.widthUnit)}
                     >
-                      {widthFeet.toFixed(2)} ft
+                      {r.widthInches.toFixed(1)}&quot; (Track: {r.roundedTrackFt} ft)
                     </p>
                   </td>
 
-                  {/* Manual Panna */}
-                  <td className="py-2.5 px-3 text-center">
-                    <input
-                      type="number"
-                      min={0}
-                      step={1}
-                      disabled={disabled}
-                      value={r.panna}
-                      onChange={(e) => {
-                        const nextPanna =
-                          e.target.value === ''
-                            ? 0
-                            : Math.max(0, Math.round(Number(e.target.value) || 0));
-                        onUpdateRow(r.id, {
-                          panna: nextPanna,
-                          isManualPana: true,
-                          manualPana: nextPanna,
-                        });
-                      }}
-                      className="w-20 mx-auto px-2.5 py-1.5 rounded-lg bg-orange-50/70 border border-orange-200 text-xs font-extrabold text-center text-orange-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 disabled:opacity-70"
-                    />
+                  {/* Panna (Auto from Width OR Manual Entry) */}
+                  <td className="py-2.5 px-2.5 text-center">
+                    {isAutoPanna ? (
+                      <div className="px-2 py-1 rounded-lg bg-orange-50/80 border border-orange-200 text-center">
+                        <div className="text-xs font-extrabold text-orange-600">
+                          {r.numberOfPana} Panna
+                        </div>
+                        <div className="text-[10px] font-semibold text-slate-500">
+                          {formatPannaSplit(r.numberOfPana)}
+                        </div>
+                      </div>
+                    ) : (
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.5"
+                        disabled={disabled}
+                        value={r.panna}
+                        onChange={(e) => {
+                          const nextPanna =
+                            e.target.value === ''
+                              ? ''
+                              : Math.max(0, Number(e.target.value) || 0);
+                          onUpdateRow(r.id, {
+                            panna: nextPanna,
+                            isManualPana: true,
+                            manualPana: nextPanna,
+                          });
+                        }}
+                        className="w-20 mx-auto block px-2 py-1.5 rounded-lg border border-orange-200 bg-orange-50/60 focus:bg-white text-center text-xs font-extrabold text-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 disabled:opacity-70"
+                      />
+                    )}
                   </td>
 
-                  {/* Total Mtrs (Rounded up to 0.25 step) */}
-                  <td className="py-2.5 px-3 text-right">
-                    <span
+                  {/* Total Mtrs */}
+                  <td className="py-2.5 px-2.5 text-right">
+                    <div
                       title={`Exact raw: ${r.rawTotalMeters.toFixed(2)} Mtr (rounded up to 0.25m step)`}
-                      className="inline-block px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-extrabold text-slate-900 whitespace-nowrap"
+                      className="text-xs font-extrabold text-slate-900 whitespace-nowrap"
                     >
                       {r.totalMeters.toFixed(2)} Mtr
-                    </span>
-                    <div className="text-[10px] text-slate-400 mt-1">
+                    </div>
+                    <div className="text-[10px] font-medium text-slate-400">
                       {r.rawTotalMeters > 0
-                        ? `Exact: ${r.rawTotalMeters.toFixed(2)}m → +0.25 step`
-                        : '0.00m'}
+                        ? `Exact: ${r.rawTotalMeters.toFixed(2)}m`
+                        : '—'}
+                    </div>
+                  </td>
+
+                  {/* Room-Wise Rate / Mtr */}
+                  <td className="py-2.5 px-2.5 text-right">
+                    <div className="relative inline-block w-24">
+                      <span className="absolute left-2 top-1.5 text-[11px] font-bold text-slate-400">
+                        ₹
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        step="5"
+                        disabled={disabled}
+                        value={r.ratePerMeter}
+                        onChange={(e) =>
+                          onUpdateRow(r.id, {
+                            ratePerMeter:
+                              e.target.value === '' ? '' : Math.max(0, Number(e.target.value)),
+                          })
+                        }
+                        className="w-full pl-5 pr-2 py-1.5 rounded-lg border border-slate-200 bg-white disabled:bg-transparent text-right text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500"
+                      />
+                    </div>
+                  </td>
+
+                  {/* Row Fabric Amount */}
+                  <td className="py-2.5 px-2.5 text-right">
+                    <div className="text-xs font-extrabold text-emerald-700 whitespace-nowrap">
+                      {fmtINR(r.fabricAmount)}
                     </div>
                   </td>
 
                   {/* Actions */}
-                  <td className="py-2.5 px-3 text-center">
-                    <div className="inline-flex items-center gap-1">
+                  <td className="py-2.5 px-2.5 text-center">
+                    <div className="inline-flex items-center gap-0.5">
                       <button
                         type="button"
                         onClick={() => onUpdateRow(r.id, { isLocked: !r.isLocked })}
@@ -335,7 +423,7 @@ export default function CurtainEstimateSection({
             })}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-6 text-center text-slate-400 text-xs">
+                <td colSpan={10} className="px-4 py-6 text-center text-slate-400 text-xs">
                   No curtain rows added yet. Click &ldquo;+ Add Row&rdquo; to begin.
                 </td>
               </tr>
@@ -346,8 +434,8 @@ export default function CurtainEstimateSection({
 
       {/* Table Totals Footer Row */}
       <div className="bg-slate-50/80 border-t border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3 sm:gap-5">
+          <div className="flex items-center gap-1.5">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               All Total Panna:
             </span>
@@ -356,12 +444,21 @@ export default function CurtainEstimateSection({
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               All Total Fabric:
             </span>
             <span className="px-2.5 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-xs font-extrabold text-indigo-700">
               {summary.totalMeters.toFixed(2)} Mtrs
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Total Fabric Amt:
+            </span>
+            <span className="px-2.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-extrabold text-emerald-700">
+              {fmtINR(summary.fabricCost)}
             </span>
           </div>
         </div>
@@ -396,6 +493,18 @@ export default function CurtainEstimateSection({
 
             <div className="grid grid-cols-2 gap-2.5 text-xs">
               <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+                <span className="text-[11px] text-slate-500 block">Panna Calculation</span>
+                <span className="text-xs font-bold text-slate-900">
+                  {isAutoPanna ? 'Automatic (Width)' : 'Manual Entry'}
+                </span>
+                <span className="text-[10px] text-orange-600 block mt-0.5">
+                  {isAutoPanna
+                    ? '18" → 1P, 60" → 3P, 120" → 6P'
+                    : 'Editable count per room'}
+                </span>
+              </div>
+
+              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
                 <span className="text-[11px] text-slate-500 block">Backend Margin</span>
                 <span className="text-xs font-bold text-slate-900">
                   {settings.applyMarginInBackend ? `+${activeMargin} inches` : '0 inches (Off)'}
@@ -404,44 +513,27 @@ export default function CurtainEstimateSection({
                   Added before mtr conversion
                 </span>
               </div>
+
               <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
-                <span className="text-[11px] text-slate-500 block">Fabric Rate</span>
+                <span className="text-[11px] text-slate-500 block">Default Fabric Rate</span>
                 <span className="text-xs font-bold text-slate-900">
                   ₹{settings.defaultRatePerMeter} / Mtr
                 </span>
                 <span className="text-[10px] text-slate-500 block mt-0.5">
-                  Applied to Total Mtrs
+                  Editable room-wise in table
                 </span>
               </div>
-              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
-                <span className="text-[11px] text-slate-500 block">Stitching Rate</span>
-                <span className="text-xs font-bold text-slate-900">
-                  ₹{settings.defaultStitchingPerPart} / Panna
-                </span>
-                <span className="text-[10px] text-slate-500 block mt-0.5">
-                  Applied to Total Panna
-                </span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
-                <span className="text-[11px] text-slate-500 block">Track / Channel Rate</span>
-                <span className="text-xs font-bold text-slate-900">
-                  ₹{summary.trackRatePerFt} / Ft
-                </span>
-                <span className="text-[10px] text-slate-500 block mt-0.5">
-                  Editable Ft &times; Rate
-                </span>
-              </div>
-            </div>
 
-            <div className="p-2.5 rounded-lg bg-slate-900 text-slate-200 text-[11px] font-mono space-y-0.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400 font-sans font-semibold">
-                Backend Row Formula (0.25m Round Up):
-              </div>
-              <div className="text-sky-300">
-                rawMtrs = ((Height_in + {activeMargin}&quot;) &times; 0.0254) &times; Panna
-              </div>
-              <div className="text-emerald-400 font-semibold">
-                totalMtrs = Math.ceil(rawMtrs * 4) / 4
+              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+                <span className="text-[11px] text-slate-500 block">Stitching &amp; Track</span>
+                <span className="text-xs font-bold text-slate-900">
+                  ₹{settings.defaultStitchingPerPart}/P &bull; ₹{summary.trackRatePerFt}/Ft
+                </span>
+                <span className="text-[10px] text-slate-500 block mt-0.5">
+                  {settings.autoTrackFt
+                    ? `Track: Min ${settings.minTrackFt}ft + Round Up`
+                    : 'Track: Manual Ft'}
+                </span>
               </div>
             </div>
           </div>
@@ -458,13 +550,14 @@ export default function CurtainEstimateSection({
             </div>
 
             <div className="divide-y divide-slate-100 text-xs">
-              {/* 1. Fabric Cost */}
+              {/* 1. Total Fabric Cost (Room-Wise Sum) */}
               <div className="px-4 py-2.5 flex items-center justify-between gap-2">
                 <div>
-                  <div className="font-semibold text-slate-800">1. Fabric Cost</div>
+                  <div className="font-semibold text-slate-800">
+                    1. Total Fabric Cost (Room-Wise Sum)
+                  </div>
                   <div className="text-[11px] text-slate-500">
-                    <strong className="text-slate-700">{summary.totalMeters.toFixed(2)}</strong> Mtrs
-                    &times; ₹{settings.defaultRatePerMeter}/Mtr
+                    Total <strong className="text-slate-700">{summary.totalMeters.toFixed(2)}</strong> Mtrs across all rooms
                   </div>
                 </div>
                 <div className="font-bold text-slate-900">{fmtINR(summary.fabricCost)}</div>
@@ -487,20 +580,35 @@ export default function CurtainEstimateSection({
               {/* 3. Track / Channel */}
               <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-slate-50/50">
                 <div className="space-y-1">
-                  <div className="font-semibold text-slate-800">3. Track / Channel</div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-slate-800">3. Track / Channel</span>
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                        settings.autoTrackFt
+                          ? 'bg-orange-100 text-orange-800'
+                          : 'bg-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {settings.autoTrackFt
+                        ? `Auto (Width/12, Min ${settings.minTrackFt}ft, +Round)`
+                        : 'Manual Ft'}
+                    </span>
+                  </div>
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                     <div className="flex items-center gap-1">
                       <input
                         type="number"
                         min={0}
-                        step="0.5"
-                        value={extras.trackFeet}
-                        onChange={(e) =>
-                          onUpdateExtras({
-                            trackFeet:
-                              e.target.value === '' ? '' : Math.max(0, Number(e.target.value)),
-                          })
-                        }
+                        step="1"
+                        value={settings.autoTrackFt ? summary.autoTrackFt : extras.trackFeet}
+                        onChange={(e) => {
+                          const nextFt =
+                            e.target.value === '' ? '' : Math.max(0, Number(e.target.value));
+                          if (settings.autoTrackFt) {
+                            onUpdateSettings({ ...settings, autoTrackFt: false });
+                          }
+                          onUpdateExtras({ trackFeet: nextFt });
+                        }}
                         className="w-16 px-2 py-1 rounded-md border border-slate-300 bg-white font-bold text-slate-900 text-center focus:outline-none focus:border-orange-500"
                       />
                       <span className="text-slate-600 font-medium">ft</span>
@@ -525,6 +633,13 @@ export default function CurtainEstimateSection({
                       />
                       <span className="text-slate-600 font-medium">/ft</span>
                     </div>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {settings.autoTrackFt
+                      ? summary.autoTrackParts.length > 0
+                        ? `Row-wise track: ${summary.autoTrackParts.map((p) => `${p}ft`).join(' + ')} = ${summary.autoTrackFt} ft`
+                        : 'Enter row width to auto-count track ft'
+                      : 'Manual track feet entered (enable Auto in Settings)'}
                   </div>
                 </div>
                 <div className="font-bold text-slate-900">{fmtINR(summary.trackCost)}</div>
@@ -637,7 +752,7 @@ export default function CurtainEstimateSection({
                   Unit / Stitching &amp; Track Settings
                 </h3>
                 <p className="text-xs text-slate-600">
-                  Configure backend margin &amp; default section rates
+                  Configure backend margin, panna mode &amp; section rates
                 </p>
               </div>
               <button
@@ -651,6 +766,59 @@ export default function CurtainEstimateSection({
 
             {/* Drawer Body */}
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {/* Panna Calculation Mode Selector */}
+              <div className="p-4 rounded-xl bg-orange-50/70 border border-orange-200 space-y-2.5">
+                <div>
+                  <label className="text-xs font-bold text-slate-900 block">
+                    Panna Calculation Mode
+                  </label>
+                  <p className="text-[11px] text-slate-600">
+                    Choose whether Panna counts automatically from Width or is entered manually per room
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 bg-white p-1 rounded-lg border border-orange-200">
+                  <button
+                    type="button"
+                    onClick={() => handlePannaModeChange('auto')}
+                    className={`py-1.5 px-2.5 rounded-md text-xs font-bold transition ${
+                      isAutoPanna
+                        ? 'bg-orange-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Automatic (Width)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePannaModeChange('manual')}
+                    className={`py-1.5 px-2.5 rounded-md text-xs font-bold transition ${
+                      !isAutoPanna
+                        ? 'bg-orange-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Manual Entry
+                  </button>
+                </div>
+
+                <div
+                  className={`text-[11px] text-slate-700 bg-white/90 rounded-lg p-2.5 border border-orange-200/70 space-y-0.5 transition-opacity ${
+                    isAutoPanna ? '' : 'opacity-50'
+                  }`}
+                >
+                  <div className="font-bold text-orange-900">
+                    Width &rarr; Panna Slab Rules (in Inches):
+                  </div>
+                  <div>&bull; Up to 24&quot; (e.g. 18&quot;): <strong>1 Panna</strong></div>
+                  <div>&bull; 24&quot;+ to 42&quot; (e.g. 36&quot;): <strong>2 Panna</strong> (1.5 &rarr; 2)</div>
+                  <div>&bull; 42&quot;+ to 60&quot;: <strong>3 Panna</strong> (1.5 + 1.5)</div>
+                  <div>&bull; 60&quot;+ to 80&quot;: <strong>4 Panna</strong> (2 + 2)</div>
+                  <div>&bull; 80&quot;+ to 100&quot;: <strong>5 Panna</strong> (2.5 + 2.5)</div>
+                  <div>&bull; 100&quot;+ to 120&quot;: <strong>6 Panna</strong> (3 + 3) &bull; +1P per 20&quot; above</div>
+                </div>
+              </div>
+
               {/* Toggle Backend Margin */}
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between gap-3">
@@ -705,80 +873,138 @@ export default function CurtainEstimateSection({
                 </div>
               </div>
 
-              {/* Fabric Rate */}
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
-                  Default Fabric Rate (₹ / Mtr)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">₹</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={settings.defaultRatePerMeter}
-                    onChange={(e) =>
-                      onUpdateSettings({
-                        ...settings,
-                        defaultRatePerMeter: Math.max(0, Number(e.target.value) || 0),
-                      })
-                    }
-                    className="w-full pl-7 pr-14 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500"
-                  />
-                  <span className="absolute right-3 top-2 text-[11px] font-medium text-slate-400">
-                    / Mtr
-                  </span>
+              {/* Default Fabric Rate & Stitching Rate */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    Default Fabric Rate
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">₹</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={settings.defaultRatePerMeter}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          defaultRatePerMeter: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className="w-full pl-7 pr-11 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500"
+                    />
+                    <span className="absolute right-2.5 top-2 text-[11px] font-medium text-slate-400">
+                      /Mtr
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    Stitching Rate
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">₹</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={settings.defaultStitchingPerPart}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          defaultStitchingPerPart: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className="w-full pl-7 pr-12 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500"
+                    />
+                    <span className="absolute right-2 top-2 text-[11px] font-medium text-slate-400">
+                      /Panna
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              {/* Stitching Rate */}
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
-                  Default Stitching Rate (₹ / Panna)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">₹</span>
+              {/* Auto-Count Track Ft from Width */}
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <label
+                      htmlFor="toggleAutoTrack"
+                      className="text-xs font-bold text-slate-900 cursor-pointer"
+                    >
+                      Auto-Count Track Ft from Width
+                    </label>
+                    <p className="text-[11px] text-slate-500">
+                      Width &divide; 12&quot;, Min {settings.minTrackFt} ft per row, rounded UP (+)
+                    </p>
+                  </div>
                   <input
-                    type="number"
-                    min={0}
-                    value={settings.defaultStitchingPerPart}
+                    id="toggleAutoTrack"
+                    type="checkbox"
+                    checked={settings.autoTrackFt}
                     onChange={(e) =>
                       onUpdateSettings({
                         ...settings,
-                        defaultStitchingPerPart: Math.max(0, Number(e.target.value) || 0),
+                        autoTrackFt: e.target.checked,
                       })
                     }
-                    className="w-full pl-7 pr-16 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500"
+                    className="w-4 h-4 accent-orange-600 rounded cursor-pointer"
                   />
-                  <span className="absolute right-3 top-2 text-[11px] font-medium text-slate-400">
-                    / Panna
-                  </span>
                 </div>
-              </div>
 
-              {/* Track / Channel Rate */}
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
-                  Track / Channel Rate (₹ / Ft)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">₹</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={settings.defaultTrackRatePerFt}
-                    onChange={(e) => {
-                      const nextRate = Math.max(0, Number(e.target.value) || 0);
-                      onUpdateSettings({
-                        ...settings,
-                        defaultTrackRatePerFt: nextRate,
-                      });
-                      onUpdateExtras({ trackRatePerFt: nextRate });
-                    }}
-                    className="w-full pl-7 pr-12 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500"
-                  />
-                  <span className="absolute right-3 top-2 text-[11px] font-medium text-slate-400">
-                    / Ft
-                  </span>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                      Track Rate (₹ / Ft)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-2.5 top-2 text-xs font-bold text-slate-400">
+                        ₹
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={settings.defaultTrackRatePerFt}
+                        onChange={(e) => {
+                          const nextRate = Math.max(0, Number(e.target.value) || 0);
+                          onUpdateSettings({
+                            ...settings,
+                            defaultTrackRatePerFt: nextRate,
+                          });
+                          onUpdateExtras({ trackRatePerFt: nextRate });
+                        }}
+                        className="w-full pl-6 pr-9 py-2 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-900 focus:outline-none focus:border-orange-500"
+                      />
+                      <span className="absolute right-2.5 top-2 text-[11px] font-medium text-slate-400">
+                        /Ft
+                      </span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                      Min Track / Row (Ft)
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="number"
+                        min={1}
+                        step="0.5"
+                        disabled={!settings.autoTrackFt}
+                        value={settings.minTrackFt}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            ...settings,
+                            minTrackFt: Math.max(1, Number(e.target.value) || 4),
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-900 focus:outline-none focus:border-orange-500 disabled:bg-slate-100"
+                      />
+                      <span className="absolute right-2.5 top-2 text-[11px] font-medium text-slate-400">
+                        ft
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
 
