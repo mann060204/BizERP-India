@@ -72,6 +72,7 @@ export interface IEstimation extends Document {
     pannaMode: 'auto' | 'manual';
     autoTrackFt: boolean;
     minTrackFt: number;
+    autoInstallWindows: boolean;
     applyMarginInBackend: boolean;
     defaultUnit: EstimationUnit;
     defaultPannoWidth: number;
@@ -92,6 +93,9 @@ export interface IEstimation extends Document {
     trackFeet: number;
     trackRatePerFt: number;
     trackCost: number;
+    autoInstallWindowsCount?: number;
+    installationWindows?: number;
+    installationRatePerWindow?: number;
     installationCharge: number;
     extraWorkCharge: number;
     transportCharge: number;
@@ -208,6 +212,7 @@ const EstimationSchema = new Schema<IEstimation>(
       pannaMode: { type: String, enum: ['auto', 'manual'], default: 'auto' },
       autoTrackFt: { type: Boolean, default: true },
       minTrackFt: { type: Number, default: 4 },
+      autoInstallWindows: { type: Boolean, default: true },
       applyMarginInBackend: { type: Boolean, default: true },
       defaultUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
       defaultPannoWidth: { type: Number, default: 48 },
@@ -216,7 +221,7 @@ const EstimationSchema = new Schema<IEstimation>(
       defaultRatePerMeter: { type: Number, default: 380 },
       defaultStitchingPerPart: { type: Number, default: 250 },
       defaultTrackRatePerFt: { type: Number, default: 160 },
-      defaultInstallationCharge: { type: Number, default: 500 },
+      defaultInstallationCharge: { type: Number, default: 250 },
     },
     curtainSummary: {
       totalPanna: { type: Number, default: 0 },
@@ -228,7 +233,10 @@ const EstimationSchema = new Schema<IEstimation>(
       trackFeet: { type: Number, default: 12 },
       trackRatePerFt: { type: Number, default: 160 },
       trackCost: { type: Number, default: 0 },
-      installationCharge: { type: Number, default: 500 },
+      autoInstallWindowsCount: { type: Number, default: 0 },
+      installationWindows: { type: Number, default: 0 },
+      installationRatePerWindow: { type: Number, default: 250 },
+      installationCharge: { type: Number, default: 0 },
       extraWorkCharge: { type: Number, default: 0 },
       transportCharge: { type: Number, default: 0 },
       grandSectionTotal: { type: Number, default: 0 },

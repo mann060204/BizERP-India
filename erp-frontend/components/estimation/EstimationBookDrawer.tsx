@@ -20,6 +20,7 @@ import CurtainEstimateSection, { CurtainSettings } from './CurtainEstimateSectio
 import BlindsEstimateSection, { BlindsSettings } from './BlindsEstimateSection';
 import MattressEstimateSection, { MattressSettings } from './MattressEstimateSection';
 import { exportEstimationPDF, buildEstimationWhatsAppUrl } from '../../lib/estimationPdf';
+import { setCachedBusinessProfile } from '../../lib/report-export';
 import { customersApi, businessApi, estimationsApi } from '../../lib/erp-api';
 import QuickAddCustomerModal from '../modals/QuickAddCustomerModal';
 import toast from 'react-hot-toast';
@@ -38,6 +39,7 @@ const DEFAULT_CURTAIN_SETTINGS: CurtainSettings = {
   pannaMode: 'auto',
   autoTrackFt: true,
   minTrackFt: 4,
+  autoInstallWindows: true,
   applyMarginInBackend: true,
   defaultUnit: 'inch',
   defaultPannoWidth: 48,
@@ -46,13 +48,15 @@ const DEFAULT_CURTAIN_SETTINGS: CurtainSettings = {
   defaultRatePerMeter: 380,
   defaultStitchingPerPart: 250,
   defaultTrackRatePerFt: 160,
-  defaultInstallationCharge: 500,
+  defaultInstallationCharge: 250,
 };
 
 const DEFAULT_CURTAIN_EXTRAS: CurtainSectionExtras = {
   trackFeet: 28,
   trackRatePerFt: 160,
-  installationCharge: 500,
+  installationWindows: 3,
+  installationRatePerWindow: 250,
+  installationCharge: 750,
   extraWorkCharge: 0,
   transportCharge: 0,
 };
@@ -224,7 +228,14 @@ export default function EstimationBookDrawer() {
   // Load business, customers & next estimate number when opened
   useEffect(() => {
     if (mode === 'closed') return;
-    businessApi.getProfile().then((res) => setBusiness(res.data?.business || null)).catch(() => {});
+    businessApi
+      .getProfile()
+      .then((res) => {
+        const biz = res.data?.business || null;
+        setBusiness(biz);
+        if (biz) setCachedBusinessProfile(biz);
+      })
+      .catch(() => {});
     customersApi.list({ limit: 300 }).then((res) => setCustomers(res.data?.customers || [])).catch(() => {});
     if (!estimateId && !estimateNumber) {
       estimationsApi
@@ -278,6 +289,15 @@ export default function EstimationBookDrawer() {
           est.curtainSummary.trackRatePerFt ??
           est.curtainSettings?.defaultTrackRatePerFt ??
           DEFAULT_CURTAIN_EXTRAS.trackRatePerFt,
+        installationWindows:
+          est.curtainSummary.installationWindows ??
+          est.curtainSummary.autoInstallWindowsCount ??
+          1,
+        installationRatePerWindow:
+          est.curtainSummary.installationRatePerWindow ??
+          est.curtainSummary.installationCharge ??
+          est.curtainSettings?.defaultInstallationCharge ??
+          DEFAULT_CURTAIN_EXTRAS.installationRatePerWindow,
         installationCharge:
           est.curtainSummary.installationCharge ??
           est.curtainSettings?.defaultInstallationCharge ??
@@ -289,7 +309,9 @@ export default function EstimationBookDrawer() {
       setCurtainExtras({
         ...DEFAULT_CURTAIN_EXTRAS,
         trackFeet: 0,
-        installationCharge: est.curtainSettings?.defaultInstallationCharge ?? 0,
+        installationWindows: 0,
+        installationRatePerWindow: est.curtainSettings?.defaultInstallationCharge ?? 250,
+        installationCharge: 0,
       });
     }
     if (est.blindsSettings) setBlindsSettings({ ...DEFAULT_BLINDS_SETTINGS, ...est.blindsSettings });
@@ -391,7 +413,9 @@ export default function EstimationBookDrawer() {
     setCurtainExtras({
       ...DEFAULT_CURTAIN_EXTRAS,
       trackRatePerFt: curtainSettings.defaultTrackRatePerFt,
-      installationCharge: curtainSettings.defaultInstallationCharge,
+      installationWindows: 0,
+      installationRatePerWindow: curtainSettings.defaultInstallationCharge,
+      installationCharge: 0,
     });
     setCurtainRows([
       {
@@ -456,7 +480,13 @@ export default function EstimationBookDrawer() {
         ? curtainSummary.trackFeet
         : Number(curtainExtras.trackFeet || 0),
       trackRatePerFt: Number(curtainExtras.trackRatePerFt || 0),
-      installationCharge: Number(curtainExtras.installationCharge || 0),
+      installationWindows: curtainSettings.autoInstallWindows
+        ? curtainSummary.installationWindows
+        : Number(curtainExtras.installationWindows || 0),
+      installationRatePerWindow: Number(
+        curtainExtras.installationRatePerWindow ?? curtainSettings.defaultInstallationCharge ?? 0
+      ),
+      installationCharge: curtainSummary.installationCharge,
       extraWorkCharge: Number(curtainExtras.extraWorkCharge || 0),
       transportCharge: Number(curtainExtras.transportCharge || 0),
     },
@@ -530,20 +560,31 @@ export default function EstimationBookDrawer() {
       toast.success('Estimate saved — opening print view');
       window.open(`/print/estimation/${saved._id}`, '_blank');
     } else {
-      handleDownloadPdf();
+      await handleDownloadPdf();
     }
   };
 
-  const handleDownloadPdf = () => {
-    exportEstimationPDF({
+  const handleDownloadPdf = async () => {
+    await exportEstimationPDF({
       businessName: business?.businessName || business?.name || 'BizERP',
-      businessPhone: business?.mobile,
-      businessAddress: [business?.address?.street, business?.address?.city, business?.address?.state].filter(Boolean).join(', '),
+      businessPhone: business?.mobile || business?.phone,
+      businessAddress: [
+        business?.address?.street,
+        business?.address?.city,
+        business?.address?.state,
+        business?.address?.pinCode,
+      ]
+        .filter(Boolean)
+        .join(', '),
+      businessGstin: business?.gstin,
+      businessPan: business?.pan,
+      businessLogo: business?.logo,
       estimateNumber: estimateNumber || 'DRAFT',
       estimateDate,
       customerName: customerName || 'Walk-in Customer',
       customerPhone,
       customerAddress,
+      customerGstin,
       curtainRows: computedCurtains,
       curtainSettings,
       curtainSummary,
@@ -930,7 +971,7 @@ export default function EstimationBookDrawer() {
                 setCurtainExtras((prev) => ({
                   ...prev,
                   trackRatePerFt: DEFAULT_CURTAIN_SETTINGS.defaultTrackRatePerFt,
-                  installationCharge: DEFAULT_CURTAIN_SETTINGS.defaultInstallationCharge,
+                  installationRatePerWindow: DEFAULT_CURTAIN_SETTINGS.defaultInstallationCharge,
                 }));
                 toast.success('Curtain settings reset to defaults');
               }}

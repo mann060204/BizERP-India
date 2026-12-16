@@ -7,6 +7,7 @@ export interface CurtainSettingsInput {
   pannaMode?: CurtainPannaMode;
   autoTrackFt?: boolean;
   minTrackFt?: number;
+  autoInstallWindows?: boolean;
   applyMarginInBackend?: boolean;
   defaultUnit?: EstimationUnit;
   defaultPannoWidth?: number;
@@ -21,6 +22,8 @@ export interface CurtainSettingsInput {
 export interface CurtainSectionExtras {
   trackFeet?: number;
   trackRatePerFt?: number;
+  installationWindows?: number;
+  installationRatePerWindow?: number;
   installationCharge?: number;
   extraWorkCharge?: number;
   transportCharge?: number;
@@ -36,6 +39,9 @@ export interface CurtainSectionSummary {
   trackFeet: number;
   trackRatePerFt: number;
   trackCost: number;
+  autoInstallWindowsCount: number;
+  installationWindows: number;
+  installationRatePerWindow: number;
   installationCharge: number;
   extraWorkCharge: number;
   transportCharge: number;
@@ -298,7 +304,27 @@ export function calculateCurtainSummary(
   const trackRatePerFt = nonNeg(extras?.trackRatePerFt ?? settings?.defaultTrackRatePerFt);
   const trackCost = roundCurrency(trackFeet * trackRatePerFt);
 
-  const installationCharge = roundCurrency(nonNeg(extras?.installationCharge));
+  const autoInstallWindowsCount = rows.filter(
+    (r) => nonNeg(r.height) > 0 || nonNeg(r.width) > 0
+  ).length;
+  const isLegacyFlatInstall =
+    extras?.installationWindows === undefined &&
+    extras?.installationRatePerWindow === undefined &&
+    extras?.installationCharge !== undefined;
+
+  const useAutoInstall = settings?.autoInstallWindows ?? true;
+  const installationWindows = isLegacyFlatInstall
+    ? 1
+    : useAutoInstall
+      ? autoInstallWindowsCount
+      : nonNeg(extras?.installationWindows);
+  const installationRatePerWindow = isLegacyFlatInstall
+    ? nonNeg(extras?.installationCharge)
+    : nonNeg(extras?.installationRatePerWindow ?? settings?.defaultInstallationCharge);
+  const installationCharge = roundCurrency(
+    installationWindows * installationRatePerWindow
+  );
+
   const extraWorkCharge = roundCurrency(nonNeg(extras?.extraWorkCharge));
   const transportCharge = roundCurrency(nonNeg(extras?.transportCharge));
 
@@ -324,6 +350,9 @@ export function calculateCurtainSummary(
     trackFeet,
     trackRatePerFt,
     trackCost,
+    autoInstallWindowsCount,
+    installationWindows,
+    installationRatePerWindow,
     installationCharge,
     extraWorkCharge,
     transportCharge,

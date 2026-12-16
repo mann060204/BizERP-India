@@ -345,10 +345,10 @@ export const convertEstimationToQuotation = async (req: AuthRequest, res: Respon
       if (curtainSummary.installationCharge > 0) {
         lineItems.push({
           productName: 'Curtain Installation Charge',
-          description: 'Fitting & hardware mounting',
-          quantity: 1,
-          unit: 'Job',
-          rate: curtainSummary.installationCharge,
+          description: `${curtainSummary.installationWindows} Window(s) × ₹${curtainSummary.installationRatePerWindow}/Window — Fitting & hardware mounting`,
+          quantity: curtainSummary.installationWindows || 1,
+          unit: 'Window',
+          rate: curtainSummary.installationRatePerWindow || curtainSummary.installationCharge,
           discount: 0,
           taxableAmount: curtainSummary.installationCharge,
           gstRate: 0,
