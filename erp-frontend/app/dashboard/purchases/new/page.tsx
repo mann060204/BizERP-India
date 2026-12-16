@@ -16,7 +16,7 @@ interface Supplier { _id: string; name: string; mobile?: string; gstin?: string;
 interface Product { _id: string; name: string; purchasePrice: number; gstRate: number; hsnCode?: string; unit: string; mrp?: number;  description?: string; printDescription?: boolean; }
 interface LineItem { 
   productId?: string; productName: string; hsnCode: string; batchNo: string; tag: string; description: string;
-  quantity: number; unit: string; rate: number; mrp: number; discount: number; discountAmount?: number; discountType?: 'percentage' | 'amount'; gstRate: number; cess: number;
+  quantity: number; actualQty?: number | null; unit: string; rate: number; mrp: number; discount: number; discountAmount?: number; discountType?: 'percentage' | 'amount'; gstRate: number; cess: number;
   taxableAmount: number; cgst: number; sgst: number; igst: number; totalAmount: number; 
 }
 
@@ -45,6 +45,7 @@ export default function NewPurchasePage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [enableActualQty, setEnableActualQty] = useState(false);
   const [units, setUnits] = useState<string[]>(['Nos', 'Kg', 'Ltr', 'Box', 'Pcs', 'Mtr']);
 
   const [activeTab, setActiveTab] = useState<'bill' | 'batches'>('bill');
@@ -79,7 +80,7 @@ export default function NewPurchasePage() {
   // Particulars (Input Row) State
   const [itemInput, setItemInput] = useState<LineItem>({
     productName: '', hsnCode: '', batchNo: '', tag: '', description: '',
-    quantity: 1, unit: 'Nos', rate: 0, mrp: 0, discount: 0, discountAmount: 0, discountType: 'percentage', gstRate: 0, cess: 0,
+    quantity: 1, actualQty: 0, unit: 'Nos', rate: 0, mrp: 0, discount: 0, discountAmount: 0, discountType: 'percentage', gstRate: 0, cess: 0,
     taxableAmount: 0, cgst: 0, sgst: 0, igst: 0, totalAmount: 0
   });
   const [itemSearch, setItemSearch] = useState('');
@@ -158,6 +159,7 @@ export default function NewPurchasePage() {
         }
         setProducts(pRes.data.products);
         setBanks(banksRes.accounts || []);
+        setEnableActualQty(Boolean(bRes.data?.business?.enableActualQty));
         if (bRes.data?.business?.defaultPlaceOfSupply) {
           setPlaceOfSupply(bRes.data.business.defaultPlaceOfSupply);
         }
@@ -228,6 +230,7 @@ export default function NewPurchasePage() {
                   tag: item.tag || '',
                   description: item.description || '',
                   quantity: Number(item.quantity) || 1,
+                  actualQty: item.actualQty ?? null,
                   unit: item.unit || 'Nos',
                   rate: Number(item.rate) || 0,
                   mrp: Number(item.mrp) || 0,
@@ -356,19 +359,24 @@ export default function NewPurchasePage() {
 
   const addItem = () => {
     if (!itemInput.productName) { toast.error('Select an item first'); return; }
-    const newItem = calculateItem(itemInput);
+    const actualVal = Number(itemInput.actualQty || 0);
+    const effectiveBatchQty = enableActualQty && actualVal > 0 ? actualVal : Number(itemInput.quantity || 0);
+    const newItem = calculateItem({
+      ...itemInput,
+      actualQty: enableActualQty && actualVal > 0 ? actualVal : null,
+    });
     setLineItems([...lineItems, newItem]);
 
     setBatches(prev => {
        const productBatches = prev.filter(b => b.productId === newItem.productId);
        if (productBatches.length === 1) {
-          return prev.map(b => b.productId === newItem.productId ? { ...b, quantity: newItem.quantity, mrp: newItem.mrp || newItem.rate } : b);
+          return prev.map(b => b.productId === newItem.productId ? { ...b, quantity: effectiveBatchQty, mrp: newItem.mrp || newItem.rate } : b);
        }
        return prev;
     });
     setItemInput({
       productName: '', hsnCode: '', batchNo: '', tag: '', description: '',
-      quantity: 1, unit: 'Nos', rate: 0, mrp: 0, discount: 0, discountAmount: 0, discountType: 'percentage', gstRate: 0, cess: 0,
+      quantity: 1, actualQty: 0, unit: 'Nos', rate: 0, mrp: 0, discount: 0, discountAmount: 0, discountType: 'percentage', gstRate: 0, cess: 0,
       taxableAmount: 0, cgst: 0, sgst: 0, igst: 0, totalAmount: 0
     });
     setItemSearch('');
@@ -426,7 +434,11 @@ export default function NewPurchasePage() {
          if (!productRequiredQty[item.productId]) {
             productRequiredQty[item.productId] = { name: item.productName, qty: 0 };
          }
-         productRequiredQty[item.productId].qty += item.quantity;
+         const stockQty =
+           enableActualQty && item.actualQty !== undefined && item.actualQty !== null && Number(item.actualQty) > 0
+             ? Number(item.actualQty)
+             : Number(item.quantity || 0);
+         productRequiredQty[item.productId].qty += stockQty;
        }
     }
 
@@ -729,7 +741,18 @@ export default function NewPurchasePage() {
             <span>Particulars</span>
           </div>
           <div className="p-1.5 space-y-1">
-            <div className="grid grid-cols-[1fr_2fr_0.8fr_0.8fr_1fr_0.8fr_0.8fr_0.8fr_1fr] gap-2 items-end">
+            <div
+              className="grid gap-2 items-end"
+              style={{
+                gridTemplateColumns: purchaseType === 'GST'
+                  ? (enableActualQty
+                      ? '1fr 1.9fr 0.75fr 0.8fr 0.8fr 0.95fr 0.9fr 0.65fr 0.65fr 0.95fr'
+                      : '1fr 2fr 0.8fr 0.8fr 1fr 0.8fr 0.8fr 0.8fr 1fr')
+                  : (enableActualQty
+                      ? '1fr 2.1fr 0.8fr 0.85fr 0.85fr 1fr 0.95fr 1fr'
+                      : '1fr 2.2fr 0.85fr 0.85fr 1fr 0.9fr 1fr')
+              }}
+            >
               <div>
                 <label className="erp-label block mb-1">Batch No.</label>
                 <input list="batch-list" value={itemInput.batchNo} onChange={e => setItemInput({...itemInput, batchNo: e.target.value})} className="erp-input w-full" placeholder="||||||" />
@@ -778,9 +801,24 @@ export default function NewPurchasePage() {
                 </select>
               </div>
               <div>
-                <label className="erp-label block mb-1">Quantity <span className="text-red-500">*</span></label>
-                <input type="number" value={itemInput.quantity === 0 ? '' : itemInput.quantity} step="0.001" onChange={e => setItemInput({...itemInput, quantity: parseFloat((parseFloat(e.target.value) || 0).toFixed(3))})} className="erp-input w-full" />
+                <label className="erp-label block mb-1 truncate">{enableActualQty ? 'B.Qty*' : 'Quantity *'}</label>
+                <input type="number" min={0} value={itemInput.quantity === 0 ? '' : itemInput.quantity} step="0.001" onChange={e => setItemInput({...itemInput, quantity: parseFloat((parseFloat(e.target.value) || 0).toFixed(3))})} className="erp-input w-full" />
               </div>
+              {enableActualQty && (
+                <div>
+                  <label className="erp-label block mb-1 truncate text-amber-700">Actual Qty</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.001"
+                    value={!itemInput.actualQty ? '' : itemInput.actualQty}
+                    onChange={e => setItemInput({...itemInput, actualQty: parseFloat((parseFloat(e.target.value) || 0).toFixed(3))})}
+                    className="erp-input w-full border-amber-300 focus:border-amber-500"
+                    placeholder="Auto"
+                    title="Actual physical meters/qty received into stock (if different from Billed Qty)"
+                  />
+                </div>
+              )}
               <div>
                 <label className="erp-label block mb-1">Purchase Price <span className="text-red-500">*</span></label>
                 <div className="flex">
@@ -857,12 +895,13 @@ export default function NewPurchasePage() {
 
         <div className="erp-container flex-1 overflow-hidden flex flex-col min-h-[150px]">
            <div 
-             className={`erp-grid-header grid ${purchaseType === 'Non-GST' ? 'grid-cols-11' : ''} sticky top-0 z-10`}
-             style={purchaseType === 'GST' ? { gridTemplateColumns: 'repeat(15, minmax(0, 1fr))' } : {}}
+             className={`erp-grid-header grid ${purchaseType !== 'GST' ? (enableActualQty ? 'grid-cols-12' : 'grid-cols-11') : ''} sticky top-0 z-10`}
+             style={purchaseType === 'GST' ? { gridTemplateColumns: enableActualQty ? 'repeat(16, minmax(0, 1fr))' : 'repeat(15, minmax(0, 1fr))' } : {}}
            >
                <div className="col-span-1 erp-grid-cell text-center">S.No.</div>
                <div className="col-span-3 erp-grid-cell">Item Details</div>
-               <div className="col-span-1 erp-grid-cell text-center">Qty</div>
+               <div className="col-span-1 erp-grid-cell text-center">{enableActualQty ? 'Billed Qty' : 'Qty'}</div>
+               {enableActualQty && <div className="col-span-1 erp-grid-cell text-center text-amber-600">Actual Qty</div>}
                <div className="col-span-1 erp-grid-cell text-center">Unit</div>
                <div className="col-span-1 erp-grid-cell text-center">Price</div>
                <div className="col-span-1 erp-grid-cell text-center">Disc</div>
@@ -886,8 +925,8 @@ export default function NewPurchasePage() {
                 lineItems.map((item, idx) => (
                   <div 
                     key={idx} 
-                    className={`grid ${purchaseType === 'Non-GST' ? 'grid-cols-11' : ''} hover:bg-slate-50 border-b border-slate-100 text-[11px] group`}
-                    style={purchaseType === 'GST' ? { gridTemplateColumns: 'repeat(15, minmax(0, 1fr))' } : {}}
+                    className={`grid ${purchaseType !== 'GST' ? (enableActualQty ? 'grid-cols-12' : 'grid-cols-11') : ''} hover:bg-slate-50 border-b border-slate-100 text-[11px] group`}
+                    style={purchaseType === 'GST' ? { gridTemplateColumns: enableActualQty ? 'repeat(16, minmax(0, 1fr))' : 'repeat(15, minmax(0, 1fr))' } : {}}
                   >
                     <div className="col-span-1 border-r border-slate-100 px-2 py-1.5 text-center text-slate-600">{idx + 1}</div>
                     <div className="col-span-3 border-r border-slate-100 px-2 py-1.5 font-medium text-slate-900">
@@ -896,6 +935,11 @@ export default function NewPurchasePage() {
                       {item.description && <div className="text-[10px] text-slate-500 font-normal truncate mt-0.5" title={item.description}>{item.description}</div>}
                     </div>
                     <div className="col-span-1 border-r border-slate-100 px-2 py-1.5 text-center">{item.quantity}</div>
+                    {enableActualQty && (
+                      <div className="col-span-1 border-r border-slate-100 px-2 py-1.5 text-center text-amber-600 font-semibold">
+                        {item.actualQty ?? '—'}
+                      </div>
+                    )}
                     <div className="col-span-1 border-r border-slate-100 px-2 py-1.5 text-center">{item.unit}</div>
                     <div className="col-span-1 border-r border-slate-100 px-2 py-1.5 text-right">₹{(item.rate || 0).toFixed(3)}</div>
                     <div className="col-span-1 border-r border-slate-100 px-2 py-1.5 text-center text-red-500">
@@ -933,8 +977,15 @@ export default function NewPurchasePage() {
              {/* Column 1: Summary */}
              <div className="erp-footer-box flex flex-col justify-between">
                 <div>
-                  <label className="erp-label block mb-1">Total Quantity</label>
-                  <div className="text-xl font-bold bg-yellow-50 p-1 border border-yellow-200 text-yellow-700 rounded text-center">{lineItems.reduce((s, i) => s + i.quantity, 0)}</div>
+                  <label className="erp-label block mb-1">{enableActualQty ? 'Total Billed / Actual Qty' : 'Total Quantity'}</label>
+                  <div className="text-xl font-bold bg-yellow-50 p-1 border border-yellow-200 text-yellow-700 rounded text-center">
+                    {lineItems.reduce((s, i) => s + i.quantity, 0)}
+                    {enableActualQty && (
+                      <span className="ml-2 text-xs font-semibold text-amber-700">
+                        (Actual: {lineItems.reduce((s, i) => s + (i.actualQty && i.actualQty > 0 ? i.actualQty : i.quantity), 0)})
+                      </span>
+                    )}
+                  </div>
                 </div>
                 
                 <div className="flex gap-2 mt-2">

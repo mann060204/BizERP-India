@@ -433,7 +433,7 @@ export default function SettingsPage() {
                   <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
                     <div>
                       <span className="text-sm font-semibold text-slate-700 block">Enable Actual &amp; Billed Qty</span>
-                      <span className="text-[11px] text-slate-500">Show separate Actual Qty and Billed Qty columns on sales invoices</span>
+                      <span className="text-[11px] text-slate-500">Show separate Actual Qty and Billed Qty columns on invoices &amp; purchase bills</span>
                     </div>
                     <div
                       onClick={() => setForm({ ...form, enableActualQty: !form.enableActualQty })}

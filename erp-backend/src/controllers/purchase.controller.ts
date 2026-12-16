@@ -9,6 +9,11 @@ import BatchLog from '../models/BatchLog.model';
 import { calculateInvoiceTotals } from '../services/gst.service';
 import Supplier from '../models/Supplier.model';
 
+const getEffectiveStockQty = (item: any): number =>
+  item?.actualQty !== undefined && item?.actualQty !== null && Number(item.actualQty) > 0
+    ? Number(item.actualQty)
+    : Number(item?.quantity) || 0;
+
 /**
  * Upserts purchase batch records into the Batch collection with Price 1/2/3,
  * shade/lot details, purchase rate, rack location, and supplier metadata.
@@ -204,10 +209,11 @@ export const createPurchase = async (req: AuthRequest, res: Response): Promise<v
     let batchesArray = batches || [];
     
     for (const item of lineItems) {
-      if (item.productId && item.quantity > 0) {
+      const stockQty = getEffectiveStockQty(item);
+      if (item.productId && stockQty > 0) {
         try {
           await Product.findByIdAndUpdate(item.productId, {
-            $inc: { currentStock: item.quantity },
+            $inc: { currentStock: stockQty },
           });
         } catch (stockErr) {
           console.error(`Failed to update stock for product ${item.productId}:`, stockErr);
@@ -310,11 +316,12 @@ export const updatePurchase = async (req: AuthRequest, res: Response): Promise<v
     }
 
     if (existingPurchase.status !== 'cancelled') {
-      // Revert old stock
+      // Revert old stock (mirror Invoice: prefer actualQty when recorded)
       for (const item of existingPurchase.lineItems) {
-        if (item.productId) {
+        const oldStockQty = getEffectiveStockQty(item);
+        if (item.productId && oldStockQty > 0) {
           await Product.findByIdAndUpdate(item.productId, {
-            $inc: { currentStock: -item.quantity },
+            $inc: { currentStock: -oldStockQty },
           });
         }
       }
@@ -333,10 +340,11 @@ export const updatePurchase = async (req: AuthRequest, res: Response): Promise<v
       } else {
         // Old way fallback
         for (const item of existingPurchase.lineItems) {
-           if (item.productId && item.batchNo) {
+           const oldStockQty = getEffectiveStockQty(item);
+           if (item.productId && item.batchNo && oldStockQty > 0) {
               await Batch.findOneAndUpdate(
                  { businessId, productId: item.productId, batchNo: item.batchNo },
-                 { $inc: { currentStock: -item.quantity } }
+                 { $inc: { currentStock: -oldStockQty } }
               );
            }
         }
@@ -368,10 +376,10 @@ export const updatePurchase = async (req: AuthRequest, res: Response): Promise<v
     let newBatchesArray = batches || [];
     
     for (const item of lineItems) {
-      if (item.productId) {
-
+      const newStockQty = getEffectiveStockQty(item);
+      if (item.productId && newStockQty > 0) {
         await Product.findByIdAndUpdate(item.productId, {
-          $inc: { currentStock: item.quantity },
+          $inc: { currentStock: newStockQty },
         });
       }
     }
@@ -505,10 +513,11 @@ export const cancelPurchase = async (req: AuthRequest, res: Response): Promise<v
 
     // Reverse stock for all line items (purchase added stock, so we remove it)
     for (const item of purchase.lineItems) {
-      if (item.productId) {
+      const stockQty = getEffectiveStockQty(item);
+      if (item.productId && stockQty > 0) {
         try {
           await Product.findByIdAndUpdate(item.productId, {
-            $inc: { currentStock: -item.quantity },
+            $inc: { currentStock: -stockQty },
           });
         } catch (stockErr) {
           console.error(`Failed to reverse stock for product ${item.productId}:`, stockErr);
@@ -533,11 +542,12 @@ export const cancelPurchase = async (req: AuthRequest, res: Response): Promise<v
       }
     } else {
       for (const item of purchase.lineItems) {
-        if (item.productId && item.batchNo) {
+        const stockQty = getEffectiveStockQty(item);
+        if (item.productId && item.batchNo && stockQty > 0) {
           try {
             await Batch.findOneAndUpdate(
               { businessId, productId: item.productId, batchNo: item.batchNo },
-              { $inc: { currentStock: -item.quantity } }
+              { $inc: { currentStock: -stockQty } }
             );
           } catch (batchErr) {
             console.error(`Failed to reverse batch stock for ${item.batchNo}:`, batchErr);

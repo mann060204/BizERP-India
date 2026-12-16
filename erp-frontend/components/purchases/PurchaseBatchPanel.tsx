@@ -91,7 +91,16 @@ export default function PurchaseBatchPanel({
   const getTotalLineQty = (productId: string) =>
     lineItems
       .filter((l) => String(l.productId) === String(productId))
-      .reduce((s, l) => s + (Number(l.quantity) || 0), 0);
+      .reduce(
+        (s, l) =>
+          s +
+          (Number(
+            l.actualQty !== undefined && l.actualQty !== null && Number(l.actualQty) > 0
+              ? l.actualQty
+              : l.quantity
+          ) || 0),
+        0
+      );
 
   const getAllocatedQty = (productId: string, excludeIdx?: number) =>
     batches
