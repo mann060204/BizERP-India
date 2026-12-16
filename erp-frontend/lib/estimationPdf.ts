@@ -2,6 +2,8 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
   CurtainRowComputed,
+  CurtainSectionSummary,
+  CurtainSettings,
   BlindsRowComputed,
   MattressRowComputed,
 } from './estimationCalculator';
@@ -16,6 +18,8 @@ export interface EstimationPdfPayload {
   customerPhone?: string;
   customerAddress?: string;
   curtainRows: CurtainRowComputed[];
+  curtainSettings?: CurtainSettings;
+  curtainSummary?: CurtainSectionSummary;
   blindsRows: BlindsRowComputed[];
   mattressRows: MattressRowComputed[];
   curtainTotal: number;
@@ -80,44 +84,83 @@ export function exportEstimationPDF(payload: EstimationPdfPayload) {
 
   // 1. Curtain Section
   if (payload.curtainRows.length > 0) {
+    const totalPanna =
+      payload.curtainSummary?.totalPanna ??
+      payload.curtainRows.reduce((s, r) => s + r.numberOfPana, 0);
+    const totalMtrs =
+      payload.curtainSummary?.totalMeters ??
+      payload.curtainRows.reduce((s, r) => s + r.totalMeters, 0);
+    const activeMargin = payload.curtainSettings?.applyMarginInBackend === false
+      ? 0
+      : (payload.curtainSettings?.defaultHeightMargin ?? payload.curtainRows[0]?.heightMargin ?? 18);
+
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     doc.setTextColor(15, 23, 42);
-    doc.text('1. CURTAIN ESTIMATE', 14, y);
+    doc.text(`1. CURTAIN ESTIMATE (+${activeMargin}" Backend Margin, 0.25m Step)`, 14, y);
     y += 2;
 
     autoTable(doc, {
       startY: y,
-      head: [[
-        'Sr', 'Area / Room', 'H × W', 'Panno', 'Ready', 'Pana', 'Margin', 'Cut Ht', 'Mtrs', 'Rate/m', 'Stitching', 'Amount',
-      ]],
+      head: [['Sr', 'Area / Room', 'Height', 'Width', 'Panna', 'Total Mtrs']],
       body: payload.curtainRows.map((r, i) => [
         String(i + 1),
         r.areaName || `Room ${i + 1}`,
-        `${r.height} ${r.heightUnit} × ${r.width} ${r.widthUnit}`,
-        `${r.pannoWidth}"`,
-        `${r.readyWidthPerPana}"`,
+        `${r.height} ${r.heightUnit}`,
+        `${r.width} ${r.widthUnit}`,
         String(r.numberOfPana),
-        `+${r.heightMargin}"`,
-        `${r.cutHeightMeters.toFixed(4)}m`,
-        r.totalMeters.toFixed(2),
-        Number(r.ratePerMeter || 0).toFixed(0),
-        fmtCurrency(r.stitchingAmount),
-        fmtCurrency(r.totalAmount),
+        `${r.totalMeters.toFixed(2)} Mtr`,
       ]),
       foot: [[
-        '', 'Curtain Total', '', '', '', '', '', '',
-        payload.curtainRows.reduce((s, r) => s + r.totalMeters, 0).toFixed(2),
-        '', '',
-        fmtCurrency(payload.curtainTotal),
+        '', 'All Totals', '', '',
+        `${totalPanna} Panna`,
+        `${totalMtrs.toFixed(2)} Mtrs`,
       ]],
       theme: 'grid',
-      styles: { fontSize: 7.5, cellPadding: 1.8 },
+      styles: { fontSize: 8, cellPadding: 2 },
       headStyles: { fillColor: [30, 41, 59], textColor: 255 },
       footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold' },
       margin: { left: 14, right: 14 },
     });
-    y = ((doc as any).lastAutoTable?.finalY || y) + 7;
+    y = ((doc as any).lastAutoTable?.finalY || y) + 3;
+
+    if (payload.curtainSummary) {
+      const s = payload.curtainSummary;
+      const fabricRate = payload.curtainSettings?.defaultRatePerMeter ?? 0;
+      const stitchingRate = payload.curtainSettings?.defaultStitchingPerPart ?? 0;
+      const breakdownRows: string[][] = [
+        ['1. Fabric Cost', `${s.totalMeters.toFixed(2)} Mtrs x Rs. ${fabricRate}/Mtr`, fmtCurrency(s.fabricCost)],
+        ['2. Stitching Cost (Panna-Wise)', `${s.totalPanna} Panna x Rs. ${stitchingRate}/Panna`, fmtCurrency(s.stitchingCost)],
+      ];
+      if (s.trackCost > 0 || s.trackFeet > 0) {
+        breakdownRows.push(['3. Track / Channel', `${s.trackFeet} Ft x Rs. ${s.trackRatePerFt}/Ft`, fmtCurrency(s.trackCost)]);
+      }
+      if (s.installationCharge > 0) {
+        breakdownRows.push(['4. Installation Charge', 'Fitting & hardware mounting', fmtCurrency(s.installationCharge)]);
+      }
+      if (s.extraWorkCharge > 0) {
+        breakdownRows.push(['5. Extra Work', 'Tie-backs, pelmet, alterations', fmtCurrency(s.extraWorkCharge)]);
+      }
+      if (s.transportCharge > 0) {
+        breakdownRows.push(['6. Transport Charge', 'Site delivery & logistics', fmtCurrency(s.transportCharge)]);
+      }
+
+      autoTable(doc, {
+        startY: y,
+        head: [['Curtain Section Billing Breakdown', 'Calculation', 'Amount']],
+        body: breakdownRows,
+        foot: [['Curtain Section Total', '', fmtCurrency(s.grandSectionTotal)]],
+        theme: 'grid',
+        styles: { fontSize: 7.8, cellPadding: 1.8 },
+        headStyles: { fillColor: [71, 85, 105], textColor: 255 },
+        footStyles: { fillColor: [255, 247, 237], textColor: [194, 65, 12], fontStyle: 'bold' },
+        columnStyles: { 2: { halign: 'right', fontStyle: 'bold' } },
+        margin: { left: 14, right: 14 },
+      });
+      y = ((doc as any).lastAutoTable?.finalY || y) + 7;
+    } else {
+      y += 4;
+    }
   }
 
   // 2. Blinds Section
@@ -223,10 +266,21 @@ export function buildEstimationWhatsAppUrl(payload: EstimationPdfPayload): strin
     lines.push('*Curtain Estimate:*');
     payload.curtainRows.forEach((r, idx) => {
       lines.push(
-        `${idx + 1}. ${r.areaName || 'Room'} (${r.height}${r.heightUnit}×${r.width}${r.widthUnit}) — ${r.numberOfPana} Pana, ${r.totalMeters.toFixed(2)} m = ₹${r.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+        `${idx + 1}. ${r.areaName || 'Room'} (${r.height}${r.heightUnit} × ${r.width}${r.widthUnit}) — ${r.numberOfPana} Panna, ${r.totalMeters.toFixed(2)} Mtr`
       );
     });
-    lines.push(`_Curtain Subtotal: ₹${payload.curtainTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}_`, '');
+    if (payload.curtainSummary) {
+      const s = payload.curtainSummary;
+      lines.push(
+        `Fabric (${s.totalMeters.toFixed(2)} Mtrs): ₹${s.fabricCost.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+        `Stitching (${s.totalPanna} Panna): ₹${s.stitchingCost.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+      );
+      if (s.trackCost > 0) lines.push(`Track/Channel (${s.trackFeet}ft): ₹${s.trackCost.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`);
+      if (s.installationCharge > 0) lines.push(`Installation: ₹${s.installationCharge.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`);
+      if (s.extraWorkCharge > 0) lines.push(`Extra Work: ₹${s.extraWorkCharge.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`);
+      if (s.transportCharge > 0) lines.push(`Transport: ₹${s.transportCharge.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`);
+    }
+    lines.push(`_Curtain Section Total: ₹${payload.curtainTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}_`, '');
   }
 
   if (payload.blindsRows.length > 0) {

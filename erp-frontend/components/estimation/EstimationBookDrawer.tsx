@@ -6,9 +6,11 @@ import { useRouter } from 'next/navigation';
 import { useEstimationDrawer } from './EstimationContext';
 import {
   CurtainRowInput,
+  CurtainSectionExtras,
   BlindsRowInput,
   MattressRowInput,
   calculateCurtainRow,
+  calculateCurtainSummary,
   calculateBlindsRow,
   calculateMattressRow,
   roundCurrency,
@@ -33,12 +35,23 @@ const makeId = () => Math.random().toString(36).slice(2, 10);
 
 const DEFAULT_CURTAIN_SETTINGS: CurtainSettings = {
   editableMargin: true,
+  applyMarginInBackend: true,
   defaultUnit: 'inch',
   defaultPannoWidth: 48,
   defaultReadyWidthPerPana: 20,
-  defaultHeightMargin: 10,
+  defaultHeightMargin: 18,
   defaultRatePerMeter: 380,
   defaultStitchingPerPart: 250,
+  defaultTrackRatePerFt: 160,
+  defaultInstallationCharge: 500,
+};
+
+const DEFAULT_CURTAIN_EXTRAS: CurtainSectionExtras = {
+  trackFeet: 12,
+  trackRatePerFt: 160,
+  installationCharge: 500,
+  extraWorkCharge: 0,
+  transportCharge: 0,
 };
 
 const DEFAULT_BLINDS_SETTINGS: BlindsSettings = {
@@ -95,6 +108,7 @@ export default function EstimationBookDrawer() {
 
   const [activeSection, setActiveSection] = useState<ActiveSection>('all');
   const [curtainSettings, setCurtainSettings] = useState<CurtainSettings>(DEFAULT_CURTAIN_SETTINGS);
+  const [curtainExtras, setCurtainExtras] = useState<CurtainSectionExtras>(DEFAULT_CURTAIN_EXTRAS);
   const [blindsSettings, setBlindsSettings] = useState<BlindsSettings>(DEFAULT_BLINDS_SETTINGS);
   const [mattressSettings, setMattressSettings] = useState<MattressSettings>(DEFAULT_MATTRESS_SETTINGS);
 
@@ -104,13 +118,22 @@ export default function EstimationBookDrawer() {
       areaName: 'Living Room',
       height: 96,
       heightUnit: 'inch',
-      width: 80,
+      width: 120,
       widthUnit: 'inch',
-      pannoWidth: 48,
-      readyWidthPerPana: 20,
-      heightMargin: 10,
-      ratePerMeter: 380,
-      stitchingPerPart: 250,
+      panna: 4,
+      isManualPana: true,
+      manualPana: 4,
+    },
+    {
+      id: makeId(),
+      areaName: 'Master Bedroom',
+      height: 84,
+      heightUnit: 'inch',
+      width: 72,
+      widthUnit: 'inch',
+      panna: 2,
+      isManualPana: true,
+      manualPana: 2,
     },
   ]);
 
@@ -160,12 +183,20 @@ export default function EstimationBookDrawer() {
         if (d.customerAddress) setCustomerAddress(d.customerAddress);
         if (d.customerGstin) setCustomerGstin(d.customerGstin);
         if (d.notes) setNotes(d.notes);
-        if (Array.isArray(d.curtainRows)) setCurtainRows(d.curtainRows);
+        if (Array.isArray(d.curtainRows)) {
+          setCurtainRows(
+            d.curtainRows.map((r: any) => ({
+              ...r,
+              panna: r.panna ?? (r.isManualPana ? r.manualPana : r.numberOfPana) ?? 0,
+            }))
+          );
+        }
         if (Array.isArray(d.blindsRows)) setBlindsRows(d.blindsRows);
         if (Array.isArray(d.mattressRows)) setMattressRows(d.mattressRows);
-        if (d.curtainSettings) setCurtainSettings(d.curtainSettings);
-        if (d.blindsSettings) setBlindsSettings(d.blindsSettings);
-        if (d.mattressSettings) setMattressSettings(d.mattressSettings);
+        if (d.curtainSettings) setCurtainSettings({ ...DEFAULT_CURTAIN_SETTINGS, ...d.curtainSettings });
+        if (d.curtainExtras) setCurtainExtras({ ...DEFAULT_CURTAIN_EXTRAS, ...d.curtainExtras });
+        if (d.blindsSettings) setBlindsSettings({ ...DEFAULT_BLINDS_SETTINGS, ...d.blindsSettings });
+        if (d.mattressSettings) setMattressSettings({ ...DEFAULT_MATTRESS_SETTINGS, ...d.mattressSettings });
         if (d.convertedQuotationId) setConvertedQuotationId(d.convertedQuotationId);
         if (d.convertedQuotationNumber) setConvertedQuotationNumber(d.convertedQuotationNumber);
       }
@@ -220,12 +251,39 @@ export default function EstimationBookDrawer() {
     setConvertedQuotationId(est.convertedQuotationId || null);
     setConvertedQuotationNumber(est.convertedQuotationNumber || '');
 
-    if (est.curtainSettings) setCurtainSettings({ ...DEFAULT_CURTAIN_SETTINGS, ...est.curtainSettings });
+    if (est.curtainSettings) {
+      setCurtainSettings({ ...DEFAULT_CURTAIN_SETTINGS, ...est.curtainSettings });
+    }
+    if (est.curtainSummary) {
+      setCurtainExtras({
+        trackFeet: est.curtainSummary.trackFeet ?? 12,
+        trackRatePerFt:
+          est.curtainSummary.trackRatePerFt ??
+          est.curtainSettings?.defaultTrackRatePerFt ??
+          DEFAULT_CURTAIN_EXTRAS.trackRatePerFt,
+        installationCharge:
+          est.curtainSummary.installationCharge ??
+          est.curtainSettings?.defaultInstallationCharge ??
+          DEFAULT_CURTAIN_EXTRAS.installationCharge,
+        extraWorkCharge: est.curtainSummary.extraWorkCharge ?? 0,
+        transportCharge: est.curtainSummary.transportCharge ?? 0,
+      });
+    } else {
+      setCurtainExtras({
+        ...DEFAULT_CURTAIN_EXTRAS,
+        trackFeet: 0,
+        installationCharge: est.curtainSettings?.defaultInstallationCharge ?? 0,
+      });
+    }
     if (est.blindsSettings) setBlindsSettings({ ...DEFAULT_BLINDS_SETTINGS, ...est.blindsSettings });
     if (est.mattressSettings) setMattressSettings({ ...DEFAULT_MATTRESS_SETTINGS, ...est.mattressSettings });
 
     setCurtainRows(
-      (est.curtainItems || []).map((r: any) => ({ ...r, id: r.id || makeId() }))
+      (est.curtainItems || []).map((r: any) => ({
+        ...r,
+        id: r.id || makeId(),
+        panna: r.panna ?? (r.isManualPana ? r.manualPana : r.numberOfPana) ?? 0,
+      }))
     );
     setBlindsRows(
       (est.blindsItems || []).map((r: any) => ({ ...r, id: r.id || makeId() }))
@@ -265,6 +323,7 @@ export default function EstimationBookDrawer() {
           blindsRows,
           mattressRows,
           curtainSettings,
+          curtainExtras,
           blindsSettings,
           mattressSettings,
           convertedQuotationId,
@@ -275,16 +334,23 @@ export default function EstimationBookDrawer() {
   }, [
     hydrated, estimateId, estimateNumber, estimateDate, customerId, customerName,
     customerPhone, customerAddress, customerGstin, notes, curtainRows, blindsRows,
-    mattressRows, curtainSettings, blindsSettings, mattressSettings,
+    mattressRows, curtainSettings, curtainExtras, blindsSettings, mattressSettings,
     convertedQuotationId, convertedQuotationNumber,
   ]);
 
   // Real-time calculated rows & totals (zero intermediate rounding)
-  const computedCurtains = useMemo(() => curtainRows.map(calculateCurtainRow), [curtainRows]);
+  const computedCurtains = useMemo(
+    () => curtainRows.map((r) => calculateCurtainRow(r, curtainSettings)),
+    [curtainRows, curtainSettings]
+  );
+  const curtainSummary = useMemo(
+    () => calculateCurtainSummary(computedCurtains, curtainSettings, curtainExtras),
+    [computedCurtains, curtainSettings, curtainExtras]
+  );
   const computedBlinds = useMemo(() => blindsRows.map(calculateBlindsRow), [blindsRows]);
   const computedMattress = useMemo(() => mattressRows.map(calculateMattressRow), [mattressRows]);
 
-  const curtainTotal = useMemo(() => roundCurrency(computedCurtains.reduce((s, r) => s + r.totalAmount, 0)), [computedCurtains]);
+  const curtainTotal = curtainSummary.grandSectionTotal;
   const blindsTotal = useMemo(() => roundCurrency(computedBlinds.reduce((s, r) => s + r.totalAmount, 0)), [computedBlinds]);
   const mattressTotal = useMemo(() => roundCurrency(computedMattress.reduce((s, r) => s + r.totalAmount, 0)), [computedMattress]);
   const grandTotal = useMemo(() => roundCurrency(curtainTotal + blindsTotal + mattressTotal), [curtainTotal, blindsTotal, mattressTotal]);
@@ -305,6 +371,11 @@ export default function EstimationBookDrawer() {
     setNotes('');
     setConvertedQuotationId(null);
     setConvertedQuotationNumber('');
+    setCurtainExtras({
+      ...DEFAULT_CURTAIN_EXTRAS,
+      trackRatePerFt: curtainSettings.defaultTrackRatePerFt,
+      installationCharge: curtainSettings.defaultInstallationCharge,
+    });
     setCurtainRows([
       {
         id: makeId(),
@@ -313,11 +384,9 @@ export default function EstimationBookDrawer() {
         heightUnit: curtainSettings.defaultUnit,
         width: 0,
         widthUnit: curtainSettings.defaultUnit,
-        pannoWidth: curtainSettings.defaultPannoWidth,
-        readyWidthPerPana: curtainSettings.defaultReadyWidthPerPana,
-        heightMargin: curtainSettings.defaultHeightMargin,
-        ratePerMeter: curtainSettings.defaultRatePerMeter,
-        stitchingPerPart: curtainSettings.defaultStitchingPerPart,
+        panna: 0,
+        isManualPana: true,
+        manualPana: 0,
       },
     ]);
     setBlindsRows([]);
@@ -363,16 +432,30 @@ export default function EstimationBookDrawer() {
       gstin: customerGstin.trim(),
     },
     curtainSettings,
+    curtainSummary: {
+      ...curtainSummary,
+      trackFeet: Number(curtainExtras.trackFeet || 0),
+      trackRatePerFt: Number(curtainExtras.trackRatePerFt || 0),
+      installationCharge: Number(curtainExtras.installationCharge || 0),
+      extraWorkCharge: Number(curtainExtras.extraWorkCharge || 0),
+      transportCharge: Number(curtainExtras.transportCharge || 0),
+    },
     blindsSettings,
     mattressSettings,
-    curtainItems: curtainRows.map((r) => ({
-      ...r,
-      height: Number(r.height || 0),
-      width: Number(r.width || 0),
-      ratePerMeter: Number(r.ratePerMeter || 0),
-      stitchingPerPart: Number(r.stitchingPerPart || 0),
-      manualPana: r.manualPana !== undefined && r.manualPana !== '' ? Number(r.manualPana) : undefined,
-    })),
+    curtainItems: curtainRows.map((r) => {
+      const pannaVal = Number(r.panna ?? r.manualPana ?? 0);
+      return {
+        ...r,
+        height: Number(r.height || 0),
+        width: Number(r.width || 0),
+        panna: pannaVal,
+        isManualPana: true,
+        manualPana: pannaVal,
+        heightMargin: curtainSettings.applyMarginInBackend ? curtainSettings.defaultHeightMargin : 0,
+        ratePerMeter: curtainSettings.defaultRatePerMeter,
+        stitchingPerPart: curtainSettings.defaultStitchingPerPart,
+      };
+    }),
     blindsItems: blindsRows.map((r) => ({
       ...r,
       height: Number(r.height || 0),
@@ -437,6 +520,8 @@ export default function EstimationBookDrawer() {
       customerPhone,
       customerAddress,
       curtainRows: computedCurtains,
+      curtainSettings,
+      curtainSummary,
       blindsRows: computedBlinds,
       mattressRows: computedMattress,
       curtainTotal,
@@ -456,6 +541,8 @@ export default function EstimationBookDrawer() {
       customerName: customerName || 'Customer',
       customerPhone,
       curtainRows: computedCurtains,
+      curtainSettings,
+      curtainSummary,
       blindsRows: computedBlinds,
       mattressRows: computedMattress,
       curtainTotal,
@@ -810,20 +897,19 @@ export default function EstimationBookDrawer() {
             <CurtainEstimateSection
               rows={computedCurtains}
               settings={curtainSettings}
+              extras={curtainExtras}
+              summary={curtainSummary}
               onUpdateSettings={setCurtainSettings}
-              onApplySettingsToAll={(s) => {
-                setCurtainRows((prev) =>
-                  prev.map((r) => ({
-                    ...r,
-                    pannoWidth: s.defaultPannoWidth,
-                    readyWidthPerPana: s.defaultReadyWidthPerPana,
-                    heightMargin: s.defaultHeightMargin,
-                    ratePerMeter: s.defaultRatePerMeter,
-                    stitchingPerPart: s.defaultStitchingPerPart,
-                  }))
-                );
-                toast.success('Applied curtain defaults to all rows');
+              onResetSettings={() => {
+                setCurtainSettings(DEFAULT_CURTAIN_SETTINGS);
+                setCurtainExtras((prev) => ({
+                  ...prev,
+                  trackRatePerFt: DEFAULT_CURTAIN_SETTINGS.defaultTrackRatePerFt,
+                  installationCharge: DEFAULT_CURTAIN_SETTINGS.defaultInstallationCharge,
+                }));
+                toast.success('Curtain settings reset to defaults');
               }}
+              onUpdateExtras={(patch) => setCurtainExtras((prev) => ({ ...prev, ...patch }))}
               onBulkUnitChange={(unit: EstimationUnit) => {
                 setCurtainSettings((s) => ({ ...s, defaultUnit: unit }));
                 setCurtainRows((prev) => prev.map((r) => ({ ...r, heightUnit: unit, widthUnit: unit })));
@@ -838,11 +924,9 @@ export default function EstimationBookDrawer() {
                     heightUnit: curtainSettings.defaultUnit,
                     width: 0,
                     widthUnit: curtainSettings.defaultUnit,
-                    pannoWidth: curtainSettings.defaultPannoWidth,
-                    readyWidthPerPana: curtainSettings.defaultReadyWidthPerPana,
-                    heightMargin: curtainSettings.defaultHeightMargin,
-                    ratePerMeter: curtainSettings.defaultRatePerMeter,
-                    stitchingPerPart: curtainSettings.defaultStitchingPerPart,
+                    panna: 2,
+                    isManualPana: true,
+                    manualPana: 2,
                   },
                 ])
               }

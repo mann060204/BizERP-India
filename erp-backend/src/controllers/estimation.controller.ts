@@ -6,6 +6,7 @@ import Quotation from '../models/Quotation.model';
 import { generateSequenceNumber } from '../utils/sequenceGenerator';
 import {
   calculateCurtainRow,
+  calculateCurtainSummary,
   calculateBlindsRow,
   calculateMattressRow,
   roundCurrency,
@@ -16,17 +17,22 @@ function computeEstimationPayload(body: any) {
   const blindsRaw: any[] = Array.isArray(body.blindsItems) ? body.blindsItems : [];
   const mattressRaw: any[] = Array.isArray(body.mattressItems) ? body.mattressItems : [];
 
-  const curtainItems = curtainRaw.map((row) => calculateCurtainRow(row));
+  const curtainSettings = body.curtainSettings || {};
+  const curtainExtras = body.curtainSummary || body.curtainExtras || {};
+
+  const curtainItems = curtainRaw.map((row) => calculateCurtainRow(row, curtainSettings));
+  const curtainSummary = calculateCurtainSummary(curtainItems, curtainSettings, curtainExtras);
   const blindsItems = blindsRaw.map((row) => calculateBlindsRow(row));
   const mattressItems = mattressRaw.map((row) => calculateMattressRow(row));
 
-  const curtainTotal = roundCurrency(curtainItems.reduce((s, r) => s + r.totalAmount, 0));
+  const curtainTotal = curtainSummary.grandSectionTotal;
   const blindsTotal = roundCurrency(blindsItems.reduce((s, r) => s + r.totalAmount, 0));
   const mattressTotal = roundCurrency(mattressItems.reduce((s, r) => s + r.totalAmount, 0));
   const grandTotal = roundCurrency(curtainTotal + blindsTotal + mattressTotal);
 
   return {
     curtainItems,
+    curtainSummary,
     blindsItems,
     mattressItems,
     curtainTotal,
@@ -268,7 +274,14 @@ export const convertEstimationToQuotation = async (req: AuthRequest, res: Respon
     }
 
     // Recompute totals cleanly before mapping to Quotation
-    const curtainItems = (estimation.curtainItems || []).map((r: any) => calculateCurtainRow(r));
+    const curtainItems = (estimation.curtainItems || []).map((r: any) =>
+      calculateCurtainRow(r.toObject ? r.toObject() : r, estimation.curtainSettings)
+    );
+    const curtainSummary = calculateCurtainSummary(
+      curtainItems,
+      estimation.curtainSettings,
+      estimation.curtainSummary || {}
+    );
     const blindsItems = (estimation.blindsItems || []).map((r: any) => calculateBlindsRow(r));
     const mattressItems = (estimation.mattressItems || []).map((r: any) => calculateMattressRow(r));
 
@@ -280,8 +293,8 @@ export const convertEstimationToQuotation = async (req: AuthRequest, res: Respon
       if (c.fabricAmount > 0 || c.totalMeters > 0) {
         lineItems.push({
           productName: `${roomLabel} — Curtain Fabric`,
-          description: `Size: ${c.height} ${c.heightUnit} × ${c.width} ${c.widthUnit} | Panno: ${c.pannoWidth}" | ${c.numberOfPana} Pana | Cut Ht: ${c.cutHeightMeters.toFixed(4)} m`,
-          quantity: Number(c.totalMeters.toFixed(4)) || 1,
+          description: `Size: ${c.height} ${c.heightUnit} × ${c.width} ${c.widthUnit} | ${c.numberOfPana} Panna | Cut Ht: ${c.cutHeightMeters.toFixed(2)} m (+${c.heightMargin}" margin)`,
+          quantity: Number(c.totalMeters.toFixed(2)) || 1,
           unit: 'Mtr',
           rate: c.ratePerMeter,
           discount: 0,
@@ -296,9 +309,9 @@ export const convertEstimationToQuotation = async (req: AuthRequest, res: Respon
       if (c.stitchingAmount > 0) {
         lineItems.push({
           productName: `${roomLabel} — Curtain Stitching`,
-          description: `${c.numberOfPana} Pana × ₹${c.stitchingPerPart}/Part`,
+          description: `${c.numberOfPana} Panna × ₹${c.stitchingPerPart}/Panna`,
           quantity: c.numberOfPana || 1,
-          unit: 'Part',
+          unit: 'Panna',
           rate: c.stitchingPerPart,
           discount: 0,
           taxableAmount: c.stitchingAmount,
@@ -307,6 +320,73 @@ export const convertEstimationToQuotation = async (req: AuthRequest, res: Respon
           sgst: 0,
           igst: 0,
           totalAmount: c.stitchingAmount,
+        });
+      }
+    }
+
+    if (curtainItems.length > 0) {
+      if (curtainSummary.trackCost > 0) {
+        lineItems.push({
+          productName: 'Curtain Track / Channel',
+          description: `${curtainSummary.trackFeet} Ft × ₹${curtainSummary.trackRatePerFt}/Ft`,
+          quantity: curtainSummary.trackFeet || 1,
+          unit: 'Ft',
+          rate: curtainSummary.trackRatePerFt,
+          discount: 0,
+          taxableAmount: curtainSummary.trackCost,
+          gstRate: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalAmount: curtainSummary.trackCost,
+        });
+      }
+      if (curtainSummary.installationCharge > 0) {
+        lineItems.push({
+          productName: 'Curtain Installation Charge',
+          description: 'Fitting & hardware mounting',
+          quantity: 1,
+          unit: 'Job',
+          rate: curtainSummary.installationCharge,
+          discount: 0,
+          taxableAmount: curtainSummary.installationCharge,
+          gstRate: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalAmount: curtainSummary.installationCharge,
+        });
+      }
+      if (curtainSummary.extraWorkCharge > 0) {
+        lineItems.push({
+          productName: 'Curtain Extra Work',
+          description: 'Tie-backs, pelmet, alterations, etc.',
+          quantity: 1,
+          unit: 'Job',
+          rate: curtainSummary.extraWorkCharge,
+          discount: 0,
+          taxableAmount: curtainSummary.extraWorkCharge,
+          gstRate: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalAmount: curtainSummary.extraWorkCharge,
+        });
+      }
+      if (curtainSummary.transportCharge > 0) {
+        lineItems.push({
+          productName: 'Curtain Transport Charge',
+          description: 'Site delivery & logistics',
+          quantity: 1,
+          unit: 'Job',
+          rate: curtainSummary.transportCharge,
+          discount: 0,
+          taxableAmount: curtainSummary.transportCharge,
+          gstRate: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalAmount: curtainSummary.transportCharge,
         });
       }
     }

@@ -12,10 +12,12 @@ export interface IEstimationCurtainItem {
   readyWidthPerPana: number;
   isManualPana: boolean;
   manualPana?: number;
+  panna?: number;
   autoPana: number;
   numberOfPana: number;
   heightMargin: number;
   cutHeightMeters: number;
+  rawTotalMeters?: number;
   totalMeters: number;
   ratePerMeter: number;
   stitchingPerPart: number;
@@ -65,12 +67,28 @@ export interface IEstimation extends Document {
   };
   curtainSettings: {
     editableMargin: boolean;
+    applyMarginInBackend: boolean;
     defaultUnit: EstimationUnit;
     defaultPannoWidth: number;
     defaultReadyWidthPerPana: number;
     defaultHeightMargin: number;
     defaultRatePerMeter: number;
     defaultStitchingPerPart: number;
+    defaultTrackRatePerFt: number;
+    defaultInstallationCharge: number;
+  };
+  curtainSummary?: {
+    totalPanna: number;
+    totalMeters: number;
+    fabricCost: number;
+    stitchingCost: number;
+    trackFeet: number;
+    trackRatePerFt: number;
+    trackCost: number;
+    installationCharge: number;
+    extraWorkCharge: number;
+    transportCharge: number;
+    grandSectionTotal: number;
   };
   blindsSettings: {
     editableMargin: boolean;
@@ -113,10 +131,12 @@ const CurtainItemSchema = new Schema<IEstimationCurtainItem>(
     readyWidthPerPana: { type: Number, default: 20, min: 1 },
     isManualPana: { type: Boolean, default: false },
     manualPana: { type: Number, min: 0 },
+    panna: { type: Number, default: 0, min: 0 },
     autoPana: { type: Number, default: 0, min: 0 },
     numberOfPana: { type: Number, default: 0, min: 0 },
-    heightMargin: { type: Number, default: 10, min: 0 },
+    heightMargin: { type: Number, default: 18, min: 0 },
     cutHeightMeters: { type: Number, default: 0, min: 0 },
+    rawTotalMeters: { type: Number, default: 0, min: 0 },
     totalMeters: { type: Number, default: 0, min: 0 },
     ratePerMeter: { type: Number, default: 0, min: 0 },
     stitchingPerPart: { type: Number, default: 0, min: 0 },
@@ -175,12 +195,28 @@ const EstimationSchema = new Schema<IEstimation>(
     },
     curtainSettings: {
       editableMargin: { type: Boolean, default: true },
+      applyMarginInBackend: { type: Boolean, default: true },
       defaultUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
       defaultPannoWidth: { type: Number, default: 48 },
       defaultReadyWidthPerPana: { type: Number, default: 20 },
-      defaultHeightMargin: { type: Number, default: 10 },
+      defaultHeightMargin: { type: Number, default: 18 },
       defaultRatePerMeter: { type: Number, default: 380 },
       defaultStitchingPerPart: { type: Number, default: 250 },
+      defaultTrackRatePerFt: { type: Number, default: 160 },
+      defaultInstallationCharge: { type: Number, default: 500 },
+    },
+    curtainSummary: {
+      totalPanna: { type: Number, default: 0 },
+      totalMeters: { type: Number, default: 0 },
+      fabricCost: { type: Number, default: 0 },
+      stitchingCost: { type: Number, default: 0 },
+      trackFeet: { type: Number, default: 12 },
+      trackRatePerFt: { type: Number, default: 160 },
+      trackCost: { type: Number, default: 0 },
+      installationCharge: { type: Number, default: 500 },
+      extraWorkCharge: { type: Number, default: 0 },
+      transportCharge: { type: Number, default: 0 },
+      grandSectionTotal: { type: Number, default: 0 },
     },
     blindsSettings: {
       editableMargin: { type: Boolean, default: true },

@@ -13,6 +13,41 @@ export const MATTRESS_BED_PRESETS: Record<string, { height: number; width: numbe
   Single: { height: 6.5, width: 3, unit: 'ft' },
 };
 
+export interface CurtainSettings {
+  editableMargin: boolean;
+  applyMarginInBackend: boolean;
+  defaultUnit: EstimationUnit;
+  defaultPannoWidth: number;
+  defaultReadyWidthPerPana: number;
+  defaultHeightMargin: number;
+  defaultRatePerMeter: number;
+  defaultStitchingPerPart: number;
+  defaultTrackRatePerFt: number;
+  defaultInstallationCharge: number;
+}
+
+export interface CurtainSectionExtras {
+  trackFeet: number | string;
+  trackRatePerFt: number | string;
+  installationCharge: number | string;
+  extraWorkCharge: number | string;
+  transportCharge: number | string;
+}
+
+export interface CurtainSectionSummary {
+  totalPanna: number;
+  totalMeters: number;
+  fabricCost: number;
+  stitchingCost: number;
+  trackFeet: number;
+  trackRatePerFt: number;
+  trackCost: number;
+  installationCharge: number;
+  extraWorkCharge: number;
+  transportCharge: number;
+  grandSectionTotal: number;
+}
+
 export interface CurtainRowInput {
   id: string;
   areaName: string;
@@ -20,22 +55,30 @@ export interface CurtainRowInput {
   heightUnit: EstimationUnit;
   width: number | string;
   widthUnit: EstimationUnit;
-  pannoWidth: number;
-  readyWidthPerPana: number;
+  panna?: number | string;
+  pannoWidth?: number;
+  readyWidthPerPana?: number;
   isManualPana?: boolean;
   manualPana?: number | string;
-  heightMargin: number;
-  ratePerMeter: number | string;
-  stitchingPerPart: number | string;
+  heightMargin?: number;
+  ratePerMeter?: number | string;
+  stitchingPerPart?: number | string;
   isLocked?: boolean;
 }
 
 export interface CurtainRowComputed extends CurtainRowInput {
+  panna: number;
+  pannoWidth: number;
+  readyWidthPerPana: number;
+  heightMargin: number;
   heightInches: number;
+  effectiveHeightInches: number;
   widthInches: number;
   autoPana: number;
   numberOfPana: number;
+  metersPerPanna: number;
   cutHeightMeters: number;
+  rawTotalMeters: number;
   totalMeters: number;
   fabricAmount: number;
   stitchingAmount: number;
@@ -167,12 +210,23 @@ export function formatConversionPreview(value: unknown, unit: EstimationUnit): s
   return `${inches.toFixed(2)} in • ${feet.toFixed(2)} ft • ${meters.toFixed(3)} m`;
 }
 
-export function calculateCurtainRow(row: CurtainRowInput): CurtainRowComputed {
+export function roundUpQuarterMtr(val: number): number {
+  if (!Number.isFinite(val) || val <= 0) return 0;
+  return Math.ceil((val - 1e-9) * 4) / 4;
+}
+
+export function calculateCurtainRow(
+  row: CurtainRowInput,
+  settings?: Partial<CurtainSettings>
+): CurtainRowComputed {
   const pannoWidth = nonNeg(row.pannoWidth) || 48;
   const readyWidthPerPana = nonNeg(row.readyWidthPerPana) || 20;
-  const heightMargin = nonNeg(row.heightMargin);
-  const ratePerMeter = nonNeg(row.ratePerMeter);
-  const stitchingPerPart = nonNeg(row.stitchingPerPart);
+  const applyMargin = settings?.applyMarginInBackend ?? true;
+  const heightMargin = applyMargin
+    ? nonNeg(settings?.defaultHeightMargin ?? row.heightMargin ?? 18)
+    : 0;
+  const ratePerMeter = nonNeg(settings?.defaultRatePerMeter ?? row.ratePerMeter);
+  const stitchingPerPart = nonNeg(settings?.defaultStitchingPerPart ?? row.stitchingPerPart);
 
   const heightInches = toInches(row.height, row.heightUnit || 'inch');
   const widthInches = toInches(row.width, row.widthUnit || 'inch');
@@ -182,32 +236,92 @@ export function calculateCurtainRow(row: CurtainRowInput): CurtainRowComputed {
       ? Math.ceil(widthInches / readyWidthPerPana - 1e-9)
       : 0;
 
-  const numberOfPana =
-    row.isManualPana && row.manualPana !== undefined && row.manualPana !== ''
-      ? Math.max(0, Math.round(nonNeg(row.manualPana)))
-      : autoPana;
+  let numberOfPana = 0;
+  if (row.panna !== undefined && row.panna !== '') {
+    numberOfPana = Math.max(0, Math.round(nonNeg(row.panna)));
+  } else if (row.isManualPana && row.manualPana !== undefined && row.manualPana !== '') {
+    numberOfPana = Math.max(0, Math.round(nonNeg(row.manualPana)));
+  } else if ((row as any).numberOfPana !== undefined && (row as any).numberOfPana !== null) {
+    numberOfPana = Math.max(0, Math.round(nonNeg((row as any).numberOfPana)));
+  } else {
+    numberOfPana = autoPana;
+  }
 
-  const cutHeightMeters =
-    heightInches > 0 ? (heightInches + heightMargin) * 0.0254 : 0;
+  const effectiveHeightInches = heightInches > 0 ? heightInches + heightMargin : 0;
+  const cutHeightMeters = effectiveHeightInches * 0.0254;
+  const rawTotalMeters = cutHeightMeters * numberOfPana;
+  const totalMeters = roundUpQuarterMtr(rawTotalMeters);
 
-  const totalMeters = cutHeightMeters * numberOfPana;
   const rawFabricAmount = totalMeters * ratePerMeter;
   const rawStitchingAmount = numberOfPana * stitchingPerPart;
 
   return {
     ...row,
+    panna: numberOfPana,
     pannoWidth,
     readyWidthPerPana,
     heightMargin,
+    ratePerMeter,
+    stitchingPerPart,
     heightInches,
+    effectiveHeightInches,
     widthInches,
     autoPana,
     numberOfPana,
+    metersPerPanna: cutHeightMeters,
     cutHeightMeters,
+    rawTotalMeters,
     totalMeters,
     fabricAmount: roundCurrency(rawFabricAmount),
     stitchingAmount: roundCurrency(rawStitchingAmount),
     totalAmount: roundCurrency(rawFabricAmount + rawStitchingAmount),
+  };
+}
+
+export function calculateCurtainSummary(
+  rows: CurtainRowComputed[],
+  settings?: Partial<CurtainSettings>,
+  extras?: Partial<CurtainSectionExtras>
+): CurtainSectionSummary {
+  const totalPanna = rows.reduce((s, r) => s + (r.numberOfPana || 0), 0);
+  const totalMeters = roundCurrency(rows.reduce((s, r) => s + (r.totalMeters || 0), 0));
+
+  const fabricRate = nonNeg(settings?.defaultRatePerMeter);
+  const stitchingRate = nonNeg(settings?.defaultStitchingPerPart);
+  const trackFeet = nonNeg(extras?.trackFeet);
+  const trackRatePerFt = nonNeg(extras?.trackRatePerFt ?? settings?.defaultTrackRatePerFt);
+  const installationCharge = roundCurrency(nonNeg(extras?.installationCharge));
+  const extraWorkCharge = roundCurrency(nonNeg(extras?.extraWorkCharge));
+  const transportCharge = roundCurrency(nonNeg(extras?.transportCharge));
+
+  const fabricCost = roundCurrency(totalMeters * fabricRate);
+  const stitchingCost = roundCurrency(totalPanna * stitchingRate);
+  const trackCost = roundCurrency(trackFeet * trackRatePerFt);
+
+  const grandSectionTotal =
+    rows.length > 0
+      ? roundCurrency(
+          fabricCost +
+            stitchingCost +
+            trackCost +
+            installationCharge +
+            extraWorkCharge +
+            transportCharge
+        )
+      : 0;
+
+  return {
+    totalPanna,
+    totalMeters,
+    fabricCost,
+    stitchingCost,
+    trackFeet,
+    trackRatePerFt,
+    trackCost,
+    installationCharge,
+    extraWorkCharge,
+    transportCharge,
+    grandSectionTotal,
   };
 }
 
