@@ -44,23 +44,30 @@ const BIZ_CACHE_KEY = 'bizerp_business_profile_cache_v1';
 let memoryBizCache: CachedBusinessProfile | null = null;
 let prefetchStarted = false;
 
-async function imageUrlToDataUrl(url: string): Promise<string | null> {
+async function normalizeLogoToPng(url: string): Promise<string | null> {
   if (!url || typeof window === 'undefined') return null;
-  if (url.startsWith('data:image/')) return url;
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       try {
+        const w = img.naturalWidth || img.width || 200;
+        const h = img.naturalHeight || img.height || 200;
+        const maxSide = 260;
+        const scale = Math.min(1, maxSide / Math.max(w, h));
+        const cw = Math.max(1, Math.round(w * scale));
+        const ch = Math.max(1, Math.round(h * scale));
         const canvas = document.createElement('canvas');
-        canvas.width = img.naturalWidth || img.width || 160;
-        canvas.height = img.naturalHeight || img.height || 160;
+        canvas.width = cw;
+        canvas.height = ch;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
           resolve(null);
           return;
         }
-        ctx.drawImage(img, 0, 0);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.drawImage(img, 0, 0, cw, ch);
         resolve(canvas.toDataURL('image/png'));
       } catch {
         resolve(null);
@@ -78,7 +85,10 @@ export function setCachedBusinessProfile(biz: any) {
     businessName: biz.businessName || biz.name || '',
     logo: biz.logo || '',
     logoDataUrl:
-      typeof biz.logo === 'string' && biz.logo.startsWith('data:image/') ? biz.logo : undefined,
+      typeof biz.logo === 'string' &&
+      (biz.logo.startsWith('data:image/png') || biz.logo.startsWith('data:image/jpeg'))
+        ? biz.logo
+        : undefined,
     gstin: biz.gstin || '',
     pan: biz.pan || '',
     mobile: biz.mobile || biz.phone || '',
@@ -92,8 +102,8 @@ export function setCachedBusinessProfile(biz: any) {
   } catch {
     // Ignore quota errors if logo base64 is huge
   }
-  if (normalized.logo && !normalized.logoDataUrl) {
-    imageUrlToDataUrl(normalized.logo).then((dataUrl) => {
+  if (normalized.logo) {
+    normalizeLogoToPng(normalized.logo).then((dataUrl) => {
       if (dataUrl && memoryBizCache) {
         memoryBizCache = { ...memoryBizCache, logoDataUrl: dataUrl };
         try {
@@ -289,54 +299,60 @@ export function exportReportPDF(
 
   // ── 1. Bill-Print Style Header Box ────────────────────────────────────────
   const headerTop = margin;
-  const headerHeight = 25;
+  const headerHeight = 27;
 
   doc.setDrawColor(...DARK_BORDER);
   doc.setLineWidth(0.5);
   doc.setFillColor(255, 255, 255);
   doc.rect(margin, headerTop, contentWidth, headerHeight, 'FD');
 
-  // Business Logo (Left)
-  const logoSize = 17;
+  // Business Logo (Left) — preserve aspect ratio cleanly inside a padded 20x20mm frame
+  const logoBox = 20;
   const logoX = margin + 3.5;
-  const logoY = headerTop + 4;
+  const logoY = headerTop + 3.5;
   let imgRendered = false;
   if (logoSrc) {
     try {
-      const fmt = logoSrc.includes('image/png')
-        ? 'PNG'
-        : logoSrc.includes('image/webp')
-          ? 'WEBP'
-          : 'JPEG';
-      doc.addImage(logoSrc, fmt, logoX, logoY, logoSize, logoSize, undefined, 'FAST');
+      const fmt =
+        logoSrc.includes('image/jpeg') || logoSrc.includes('image/jpg') ? 'JPEG' : 'PNG';
+      const props = doc.getImageProperties(logoSrc);
+      const natW = props?.width || 100;
+      const natH = props?.height || 100;
+      const innerMax = logoBox - 1.5;
+      const scale = Math.min(innerMax / natW, innerMax / natH);
+      const drawW = natW * scale;
+      const drawH = natH * scale;
+      const drawX = logoX + (logoBox - drawW) / 2;
+      const drawY = logoY + (logoBox - drawH) / 2;
+      doc.addImage(logoSrc, fmt, drawX, drawY, drawW, drawH, undefined, 'FAST');
       imgRendered = true;
     } catch {
       imgRendered = false;
     }
   }
   if (!imgRendered) {
-    drawMonogramBadge(doc, logoX, logoY, logoSize, getInitials(bizName), NAVY, DARK_BORDER);
+    drawMonogramBadge(doc, logoX + 1, logoY + 1, logoBox - 2, getInitials(bizName), NAVY, DARK_BORDER);
   }
 
   // Business Name & Address (Next to Business Logo)
-  const bizTextX = logoX + logoSize + 4;
+  const bizTextX = logoX + logoBox + 4;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14.5);
   doc.setTextColor(...NAVY);
-  doc.text(bizName, bizTextX, headerTop + 8.5, { maxWidth: contentWidth * 0.48 });
+  doc.text(bizName, bizTextX, headerTop + 9, { maxWidth: contentWidth * 0.48 });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(...MUTED_TEXT);
   if (street) {
-    doc.text(street, bizTextX, headerTop + 13.5, { maxWidth: contentWidth * 0.48 });
+    doc.text(street, bizTextX, headerTop + 14, { maxWidth: contentWidth * 0.48 });
   }
   if (cityStatePin) {
-    doc.text(cityStatePin, bizTextX, headerTop + 17.5, { maxWidth: contentWidth * 0.48 });
+    doc.text(cityStatePin, bizTextX, headerTop + 18, { maxWidth: contentWidth * 0.48 });
   }
   if (phone) {
     doc.setFont('helvetica', 'bold');
-    doc.text(`Ph: ${phone}`, bizTextX, headerTop + 21.5);
+    doc.text(`Ph: ${phone}`, bizTextX, headerTop + 22.5);
   }
 
   // Right Block: Bold Report Title & Tax Meta (just like Bill Print)
@@ -405,11 +421,16 @@ export function exportReportPDF(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(...NAVY);
+    const isAllScope = /^all\s+/i.test(party.name.trim());
     doc.text(
       party.kind === 'Customer'
-        ? 'CUSTOMER DETAIL'
+        ? isAllScope
+          ? 'CUSTOMER SCOPE'
+          : 'CUSTOMER DETAIL'
         : party.kind === 'Supplier'
-          ? 'SUPPLIER DETAIL'
+          ? isAllScope
+            ? 'SUPPLIER SCOPE'
+            : 'SUPPLIER DETAIL'
           : 'PARTY DETAIL',
       pTextX,
       metaTop + 5.3
@@ -495,8 +516,9 @@ export function exportReportPDF(
     head,
     body,
     startY: metaTop + metaHeight + 3,
-    margin: { left: margin, right: margin, bottom: 13 },
+    margin: { top: 15, left: margin, right: margin, bottom: 14 },
     theme: 'grid',
+    showHead: 'everyPage',
     styles: {
       fontSize: 7.8,
       cellPadding: 2.3,
@@ -539,28 +561,68 @@ export function exportReportPDF(
         hookData.cell.styles.lineWidth = 0.3;
       }
     },
-    didDrawPage: (hookData) => {
-      // Bottom Page Footer on every page
-      const footerY = pageHeight - 6;
-      doc.setDrawColor(203, 213, 225);
-      doc.setLineWidth(0.25);
-      doc.line(margin, footerY - 3, pageWidth - margin, footerY - 3);
+  });
 
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
-      doc.setTextColor(...MUTED_TEXT);
-      doc.text(`${bizName}  •  Official BizERP Report`, margin, footerY);
+  // ── 4. Post-render headers & footers so Page X of Y & Continuation labels are exact ──
+  const totalPages = doc.getNumberOfPages();
+  for (let i = 1; i <= totalPages; i++) {
+    doc.setPage(i);
 
+    // Top continuation bar on pages 2..totalPages
+    if (i > 1) {
       doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
       doc.setTextColor(...NAVY);
       doc.text(
-        `Page ${hookData.pageNumber} of ${doc.getNumberOfPages()}`,
-        pageWidth - margin,
-        footerY,
-        { align: 'right' }
+        `${bizName}  —  ${String(title || 'REPORT').toUpperCase()}`,
+        margin,
+        10.5
       );
-    },
-  });
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...MUTED_TEXT);
+      doc.text(`Continued from Page ${i - 1}`, pageWidth - margin, 10.5, {
+        align: 'right',
+      });
+      doc.setDrawColor(...DARK_BORDER);
+      doc.setLineWidth(0.3);
+      doc.line(margin, 12.2, pageWidth - margin, 12.2);
+    }
+
+    // Bottom footer strip on every page
+    const footerY = pageHeight - 6.5;
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.line(margin, footerY - 3.5, pageWidth - margin, footerY - 3.5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(...MUTED_TEXT);
+    doc.text(`${bizName}  •  Official BizERP Report`, margin, footerY);
+
+    if (i < totalPages) {
+      doc.setFont('helvetica', 'bolditalic');
+      doc.setFontSize(8);
+      doc.setTextColor(...NAVY);
+      doc.text('Continued on next page  >>>', pageWidth / 2, footerY, {
+        align: 'center',
+      });
+    } else if (totalPages > 1) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...MUTED_TEXT);
+      doc.text('*** End of Report ***', pageWidth / 2, footerY, {
+        align: 'center',
+      });
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.8);
+    doc.setTextColor(...NAVY);
+    doc.text(`Page ${i} of ${totalPages}`, pageWidth - margin, footerY, {
+      align: 'right',
+    });
+  }
 
   doc.save(`${fileName.replace(/\s+/g, '_')}.pdf`);
 }
