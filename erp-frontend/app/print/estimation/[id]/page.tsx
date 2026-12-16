@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Loader2, Download, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { exportEstimationPDF } from '../../../lib/estimationPdf';
+import { exportEstimationPDF } from '../../../../lib/estimationPdf';
 
 function numberToWords(num: number): string {
   const a = [
