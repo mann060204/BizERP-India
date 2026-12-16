@@ -4,6 +4,9 @@ import {
   CurtainRowComputed,
   CurtainSectionSummary,
   CurtainSettings,
+  RomanBlindsRowComputed,
+  RomanBlindsSectionSummary,
+  RomanBlindsSettings,
   BLIND_TYPE_OPTIONS,
   BlindsRowComputed,
   BlindsSectionSummary,
@@ -28,11 +31,15 @@ export interface EstimationPdfPayload {
   curtainRows: CurtainRowComputed[];
   curtainSettings?: CurtainSettings;
   curtainSummary?: CurtainSectionSummary;
+  romanRows?: RomanBlindsRowComputed[];
+  romanSettings?: RomanBlindsSettings;
+  romanSummary?: RomanBlindsSectionSummary;
   blindsRows: BlindsRowComputed[];
   blindsSettings?: BlindsSettings;
   blindsSummary?: BlindsSectionSummary;
   mattressRows: MattressRowComputed[];
   curtainTotal: number;
+  romanTotal?: number;
   blindsTotal: number;
   mattressTotal: number;
   grandTotal: number;
@@ -478,7 +485,100 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
     }
   }
 
-  // ── 4. Section 2: Blinds Estimate ─────────────────────────────────────────
+  const romanRows = payload.romanRows || [];
+  let sectionIdx = payload.curtainRows.length > 0 ? 2 : 1;
+
+  // ── 4A. Section 2: Roman Blinds Estimate ──────────────────────────────────
+  if (romanRows.length > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(...NAVY);
+    doc.text(`${sectionIdx}. ROMAN BLINDS ESTIMATE`, margin, y);
+    sectionIdx += 1;
+    y += 2;
+
+    autoTable(doc, {
+      ...billTableBase,
+      startY: y,
+      head: [['Sr', 'Area / Window', 'Cloth / File', 'Height × Width', 'Panna', 'Total Mtrs', 'Billable Sq.Ft', 'Cloth Rate/m', 'Cloth Amt']],
+      body: romanRows.map((r, i) => [
+        String(i + 1),
+        r.areaName || `Window ${i + 1}`,
+        r.clothInfo || '-',
+        `${r.height} ${r.heightUnit} × ${r.width} ${r.widthUnit}`,
+        String(r.pannaCount || 0),
+        Number(r.totalMeters || 0).toFixed(2),
+        Number(r.billableSqFt || 0).toFixed(2),
+        `Rs. ${Number(r.ratePerMeter || 0).toFixed(0)}`,
+        fmtCurrency(r.totalAmount),
+      ]),
+      foot: [[
+        '', 'Roman Cloth Subtotal', '', '',
+        String(payload.romanSummary?.totalPanna ?? romanRows.reduce((s, r) => s + (r.pannaCount || 0), 0)),
+        (payload.romanSummary?.totalMeters ?? romanRows.reduce((s, r) => s + (r.totalMeters || 0), 0)).toFixed(2),
+        (payload.romanSummary?.totalBillableSqFt ?? romanRows.reduce((s, r) => s + (r.billableSqFt || 0), 0)).toFixed(2),
+        '',
+        fmtCurrency(payload.romanSummary?.clothAmount ?? romanRows.reduce((s, r) => s + r.totalAmount, 0)),
+      ]],
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 8 },
+        1: { fontStyle: 'bold' },
+        4: { halign: 'center', fontStyle: 'bold' },
+        5: { halign: 'right' },
+        6: { halign: 'right', fontStyle: 'bold' },
+        7: { halign: 'right' },
+        8: { halign: 'right', fontStyle: 'bold' },
+      },
+    });
+    y = ((doc as any).lastAutoTable?.finalY || y) + 3;
+
+    if (payload.romanSummary) {
+      const rs = payload.romanSummary;
+      const rRows: string[][] = [
+        [
+          '1. Roman Blinds Cloth Amount',
+          `${rs.totalPanna} Panna • ${rs.totalMeters.toFixed(2)} Mtrs (File & Sr No. wise)`,
+          fmtCurrency(rs.clothAmount),
+        ],
+        [
+          '2. Roman Stitching & Channel Mechanism',
+          `${rs.totalBillableSqFt.toFixed(2)} Sq.Ft x Rs. ${rs.romanMakingRate}/Sq.Ft`,
+          fmtCurrency(rs.makingAmount),
+        ],
+      ];
+      if (rs.installationCharge > 0) {
+        rRows.push([
+          '3. Roman Installation Charge',
+          'Bracket fitting & Roman channel mounting',
+          fmtCurrency(rs.installationCharge),
+        ]);
+      }
+      if (rs.extraWorkCharge > 0) {
+        rRows.push([
+          '4. Extra Work / Transport',
+          'Motorization, side channels, delivery',
+          fmtCurrency(rs.extraWorkCharge),
+        ]);
+      }
+
+      autoTable(doc, {
+        ...billTableBase,
+        startY: y,
+        head: [['Roman Blinds Billing Breakdown', 'Calculation', 'Amount']],
+        body: rRows,
+        foot: [['Roman Blinds Grand Total', '', fmtCurrency(rs.grandSectionTotal)]],
+        columnStyles: {
+          0: { fontStyle: 'bold' },
+          2: { halign: 'right', fontStyle: 'bold' },
+        },
+      });
+      y = ((doc as any).lastAutoTable?.finalY || y) + 6;
+    } else {
+      y += 4;
+    }
+  }
+
+  // ── 4B. Section: Blinds Estimate (Sq.Ft Only) ─────────────────────────────
   if (payload.blindsRows.length > 0) {
     const blindLabel = (t?: string) =>
       BLIND_TYPE_OPTIONS.find((o) => o.value === t)?.short || 'Roller';
@@ -486,32 +586,27 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(...NAVY);
-    doc.text('2. BLINDS ESTIMATE', margin, y);
+    doc.text(`${sectionIdx}. BLINDS ESTIMATE`, margin, y);
+    sectionIdx += 1;
     y += 2;
 
     autoTable(doc, {
       ...billTableBase,
       startY: y,
-      head: [['Sr', 'Area / Window', 'Type', 'Cloth / File', 'Height × Width', 'Panna / Mtrs', 'Billable Sq.Ft', 'Rate', 'Amount']],
-      body: payload.blindsRows.map((r, i) => {
-        const isRoman = r.isRoman || r.blindType === 'roman';
-        return [
-          String(i + 1),
-          r.areaName || `Window ${i + 1}`,
-          blindLabel(r.blindType),
-          r.clothInfo || '-',
-          `${r.height} ${r.heightUnit} × ${r.width} ${r.widthUnit}`,
-          isRoman ? `${r.pannaCount || 0}P • ${Number(r.totalMeters || 0).toFixed(2)}m` : '-',
-          Number(r.billableSqFt || 0).toFixed(2),
-          `Rs. ${Number(r.ratePerSqFt || 0).toFixed(0)}${isRoman ? '/m' : '/sf'}`,
-          fmtCurrency(r.totalAmount),
-        ];
-      }),
+      head: [['Sr', 'Area / Window', 'Type', 'Design / File', 'Height × Width', 'Actual Sq.Ft', 'Billable Sq.Ft', 'Rate/Sq.Ft', 'Amount']],
+      body: payload.blindsRows.map((r, i) => [
+        String(i + 1),
+        r.areaName || `Window ${i + 1}`,
+        blindLabel(r.blindType),
+        r.clothInfo || '-',
+        `${r.height} ${r.heightUnit} × ${r.width} ${r.widthUnit}`,
+        Number(r.actualSqFt || 0).toFixed(2),
+        Number(r.billableSqFt || 0).toFixed(2),
+        `Rs. ${Number(r.ratePerSqFt || 0).toFixed(0)}`,
+        fmtCurrency(r.totalAmount),
+      ]),
       foot: [[
-        '', 'Blinds Subtotal', '', '', '',
-        payload.blindsSummary?.romanPanna
-          ? `${payload.blindsSummary.romanPanna}P • ${payload.blindsSummary.romanMeters.toFixed(2)}m`
-          : '',
+        '', 'Blinds Subtotal', '', '', '', '',
         (payload.blindsSummary?.totalBillableSqFt ?? payload.blindsRows.reduce((s, r) => s + r.billableSqFt, 0)).toFixed(2),
         '',
         fmtCurrency(payload.blindsSummary?.blindsSubtotal ?? payload.blindsRows.reduce((s, r) => s + r.totalAmount, 0)),
@@ -519,7 +614,7 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
       columnStyles: {
         0: { halign: 'center', cellWidth: 8 },
         1: { fontStyle: 'bold' },
-        5: { halign: 'center' },
+        5: { halign: 'right' },
         6: { halign: 'right', fontStyle: 'bold' },
         7: { halign: 'right' },
         8: { halign: 'right', fontStyle: 'bold' },
@@ -531,37 +626,23 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
       const bs = payload.blindsSummary;
       const minSqFt = payload.blindsSettings?.defaultMinBillableSqFt ?? 12;
       const bRows: string[][] = [];
-      if (bs.romanClothAmount > 0 || bs.romanPanna > 0) {
+      if (bs.blindsSubtotal > 0 || bs.totalBillableSqFt > 0) {
         bRows.push([
-          '1. Roman Blinds Cloth Amount',
-          `${bs.romanPanna} Panna • ${bs.romanMeters.toFixed(2)} Mtrs`,
-          fmtCurrency(bs.romanClothAmount),
-        ]);
-      }
-      if (bs.romanMakingAmount > 0 || bs.romanBillableSqFt > 0) {
-        bRows.push([
-          '2. Roman Stitching & Channel Mechanism',
-          `${bs.romanBillableSqFt.toFixed(2)} Sq.Ft x Rs. ${bs.romanMakingRate}/Sq.Ft`,
-          fmtCurrency(bs.romanMakingAmount),
-        ]);
-      }
-      if (bs.otherBlindsAmount > 0 || bs.otherBlindsSqFt > 0) {
-        bRows.push([
-          '3. Roller / Zebra / Digital / Chip Blinds',
-          `${bs.otherBlindsSqFt.toFixed(2)} Billable Sq.Ft (Min ${minSqFt} Sq.Ft)`,
-          fmtCurrency(bs.otherBlindsAmount),
+          '1. Roller / Zebra / Digital / Chip Blinds',
+          `${bs.totalBillableSqFt.toFixed(2)} Billable Sq.Ft (Min ${minSqFt} Sq.Ft)`,
+          fmtCurrency(bs.blindsSubtotal),
         ]);
       }
       if (bs.installationCharge > 0) {
         bRows.push([
-          '4. Blinds Installation Charge',
+          '2. Blinds Installation Charge',
           'Bracket fitting & blind mounting',
           fmtCurrency(bs.installationCharge),
         ]);
       }
       if (bs.extraWorkCharge > 0) {
         bRows.push([
-          '5. Extra Work / Transport',
+          '3. Extra Work / Transport',
           'Motorization, side channels, delivery',
           fmtCurrency(bs.extraWorkCharge),
         ]);
@@ -588,12 +669,12 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
     }
   }
 
-  // ── 5. Section 3: Mattress Estimate ───────────────────────────────────────
+  // ── 5. Section: Mattress Estimate ─────────────────────────────────────────
   if (payload.mattressRows.length > 0) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(...NAVY);
-    doc.text('3. MATTRESS ESTIMATE', margin, y);
+    doc.text(`${sectionIdx}. MATTRESS ESTIMATE`, margin, y);
     y += 2;
 
     autoTable(doc, {
@@ -627,7 +708,22 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
   }
 
   // ── 6. Bill-Print Split Summary Footer Box ────────────────────────────────
-  const summaryBoxHeight = 32;
+  const sumLines: [string, number][] = [];
+  if (payload.curtainTotal > 0 || payload.curtainRows.length > 0) {
+    sumLines.push(['Curtains Section', payload.curtainTotal]);
+  }
+  const rTotal = Number(payload.romanTotal || 0);
+  if (rTotal > 0 || romanRows.length > 0) {
+    sumLines.push(['Roman Blinds Section', rTotal]);
+  }
+  if (payload.blindsTotal > 0 || payload.blindsRows.length > 0) {
+    sumLines.push(['Blinds Section', payload.blindsTotal]);
+  }
+  if (payload.mattressTotal > 0 || payload.mattressRows.length > 0) {
+    sumLines.push(['Mattress Section', payload.mattressTotal]);
+  }
+
+  const summaryBoxHeight = Math.max(32, 18 + sumLines.length * 4.5);
   if (y + summaryBoxHeight + 12 > pageHeight) {
     doc.addPage();
     y = 18;
@@ -680,27 +776,16 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
   doc.text('SUMMARY', rightBoxX + 2.5, y + 4.4);
   doc.text('AMOUNT', margin + contentWidth - 2.5, y + 4.4, { align: 'right' });
 
-  const sumLines: [string, number][] = [];
-  if (payload.curtainTotal > 0 || payload.curtainRows.length > 0) {
-    sumLines.push(['Curtains Section', payload.curtainTotal]);
-  }
-  if (payload.blindsTotal > 0 || payload.blindsRows.length > 0) {
-    sumLines.push(['Blinds Section', payload.blindsTotal]);
-  }
-  if (payload.mattressTotal > 0 || payload.mattressRows.length > 0) {
-    sumLines.push(['Mattress Section', payload.mattressTotal]);
-  }
-
   let sy = y + 10.5;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(...BODY_TEXT);
-  sumLines.slice(0, 3).forEach(([label, val]) => {
+  sumLines.slice(0, 4).forEach(([label, val]) => {
     doc.text(label, rightBoxX + 2.5, sy);
     doc.setFont('helvetica', 'bold');
     doc.text(fmtCurrency(val), margin + contentWidth - 2.5, sy, { align: 'right' });
     doc.setFont('helvetica', 'normal');
-    sy += 4.5;
+    sy += 4.3;
   });
 
   // Grand Total Strip at Bottom Right
@@ -809,25 +894,45 @@ export function buildEstimationWhatsAppUrl(payload: EstimationPdfPayload): strin
     );
   }
 
+  const romanRows = payload.romanRows || [];
+  if (romanRows.length > 0) {
+    lines.push('*Roman Blinds Estimate:*');
+    romanRows.forEach((r, idx) => {
+      const clothPart = r.clothInfo ? ` [${r.clothInfo}]` : '';
+      lines.push(
+        `${idx + 1}. ${r.areaName || 'Window'}${clothPart} (${r.height}${r.heightUnit}×${r.width}${r.widthUnit}) — ${r.pannaCount || 0} Panna, ${Number(r.totalMeters || 0).toFixed(2)} Mtr = ₹${r.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+      );
+    });
+    if (payload.romanSummary) {
+      const rs = payload.romanSummary;
+      if (rs.makingAmount > 0) {
+        lines.push(`Roman Mechanism (${rs.totalBillableSqFt.toFixed(2)} Sq.Ft): ₹${rs.makingAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`);
+      }
+      if (rs.installationCharge > 0) {
+        lines.push(`Roman Installation: ₹${rs.installationCharge.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`);
+      }
+      if (rs.extraWorkCharge > 0) {
+        lines.push(`Roman Extra Work: ₹${rs.extraWorkCharge.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`);
+      }
+    }
+    lines.push(
+      `_Roman Blinds Total: ₹${Number(payload.romanTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}_`,
+      ''
+    );
+  }
+
   if (payload.blindsRows.length > 0) {
     const blindLabel = (t?: string) =>
       BLIND_TYPE_OPTIONS.find((o) => o.value === t)?.short || 'Roller';
     lines.push('*Blinds Estimate:*');
     payload.blindsRows.forEach((r, idx) => {
       const clothPart = r.clothInfo ? ` [${r.clothInfo}]` : '';
-      const isRoman = r.isRoman || r.blindType === 'roman';
-      const qtyPart = isRoman
-        ? `${r.pannaCount || 0} Panna, ${Number(r.totalMeters || 0).toFixed(2)} Mtr`
-        : `${r.billableSqFt.toFixed(2)} Sq.Ft`;
       lines.push(
-        `${idx + 1}. ${r.areaName || 'Window'} (${blindLabel(r.blindType)})${clothPart} (${r.height}${r.heightUnit}×${r.width}${r.widthUnit}) — ${qtyPart} = ₹${r.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+        `${idx + 1}. ${r.areaName || 'Window'} (${blindLabel(r.blindType)})${clothPart} (${r.height}${r.heightUnit}×${r.width}${r.widthUnit}) — ${r.billableSqFt.toFixed(2)} Sq.Ft = ₹${r.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
       );
     });
     if (payload.blindsSummary) {
       const bs = payload.blindsSummary;
-      if (bs.romanMakingAmount > 0) {
-        lines.push(`Roman Mechanism (${bs.romanBillableSqFt.toFixed(2)} Sq.Ft): ₹${bs.romanMakingAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`);
-      }
       if (bs.installationCharge > 0) {
         lines.push(`Blinds Installation: ₹${bs.installationCharge.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`);
       }

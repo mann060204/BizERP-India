@@ -7,11 +7,15 @@ import { useEstimationDrawer } from './EstimationContext';
 import {
   CurtainRowInput,
   CurtainSectionExtras,
+  RomanBlindsRowInput,
+  RomanBlindsSectionExtras,
   BlindsRowInput,
   BlindsSectionExtras,
   MattressRowInput,
   calculateCurtainRow,
   calculateCurtainSummary,
+  calculateRomanBlindsRow,
+  calculateRomanBlindsSummary,
   calculateBlindsRow,
   calculateBlindsSummary,
   calculateMattressRow,
@@ -19,6 +23,7 @@ import {
   EstimationUnit,
 } from '../../lib/estimationCalculator';
 import CurtainEstimateSection, { CurtainSettings } from './CurtainEstimateSection';
+import RomanBlindsEstimateSection, { RomanBlindsSettings } from './RomanBlindsEstimateSection';
 import BlindsEstimateSection, { BlindsSettings } from './BlindsEstimateSection';
 import MattressEstimateSection, { MattressSettings } from './MattressEstimateSection';
 import { exportEstimationPDF, buildEstimationWhatsAppUrl } from '../../lib/estimationPdf';
@@ -32,7 +37,7 @@ import {
   Trash2, Loader2, ExternalLink, Search, CheckCircle2,
 } from 'lucide-react';
 
-type ActiveSection = 'all' | 'curtain' | 'blinds' | 'mattress';
+type ActiveSection = 'all' | 'curtain' | 'roman' | 'blinds' | 'mattress';
 
 const makeId = () => Math.random().toString(36).slice(2, 10);
 
@@ -63,14 +68,27 @@ const DEFAULT_CURTAIN_EXTRAS: CurtainSectionExtras = {
   transportCharge: 0,
 };
 
+const DEFAULT_ROMAN_SETTINGS: RomanBlindsSettings = {
+  editableMargin: true,
+  defaultUnit: 'inch',
+  romanAutoPanna: true,
+  romanMarginInches: 12,
+  defaultMinBillableSqFt: 12,
+  romanMakingRate: 120,
+  defaultClothRatePerMeter: 420,
+  defaultInstallCharge: 300,
+};
+
+const DEFAULT_ROMAN_EXTRAS: RomanBlindsSectionExtras = {
+  installationCharge: 300,
+  extraWorkCharge: 0,
+};
+
 const DEFAULT_BLINDS_SETTINGS: BlindsSettings = {
   editableMargin: true,
   defaultUnit: 'inch',
   defaultMinBillableSqFt: 12,
   defaultRatePerSqFt: 140,
-  romanAutoPanna: true,
-  romanMarginInches: 12,
-  romanMakingRate: 120,
   defaultBlindsInstallCharge: 300,
 };
 
@@ -127,6 +145,8 @@ export default function EstimationBookDrawer() {
   const [activeSection, setActiveSection] = useState<ActiveSection>('all');
   const [curtainSettings, setCurtainSettings] = useState<CurtainSettings>(DEFAULT_CURTAIN_SETTINGS);
   const [curtainExtras, setCurtainExtras] = useState<CurtainSectionExtras>(DEFAULT_CURTAIN_EXTRAS);
+  const [romanSettings, setRomanSettings] = useState<RomanBlindsSettings>(DEFAULT_ROMAN_SETTINGS);
+  const [romanExtras, setRomanExtras] = useState<RomanBlindsSectionExtras>(DEFAULT_ROMAN_EXTRAS);
   const [blindsSettings, setBlindsSettings] = useState<BlindsSettings>(DEFAULT_BLINDS_SETTINGS);
   const [blindsExtras, setBlindsExtras] = useState<BlindsSectionExtras>(DEFAULT_BLINDS_EXTRAS);
   const [mattressSettings, setMattressSettings] = useState<MattressSettings>(DEFAULT_MATTRESS_SETTINGS);
@@ -170,11 +190,10 @@ export default function EstimationBookDrawer() {
     },
   ]);
 
-  const [blindsRows, setBlindsRows] = useState<BlindsRowInput[]>(() => [
+  const [romanRows, setRomanRows] = useState<RomanBlindsRowInput[]>(() => [
     {
       id: makeId(),
       areaName: 'Window 1 (Living)',
-      blindType: 'roman',
       clothInfo: 'File #302 - Sr. 14',
       height: 60,
       heightUnit: 'inch',
@@ -182,8 +201,11 @@ export default function EstimationBookDrawer() {
       widthUnit: 'inch',
       manualPanna: 1,
       minBillableSqFt: 12,
-      ratePerSqFt: 420,
+      ratePerMeter: 420,
     },
+  ]);
+
+  const [blindsRows, setBlindsRows] = useState<BlindsRowInput[]>(() => [
     {
       id: makeId(),
       areaName: 'Window 2 (Study)',
@@ -193,7 +215,6 @@ export default function EstimationBookDrawer() {
       heightUnit: 'inch',
       width: 32,
       widthUnit: 'inch',
-      manualPanna: 0,
       minBillableSqFt: 12,
       ratePerSqFt: 140,
     },
@@ -206,7 +227,6 @@ export default function EstimationBookDrawer() {
       heightUnit: 'inch',
       width: 48,
       widthUnit: 'inch',
-      manualPanna: 0,
       minBillableSqFt: 12,
       ratePerSqFt: 115,
     },
@@ -253,17 +273,56 @@ export default function EstimationBookDrawer() {
             }))
           );
         }
+        if (Array.isArray(d.romanRows)) {
+          setRomanRows(
+            d.romanRows.map((r: any) => ({
+              ...r,
+              ratePerMeter: Number(r.ratePerMeter ?? r.clothRatePerMeter ?? DEFAULT_ROMAN_SETTINGS.defaultClothRatePerMeter),
+            }))
+          );
+        } else if (Array.isArray(d.blindsRows)) {
+          const legacyRomans = d.blindsRows
+            .filter((r: any) => r.blindType === 'roman')
+            .map((r: any) => ({
+              id: r.id || makeId(),
+              areaName: r.areaName || '',
+              clothInfo: r.clothInfo || '',
+              height: Number(r.height || 0),
+              heightUnit: r.heightUnit || 'inch',
+              width: Number(r.width || 0),
+              widthUnit: r.widthUnit || 'inch',
+              manualPanna: Number(r.manualPanna || 1),
+              minBillableSqFt: Number(r.minBillableSqFt || DEFAULT_ROMAN_SETTINGS.defaultMinBillableSqFt),
+              ratePerMeter: Number(r.ratePerMeter ?? r.clothRatePerMeter ?? r.ratePerSqFt ?? DEFAULT_ROMAN_SETTINGS.defaultClothRatePerMeter),
+            }));
+          setRomanRows(legacyRomans);
+        }
         if (Array.isArray(d.blindsRows)) {
           setBlindsRows(
-            d.blindsRows.map((r: any) => ({
-              ...r,
-              blindType: r.blindType || 'roller',
-            }))
+            d.blindsRows
+              .filter((r: any) => r.blindType !== 'roman')
+              .map((r: any) => ({
+                ...r,
+                blindType: r.blindType || 'roller',
+              }))
           );
         }
         if (Array.isArray(d.mattressRows)) setMattressRows(d.mattressRows);
         if (d.curtainSettings) setCurtainSettings({ ...DEFAULT_CURTAIN_SETTINGS, ...d.curtainSettings });
         if (d.curtainExtras) setCurtainExtras({ ...DEFAULT_CURTAIN_EXTRAS, ...d.curtainExtras });
+        if (d.romanSettings) {
+          setRomanSettings({ ...DEFAULT_ROMAN_SETTINGS, ...d.romanSettings });
+        } else if (d.blindsSettings) {
+          setRomanSettings({
+            ...DEFAULT_ROMAN_SETTINGS,
+            defaultUnit: d.blindsSettings.defaultUnit || 'inch',
+            defaultMinBillableSqFt: d.blindsSettings.defaultMinBillableSqFt ?? 12,
+            romanAutoPanna: d.blindsSettings.romanAutoPanna ?? true,
+            romanMarginInches: d.blindsSettings.romanMarginInches ?? 12,
+            romanMakingRate: d.blindsSettings.romanMakingRate ?? 120,
+          });
+        }
+        if (d.romanExtras) setRomanExtras({ ...DEFAULT_ROMAN_EXTRAS, ...d.romanExtras });
         if (d.blindsSettings) setBlindsSettings({ ...DEFAULT_BLINDS_SETTINGS, ...d.blindsSettings });
         if (d.blindsExtras) setBlindsExtras({ ...DEFAULT_BLINDS_EXTRAS, ...d.blindsExtras });
         if (d.mattressSettings) setMattressSettings({ ...DEFAULT_MATTRESS_SETTINGS, ...d.mattressSettings });
@@ -363,6 +422,36 @@ export default function EstimationBookDrawer() {
         installationCharge: 0,
       });
     }
+    if (est.romanSettings) {
+      setRomanSettings({ ...DEFAULT_ROMAN_SETTINGS, ...est.romanSettings });
+    } else if (est.blindsSettings) {
+      setRomanSettings({
+        ...DEFAULT_ROMAN_SETTINGS,
+        defaultUnit: est.blindsSettings.defaultUnit || 'inch',
+        defaultMinBillableSqFt: est.blindsSettings.defaultMinBillableSqFt ?? 12,
+        romanAutoPanna: est.blindsSettings.romanAutoPanna ?? true,
+        romanMarginInches: est.blindsSettings.romanMarginInches ?? 12,
+        romanMakingRate: est.blindsSettings.romanMakingRate ?? 120,
+      });
+    } else {
+      setRomanSettings(DEFAULT_ROMAN_SETTINGS);
+    }
+
+    if (est.romanSummary) {
+      setRomanExtras({
+        installationCharge:
+          est.romanSummary.installationCharge ??
+          est.romanSettings?.defaultInstallCharge ??
+          DEFAULT_ROMAN_EXTRAS.installationCharge,
+        extraWorkCharge: est.romanSummary.extraWorkCharge ?? 0,
+      });
+    } else {
+      setRomanExtras({
+        installationCharge: est.romanSettings?.defaultInstallCharge ?? DEFAULT_ROMAN_EXTRAS.installationCharge,
+        extraWorkCharge: 0,
+      });
+    }
+
     if (est.blindsSettings) setBlindsSettings({ ...DEFAULT_BLINDS_SETTINGS, ...est.blindsSettings });
     if (est.blindsSummary) {
       setBlindsExtras({
@@ -387,13 +476,51 @@ export default function EstimationBookDrawer() {
         panna: r.panna ?? (r.isManualPana ? r.manualPana : r.numberOfPana) ?? 0,
       }))
     );
-    setBlindsRows(
-      (est.blindsItems || []).map((r: any) => ({
-        ...r,
-        id: r.id || makeId(),
-        blindType: r.blindType || 'roller',
-      }))
-    );
+    const hasSeparateRoman = Array.isArray(est.romanItems) && est.romanItems.length > 0;
+    const rawBlinds: any[] = est.blindsItems || [];
+    if (hasSeparateRoman) {
+      setRomanRows(
+        est.romanItems.map((r: any) => ({
+          ...r,
+          id: r.id || makeId(),
+          manualPanna: Number(r.manualPanna || 1),
+          ratePerMeter: Number(r.ratePerMeter ?? r.clothRatePerMeter ?? r.ratePerSqFt ?? DEFAULT_ROMAN_SETTINGS.defaultClothRatePerMeter),
+        }))
+      );
+      setBlindsRows(
+        rawBlinds.map((r: any) => ({
+          ...r,
+          id: r.id || makeId(),
+          blindType: r.blindType === 'roman' ? 'roller' : r.blindType || 'roller',
+        }))
+      );
+    } else {
+      setRomanRows(
+        rawBlinds
+          .filter((r: any) => r.blindType === 'roman')
+          .map((r: any) => ({
+            id: r.id || makeId(),
+            areaName: r.areaName || '',
+            clothInfo: r.clothInfo || '',
+            height: Number(r.height || 0),
+            heightUnit: r.heightUnit || 'inch',
+            width: Number(r.width || 0),
+            widthUnit: r.widthUnit || 'inch',
+            manualPanna: Number(r.manualPanna || 1),
+            minBillableSqFt: Number(r.minBillableSqFt || DEFAULT_ROMAN_SETTINGS.defaultMinBillableSqFt),
+            ratePerMeter: Number(r.ratePerMeter ?? r.clothRatePerMeter ?? r.ratePerSqFt ?? DEFAULT_ROMAN_SETTINGS.defaultClothRatePerMeter),
+          }))
+      );
+      setBlindsRows(
+        rawBlinds
+          .filter((r: any) => r.blindType !== 'roman')
+          .map((r: any) => ({
+            ...r,
+            id: r.id || makeId(),
+            blindType: r.blindType || 'roller',
+          }))
+      );
+    }
     setMattressRows(
       (est.mattressItems || []).map((r: any) => ({ ...r, id: r.id || makeId() }))
     );
@@ -426,10 +553,13 @@ export default function EstimationBookDrawer() {
           customerGstin,
           notes,
           curtainRows,
+          romanRows,
           blindsRows,
           mattressRows,
           curtainSettings,
           curtainExtras,
+          romanSettings,
+          romanExtras,
           blindsSettings,
           blindsExtras,
           mattressSettings,
@@ -440,8 +570,8 @@ export default function EstimationBookDrawer() {
     } catch {}
   }, [
     hydrated, estimateId, estimateNumber, estimateDate, customerId, customerName,
-    customerPhone, customerAddress, customerGstin, notes, curtainRows, blindsRows,
-    mattressRows, curtainSettings, curtainExtras, blindsSettings, blindsExtras, mattressSettings,
+    customerPhone, customerAddress, customerGstin, notes, curtainRows, romanRows, blindsRows,
+    mattressRows, curtainSettings, curtainExtras, romanSettings, romanExtras, blindsSettings, blindsExtras, mattressSettings,
     convertedQuotationId, convertedQuotationNumber,
   ]);
 
@@ -454,20 +584,32 @@ export default function EstimationBookDrawer() {
     () => calculateCurtainSummary(computedCurtains, curtainSettings, curtainExtras),
     [computedCurtains, curtainSettings, curtainExtras]
   );
+  const computedRoman = useMemo(
+    () => romanRows.map((r) => calculateRomanBlindsRow(r, romanSettings)),
+    [romanRows, romanSettings]
+  );
+  const romanSummary = useMemo(
+    () => calculateRomanBlindsSummary(computedRoman, romanSettings, romanExtras),
+    [computedRoman, romanSettings, romanExtras]
+  );
   const computedBlinds = useMemo(
     () => blindsRows.map((r) => calculateBlindsRow(r, blindsSettings)),
     [blindsRows, blindsSettings]
   );
   const blindsSummary = useMemo(
-    () => calculateBlindsSummary(computedBlinds, blindsSettings, blindsExtras),
-    [computedBlinds, blindsSettings, blindsExtras]
+    () => calculateBlindsSummary(computedBlinds, blindsExtras),
+    [computedBlinds, blindsExtras]
   );
   const computedMattress = useMemo(() => mattressRows.map(calculateMattressRow), [mattressRows]);
 
   const curtainTotal = curtainSummary.grandSectionTotal;
+  const romanTotal = romanSummary.grandSectionTotal;
   const blindsTotal = blindsSummary.grandSectionTotal;
   const mattressTotal = useMemo(() => roundCurrency(computedMattress.reduce((s, r) => s + r.totalAmount, 0)), [computedMattress]);
-  const grandTotal = useMemo(() => roundCurrency(curtainTotal + blindsTotal + mattressTotal), [curtainTotal, blindsTotal, mattressTotal]);
+  const grandTotal = useMemo(
+    () => roundCurrency(curtainTotal + romanTotal + blindsTotal + mattressTotal),
+    [curtainTotal, romanTotal, blindsTotal, mattressTotal]
+  );
 
   useEffect(() => {
     setLiveSummary({ customerName: customerName || 'Walk-in Customer', grandTotal });
@@ -506,6 +648,11 @@ export default function EstimationBookDrawer() {
         ratePerMeter: curtainSettings.defaultRatePerMeter,
       },
     ]);
+    setRomanExtras({
+      installationCharge: romanSettings.defaultInstallCharge,
+      extraWorkCharge: 0,
+    });
+    setRomanRows([]);
     setBlindsExtras({
       installationCharge: blindsSettings.defaultBlindsInstallCharge,
       extraWorkCharge: 0,
@@ -569,6 +716,12 @@ export default function EstimationBookDrawer() {
       extraWorkCharge: Number(curtainExtras.extraWorkCharge || 0),
       transportCharge: Number(curtainExtras.transportCharge || 0),
     },
+    romanSettings,
+    romanSummary: {
+      ...romanSummary,
+      installationCharge: Number(romanExtras.installationCharge || 0),
+      extraWorkCharge: Number(romanExtras.extraWorkCharge || 0),
+    },
     blindsSettings,
     blindsSummary: {
       ...blindsSummary,
@@ -595,13 +748,21 @@ export default function EstimationBookDrawer() {
         stitchingPerPart: curtainSettings.defaultStitchingPerPart,
       };
     }),
+    romanItems: romanRows.map((r) => ({
+      ...r,
+      clothInfo: r.clothInfo || '',
+      height: Number(r.height || 0),
+      width: Number(r.width || 0),
+      manualPanna: Number(r.manualPanna || 1),
+      minBillableSqFt: romanSettings.defaultMinBillableSqFt,
+      ratePerMeter: Number(r.ratePerMeter || 0),
+    })),
     blindsItems: blindsRows.map((r) => ({
       ...r,
       blindType: r.blindType || 'roller',
       clothInfo: r.clothInfo || '',
       height: Number(r.height || 0),
       width: Number(r.width || 0),
-      manualPanna: Number(r.manualPanna || 0),
       minBillableSqFt: blindsSettings.defaultMinBillableSqFt,
       ratePerSqFt: Number(r.ratePerSqFt || 0),
     })),
@@ -676,11 +837,15 @@ export default function EstimationBookDrawer() {
       curtainRows: computedCurtains,
       curtainSettings,
       curtainSummary,
+      romanRows: computedRoman,
+      romanSettings,
+      romanSummary,
       blindsRows: computedBlinds,
       blindsSettings,
       blindsSummary,
       mattressRows: computedMattress,
       curtainTotal,
+      romanTotal,
       blindsTotal,
       mattressTotal,
       grandTotal,
@@ -699,11 +864,15 @@ export default function EstimationBookDrawer() {
       curtainRows: computedCurtains,
       curtainSettings,
       curtainSummary,
+      romanRows: computedRoman,
+      romanSettings,
+      romanSummary,
       blindsRows: computedBlinds,
       blindsSettings,
       blindsSummary,
       mattressRows: computedMattress,
       curtainTotal,
+      romanTotal,
       blindsTotal,
       mattressTotal,
       grandTotal,
@@ -1029,6 +1198,7 @@ export default function EstimationBookDrawer() {
           <div className="inline-flex bg-slate-100 rounded-lg p-0.5 border border-slate-200 shrink-0">
             {[
               { id: 'curtain', label: 'Curtain Estimate' },
+              { id: 'roman', label: 'Roman Blinds' },
               { id: 'blinds', label: 'Blinds Estimate' },
               { id: 'mattress', label: 'Mattress Estimate' },
               { id: 'all', label: 'All Sections' },
@@ -1096,6 +1266,50 @@ export default function EstimationBookDrawer() {
             />
           )}
 
+          {(activeSection === 'all' || activeSection === 'roman') && (
+            <RomanBlindsEstimateSection
+              rows={computedRoman}
+              settings={romanSettings}
+              extras={romanExtras}
+              summary={romanSummary}
+              onUpdateSettings={setRomanSettings}
+              onResetSettings={() => {
+                setRomanSettings(DEFAULT_ROMAN_SETTINGS);
+                setRomanExtras({
+                  installationCharge: DEFAULT_ROMAN_SETTINGS.defaultInstallCharge,
+                  extraWorkCharge: 0,
+                });
+                toast.success('Roman Blinds settings reset to defaults');
+              }}
+              onUpdateExtras={(patch) => setRomanExtras((prev) => ({ ...prev, ...patch }))}
+              onBulkUnitChange={(unit: EstimationUnit) => {
+                setRomanSettings((s) => ({ ...s, defaultUnit: unit }));
+                setRomanRows((prev) => prev.map((r) => ({ ...r, heightUnit: unit, widthUnit: unit })));
+              }}
+              onAddRow={() =>
+                setRomanRows((prev) => [
+                  ...prev,
+                  {
+                    id: makeId(),
+                    areaName: `Window ${prev.length + 1}`,
+                    clothInfo: '',
+                    height: 0,
+                    heightUnit: romanSettings.defaultUnit,
+                    width: 0,
+                    widthUnit: romanSettings.defaultUnit,
+                    manualPanna: 1,
+                    minBillableSqFt: romanSettings.defaultMinBillableSqFt,
+                    ratePerMeter: romanSettings.defaultClothRatePerMeter,
+                  },
+                ])
+              }
+              onUpdateRow={(id, patch) =>
+                setRomanRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+              }
+              onDeleteRow={(id) => setRomanRows((prev) => prev.filter((r) => r.id !== id))}
+            />
+          )}
+
           {(activeSection === 'all' || activeSection === 'blinds') && (
             <BlindsEstimateSection
               rows={computedBlinds}
@@ -1128,7 +1342,6 @@ export default function EstimationBookDrawer() {
                     heightUnit: blindsSettings.defaultUnit,
                     width: 0,
                     widthUnit: blindsSettings.defaultUnit,
-                    manualPanna: 1,
                     minBillableSqFt: blindsSettings.defaultMinBillableSqFt,
                     ratePerSqFt: blindsSettings.defaultRatePerSqFt,
                   },
@@ -1204,6 +1417,10 @@ export default function EstimationBookDrawer() {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
               <span>
                 Curtains: <strong className="text-slate-900">₹{curtainTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+              </span>
+              <span className="text-slate-300">|</span>
+              <span>
+                Roman Blinds: <strong className="text-slate-900">₹{romanTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
               </span>
               <span className="text-slate-300">|</span>
               <span>

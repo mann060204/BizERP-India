@@ -61,17 +61,6 @@ export default function BlindsEstimateSection({
 }: Props) {
   const [showSettingsDrawer, setShowSettingsDrawer] = useState(false);
 
-  const handleBlindTypeChange = (row: BlindsRowComputed, nextType: BlindType) => {
-    const currentRate = Number(row.ratePerSqFt || 0);
-    const patch: Partial<BlindsRowInput> = { blindType: nextType };
-    if (nextType === 'roman' && currentRate < 200) {
-      patch.ratePerSqFt = 380;
-    } else if (nextType !== 'roman' && currentRate > 250) {
-      patch.ratePerSqFt = settings.defaultRatePerSqFt || 140;
-    }
-    onUpdateRow(row.id, patch);
-  };
-
   return (
     <section className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
       {/* Header */}
@@ -81,7 +70,7 @@ export default function BlindsEstimateSection({
             BLINDS ESTIMATE
           </h3>
           <span className="text-[11px] font-medium text-slate-600 bg-white/80 px-2 py-0.5 rounded-md border border-slate-200">
-            Roman (Panna &amp; Mtrs) + Roller / Zebra / Digital / Chip (Sq.Ft)
+            Roller / Zebra / Digital / Chip (Sq.Ft)
           </span>
 
           <div className="inline-flex items-center gap-1.5 bg-white px-2 py-1 rounded-lg border border-slate-300">
@@ -103,13 +92,6 @@ export default function BlindsEstimateSection({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-semibold">
-            <span className="w-2 h-2 rounded-full bg-amber-500" />
-            <span>
-              Roman Margin: <strong>+{settings.romanMarginInches} in</strong>
-            </span>
-          </div>
-
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-semibold">
             <span className="w-2 h-2 rounded-full bg-indigo-500" />
             <span>
@@ -138,45 +120,29 @@ export default function BlindsEstimateSection({
               <th className="py-2.5 px-2.5 text-left min-w-[140px]">Area / Window</th>
               <th className="py-2.5 px-2.5 text-left min-w-[165px]">Blind Type</th>
               <th className="py-2.5 px-2.5 text-left min-w-[150px]">
-                Cloth File &amp; Sr No.
+                Catalog / Shade No.
                 <span className="block text-[9px] font-normal text-slate-400 normal-case">
-                  (Catalog / Shade Code)
+                  (File &amp; Shade Code)
                 </span>
               </th>
-              <th className="py-2.5 px-2.5 text-left min-w-[140px]">
-                Height
-                <span className="block text-[9px] font-normal text-slate-400 normal-case">
-                  (Roman +{settings.romanMarginInches}&quot; margin)
-                </span>
-              </th>
-              <th className="py-2.5 px-2.5 text-left min-w-[140px]">
-                Width
-                <span className="block text-[9px] font-normal text-slate-400 normal-case">
-                  (Roman 42&quot; Panna slab)
-                </span>
-              </th>
-              <th className="py-2.5 px-2.5 min-w-[135px] text-center">
-                Panna / Mtrs
-                <span className="block text-[9px] font-normal text-orange-600 normal-case">
-                  (Roman +0.25m Round)
-                </span>
-              </th>
-              <th className="py-2.5 px-2.5 min-w-[120px] text-right">
+              <th className="py-2.5 px-2.5 text-left min-w-[140px]">Height</th>
+              <th className="py-2.5 px-2.5 text-left min-w-[140px]">Width</th>
+              <th className="py-2.5 px-2.5 min-w-[125px] text-right">
                 Billable Sq.Ft
                 <span className="block text-[9px] font-normal text-indigo-600 normal-case">
                   (Min {settings.defaultMinBillableSqFt} Sq.Ft)
                 </span>
               </th>
               <th className="py-2.5 px-2.5 w-28 text-right">
-                Rate
+                Rate / Sq.Ft
                 <span className="block text-[9px] font-normal text-slate-400 normal-case">
-                  (₹/Mtr or ₹/Sq.Ft)
+                  (₹ / Sq.Ft)
                 </span>
               </th>
               <th className="py-2.5 px-2.5 w-28 text-right">
                 Total Amt
                 <span className="block text-[9px] font-normal text-slate-400 normal-case">
-                  (Cloth / Blind Amt)
+                  (Sq.Ft &times; Rate)
                 </span>
               </th>
               <th className="py-2.5 px-2.5 w-16 text-center">Action</th>
@@ -214,13 +180,9 @@ export default function BlindsEstimateSection({
                       disabled={disabled}
                       value={r.blindType}
                       onChange={(e) =>
-                        handleBlindTypeChange(r, e.target.value as BlindType)
+                        onUpdateRow(r.id, { blindType: e.target.value as BlindType })
                       }
-                      className={`w-full px-2 py-1.5 rounded-lg border text-[11px] font-bold focus:outline-none cursor-pointer disabled:opacity-75 ${
-                        r.isRoman
-                          ? 'border-amber-300 bg-amber-50/80 text-amber-950'
-                          : 'border-indigo-200 bg-indigo-50/60 text-indigo-950'
-                      }`}
+                      className="w-full px-2 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50/60 text-indigo-950 text-[11px] font-bold focus:outline-none cursor-pointer disabled:opacity-75"
                     >
                       {BLIND_TYPE_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -230,14 +192,14 @@ export default function BlindsEstimateSection({
                     </select>
                   </td>
 
-                  {/* Cloth File & Sr No. */}
+                  {/* Catalog / Shade No. */}
                   <td className="py-2.5 px-2.5">
                     <input
                       type="text"
                       disabled={disabled}
                       value={r.clothInfo || ''}
                       onChange={(e) => onUpdateRow(r.id, { clothInfo: e.target.value })}
-                      placeholder="File # / Sr. No."
+                      placeholder="Catalog / Shade #"
                       className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white disabled:bg-transparent disabled:border-transparent font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500"
                     />
                   </td>
@@ -278,10 +240,7 @@ export default function BlindsEstimateSection({
                       className="text-[10px] text-slate-400 mt-1 truncate"
                       title={formatConversionPreview(r.height, r.heightUnit)}
                     >
-                      {r.heightInches.toFixed(1)}&quot;{' '}
-                      {r.isRoman
-                        ? `(+${settings.romanMarginInches}" margin)`
-                        : `(${r.heightFeet.toFixed(2)} ft)`}
+                      {r.heightInches.toFixed(1)}&quot; ({r.heightFeet.toFixed(2)} ft)
                     </p>
                   </td>
 
@@ -325,50 +284,6 @@ export default function BlindsEstimateSection({
                     </p>
                   </td>
 
-                  {/* Panna / Mtrs (Roman only) */}
-                  <td className="py-2.5 px-2.5 text-center">
-                    {r.isRoman ? (
-                      settings.romanAutoPanna ? (
-                        <div className="px-2 py-1 rounded-lg bg-amber-50/90 border border-amber-200 text-center">
-                          <div className="text-xs font-extrabold text-amber-900">
-                            {r.pannaCount} Panna &bull; {r.totalMeters.toFixed(2)}m
-                          </div>
-                          <div className="text-[10px] text-slate-500">
-                            {r.rawTotalMeters > 0
-                              ? `Exact: ${r.rawTotalMeters.toFixed(2)}m (+0.25)`
-                              : 'Ready 43" slab'}
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="flex flex-col items-center gap-0.5">
-                          <input
-                            type="number"
-                            min={0}
-                            step={1}
-                            disabled={disabled}
-                            value={r.manualPanna ?? r.pannaCount}
-                            onChange={(e) =>
-                              onUpdateRow(r.id, {
-                                manualPanna:
-                                  e.target.value === ''
-                                    ? ''
-                                    : Math.max(0, Number(e.target.value) || 0),
-                              })
-                            }
-                            className="w-16 px-2 py-1 rounded-lg border border-amber-300 bg-amber-50 text-center text-xs font-extrabold text-amber-900 focus:outline-none"
-                          />
-                          <span className="text-[10px] font-bold text-slate-700">
-                            {r.totalMeters.toFixed(2)} Mtr
-                          </span>
-                        </div>
-                      )
-                    ) : (
-                      <span className="text-[11px] text-slate-400 font-medium">
-                        N/A (Sq.Ft Blind)
-                      </span>
-                    )}
-                  </td>
-
                   {/* Billable Sq.Ft */}
                   <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
                     <div className="text-xs font-extrabold text-indigo-700">
@@ -400,9 +315,7 @@ export default function BlindsEstimateSection({
                         className="w-full pl-5 pr-2 py-1.5 rounded-lg border border-slate-200 bg-white disabled:bg-transparent text-right text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500"
                       />
                     </div>
-                    <span className="block text-[9px] text-slate-400 mt-0.5">
-                      {r.isRoman ? 'per Mtr' : 'per Sq.Ft'}
-                    </span>
+                    <span className="block text-[9px] text-slate-400 mt-0.5">per Sq.Ft</span>
                   </td>
 
                   {/* Total Amt */}
@@ -444,7 +357,7 @@ export default function BlindsEstimateSection({
             })}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={11} className="px-4 py-6 text-center text-slate-400 text-xs">
+                <td colSpan={10} className="px-4 py-6 text-center text-slate-400 text-xs">
                   No blinds rows added yet. Click &ldquo;+ Add Blind Row&rdquo; to begin.
                 </td>
               </tr>
@@ -456,15 +369,6 @@ export default function BlindsEstimateSection({
       {/* Footer Summary Bar */}
       <div className="bg-slate-50/80 border-t border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 sm:gap-5">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Roman Panna &amp; Cloth:
-            </span>
-            <span className="px-2.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-xs font-extrabold text-amber-800">
-              {summary.romanPanna} Panna &bull; {summary.romanMeters.toFixed(2)} Mtrs
-            </span>
-          </div>
-
           <div className="flex items-center gap-1.5">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               Billable Area:
@@ -496,12 +400,12 @@ export default function BlindsEstimateSection({
       {/* Blinds Section Billing Breakdown */}
       <div className="p-4 bg-[#f8fafc] border-t border-slate-200">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* Left: Active Blinds Formula Rules (5 cols) */}
+          {/* Left: Active Blinds Rules (5 cols) */}
           <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
               <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
                 <Info className="w-3.5 h-3.5 text-orange-600" />
-                Blinds Backend Rules &amp; Slabs
+                Blinds Backend Rules
               </h4>
               <button
                 type="button"
@@ -514,42 +418,40 @@ export default function BlindsEstimateSection({
 
             <div className="grid grid-cols-2 gap-2.5 text-xs">
               <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
-                <span className="text-[11px] text-slate-500 block">Roman Panna Slab</span>
-                <span className="text-xs font-bold text-slate-900">Ready 43&quot; Width</span>
-                <span className="text-[10px] text-orange-600 block mt-0.5">
-                  1-42&quot;: 1P &bull; 42-85&quot;: 2P &bull; 85-127&quot;: 3P
+                <span className="text-[11px] text-slate-500 block">Supported Types</span>
+                <span className="text-xs font-bold text-slate-900">Roller / Zebra</span>
+                <span className="text-[10px] text-indigo-700 block mt-0.5">
+                  Digital &amp; Chip / Chick
                 </span>
               </div>
 
               <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
-                <span className="text-[11px] text-slate-500 block">Roman Backend Margin</span>
-                <span className="text-xs font-bold text-slate-900">
-                  +{settings.romanMarginInches} inches
-                </span>
-                <span className="text-[10px] text-emerald-700 block mt-0.5">
-                  Rounded +0.25m &times; Panna
-                </span>
-              </div>
-
-              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
-                <span className="text-[11px] text-slate-500 block">
-                  Roller / Zebra / Digital / Chip
-                </span>
+                <span className="text-[11px] text-slate-500 block">Min Billable Area</span>
                 <span className="text-xs font-bold text-slate-900">
                   Min {settings.defaultMinBillableSqFt} Sq.Ft
                 </span>
-                <span className="text-[10px] text-indigo-700 block mt-0.5">
+                <span className="text-[10px] text-slate-500 block mt-0.5">
                   (H &times; W) &divide; 144 Sq.Ft
                 </span>
               </div>
 
               <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
-                <span className="text-[11px] text-slate-500 block">Roman Stitching / Mech</span>
+                <span className="text-[11px] text-slate-500 block">Default Rate</span>
                 <span className="text-xs font-bold text-slate-900">
-                  ₹{settings.romanMakingRate} / Sq.Ft
+                  ₹{settings.defaultRatePerSqFt} / Sq.Ft
                 </span>
                 <span className="text-[10px] text-slate-500 block mt-0.5">
-                  Applied on Roman Billable Sq.Ft
+                  Editable row-wise in table
+                </span>
+              </div>
+
+              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+                <span className="text-[11px] text-slate-500 block">Default Install</span>
+                <span className="text-xs font-bold text-slate-900">
+                  ₹{settings.defaultBlindsInstallCharge}
+                </span>
+                <span className="text-[10px] text-slate-500 block mt-0.5">
+                  Bracket fitting &amp; mounting
                 </span>
               </div>
             </div>
@@ -562,63 +464,32 @@ export default function BlindsEstimateSection({
                 Blinds Section Billing Breakdown
               </h4>
               <span className="text-[10px] font-medium text-slate-500">
-                Roman Cloth + Blinds + Installation
+                Sq.Ft Blinds + Installation + Extras
               </span>
             </div>
 
             <div className="divide-y divide-slate-100 text-xs">
-              {/* 1. Roman Cloth Amount */}
+              {/* 1. Roller / Zebra / Digital / Chip Blinds */}
               <div className="px-4 py-2.5 flex items-center justify-between gap-2">
                 <div>
                   <div className="font-semibold text-slate-800">
-                    1. Roman Blinds Cloth Amount
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    <strong className="text-slate-700">{summary.romanPanna}</strong> Panna &bull;{' '}
-                    <strong className="text-slate-700">{summary.romanMeters.toFixed(2)}</strong> Mtrs
-                    (File &amp; Sr. No. wise)
-                  </div>
-                </div>
-                <div className="font-bold text-slate-900">{fmtINR(summary.romanClothAmount)}</div>
-              </div>
-
-              {/* 2. Roman Stitching & Channel Mechanism */}
-              <div className="px-4 py-2.5 flex items-center justify-between gap-2">
-                <div>
-                  <div className="font-semibold text-slate-800">
-                    2. Roman Stitching &amp; Channel Mechanism
+                    1. Roller / Zebra / Digital / Chip Blinds
                   </div>
                   <div className="text-[11px] text-slate-500">
                     <strong className="text-slate-700">
-                      {summary.romanBillableSqFt.toFixed(2)}
-                    </strong>{' '}
-                    Billable Sq.Ft &times; ₹{summary.romanMakingRate}/Sq.Ft
-                  </div>
-                </div>
-                <div className="font-bold text-slate-900">{fmtINR(summary.romanMakingAmount)}</div>
-              </div>
-
-              {/* 3. Roller / Zebra / Digital / Chip Blinds */}
-              <div className="px-4 py-2.5 flex items-center justify-between gap-2">
-                <div>
-                  <div className="font-semibold text-slate-800">
-                    3. Roller / Zebra / Digital / Chip Blinds
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    <strong className="text-slate-700">
-                      {summary.otherBlindsSqFt.toFixed(2)}
+                      {summary.totalBillableSqFt.toFixed(2)}
                     </strong>{' '}
                     Billable Sq.Ft (Min {settings.defaultMinBillableSqFt} Sq.Ft/blind)
                   </div>
                 </div>
-                <div className="font-bold text-slate-900">{fmtINR(summary.otherBlindsAmount)}</div>
+                <div className="font-bold text-slate-900">{fmtINR(summary.blindsSubtotal)}</div>
               </div>
 
-              {/* 4. Blinds Installation Charge */}
+              {/* 2. Blinds Installation Charge */}
               <div className="px-4 py-2.5 flex items-center justify-between gap-3">
                 <div>
                   <div className="font-semibold text-slate-800">
-                    4. Blinds Installation Charge
+                    2. Blinds Installation Charge
                   </div>
                   <div className="text-[11px] text-slate-400">
                     Bracket fitting &amp; blind mounting
@@ -641,11 +512,11 @@ export default function BlindsEstimateSection({
                 </div>
               </div>
 
-              {/* 5. Extra Work / Transport */}
+              {/* 3. Extra Work / Transport */}
               <div className="px-4 py-2.5 flex items-center justify-between gap-3">
                 <div>
                   <div className="font-semibold text-slate-800">
-                    5. Extra Work / Transport
+                    3. Extra Work / Transport
                   </div>
                   <div className="text-[11px] text-slate-400">
                     Motorization, side channels, delivery
@@ -677,7 +548,7 @@ export default function BlindsEstimateSection({
                   <div className="text-[10px] text-orange-700">
                     {rows.length === 0
                       ? 'Add at least one blind row to calculate section charges'
-                      : 'Roman Cloth + Mechanism + Sq.Ft Blinds + Installation'}
+                      : 'Sq.Ft Blinds + Installation + Extras'}
                   </div>
                 </div>
                 <div className="text-lg font-black text-orange-600">
@@ -700,10 +571,10 @@ export default function BlindsEstimateSection({
             <div className="px-5 py-4 bg-[#f3ead8] border-b border-slate-200 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-extrabold text-slate-900">
-                  Blinds &amp; Roman Blinds Settings
+                  Blinds Settings
                 </h3>
                 <p className="text-xs text-slate-600">
-                  Configure Roman margin, Panna mode &amp; Minimum Sq.Ft
+                  Configure Minimum Sq.Ft &amp; default Sq.Ft rates
                 </p>
               </div>
               <button
@@ -716,62 +587,7 @@ export default function BlindsEstimateSection({
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
-              <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <label
-                    htmlFor="toggleRomanAutoPanna"
-                    className="text-xs font-bold text-slate-900 cursor-pointer"
-                  >
-                    Auto-Count Roman Panna (42&quot; / 85&quot; / 127&quot; slabs)
-                  </label>
-                  <input
-                    id="toggleRomanAutoPanna"
-                    type="checkbox"
-                    checked={settings.romanAutoPanna}
-                    onChange={(e) =>
-                      onUpdateSettings({
-                        ...settings,
-                        romanAutoPanna: e.target.checked,
-                      })
-                    }
-                    className="w-4 h-4 accent-orange-600 rounded cursor-pointer"
-                  />
-                </div>
-
-                <div className="text-[11px] text-amber-900 bg-white/80 rounded-lg p-2.5 border border-amber-200/70 space-y-0.5">
-                  <div className="font-bold">Roman Ready 43&quot; Slab Rules:</div>
-                  <div>&bull; 1&quot; to 42&quot;: <strong>1 Panna</strong></div>
-                  <div>&bull; 42&quot;+ to 85&quot;: <strong>2 Panna</strong></div>
-                  <div>&bull; 85&quot;+ to 127&quot;: <strong>3 Panna</strong></div>
-                  <div>&bull; Above 127&quot;: <strong>ceil(width / 42.5) Panna</strong></div>
-                </div>
-              </div>
-
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
-                    Roman Margin (In)
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="number"
-                      min={0}
-                      step={1}
-                      value={settings.romanMarginInches}
-                      onChange={(e) =>
-                        onUpdateSettings({
-                          ...settings,
-                          romanMarginInches: Math.max(0, Number(e.target.value) || 0),
-                        })
-                      }
-                      className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500"
-                    />
-                    <span className="absolute right-3 top-2 text-[11px] font-medium text-slate-400">
-                      in
-                    </span>
-                  </div>
-                </div>
-
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
                     Min Blinds Area
@@ -792,34 +608,6 @@ export default function BlindsEstimateSection({
                     />
                     <span className="absolute right-3 top-2 text-[11px] font-medium text-slate-400">
                       Sq.Ft
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
-                    Roman Making / Sq.Ft
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">
-                      ₹
-                    </span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={settings.romanMakingRate}
-                      onChange={(e) =>
-                        onUpdateSettings({
-                          ...settings,
-                          romanMakingRate: Math.max(0, Number(e.target.value) || 0),
-                        })
-                      }
-                      className="w-full pl-7 pr-12 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500"
-                    />
-                    <span className="absolute right-2.5 top-2 text-[10px] font-medium text-slate-400">
-                      /SqFt
                     </span>
                   </div>
                 </div>

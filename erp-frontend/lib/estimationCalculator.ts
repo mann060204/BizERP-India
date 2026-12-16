@@ -104,52 +104,46 @@ export interface CurtainRowComputed extends CurtainRowInput {
   totalAmount: number;
 }
 
-export type BlindType = 'roman' | 'roller' | 'zebra' | 'digital' | 'chip';
+export type BlindType = 'roller' | 'zebra' | 'digital' | 'chip';
 
 export const BLIND_TYPE_OPTIONS: { value: BlindType; label: string; short: string }[] = [
-  { value: 'roman', label: 'Roman Blinds (Panna/Mtr)', short: 'Roman' },
   { value: 'roller', label: 'Roller Blinds (Sq.Ft)', short: 'Roller' },
   { value: 'zebra', label: 'Zebra Blind (Sq.Ft)', short: 'Zebra' },
   { value: 'digital', label: 'Digital Blind (Sq.Ft)', short: 'Digital' },
   { value: 'chip', label: 'Chip / Chick Blind (Sq.Ft)', short: 'Chip / Chick' },
 ];
 
-export interface BlindsSettings {
+export interface RomanBlindsSettings {
   editableMargin: boolean;
   defaultUnit: EstimationUnit;
-  defaultMinBillableSqFt: number;
-  defaultRatePerSqFt: number;
   romanAutoPanna: boolean;
   romanMarginInches: number;
+  defaultMinBillableSqFt: number;
   romanMakingRate: number;
-  defaultBlindsInstallCharge: number;
+  defaultClothRatePerMeter: number;
+  defaultInstallCharge: number;
 }
 
-export interface BlindsSectionExtras {
+export interface RomanBlindsSectionExtras {
   installationCharge: number | string;
   extraWorkCharge: number | string;
 }
 
-export interface BlindsSectionSummary {
-  romanPanna: number;
-  romanMeters: number;
-  romanClothAmount: number;
-  romanBillableSqFt: number;
-  romanMakingRate: number;
-  romanMakingAmount: number;
-  otherBlindsSqFt: number;
-  otherBlindsAmount: number;
+export interface RomanBlindsSectionSummary {
+  totalPanna: number;
+  totalMeters: number;
+  clothAmount: number;
   totalBillableSqFt: number;
-  blindsSubtotal: number;
+  romanMakingRate: number;
+  makingAmount: number;
   installationCharge: number;
   extraWorkCharge: number;
   grandSectionTotal: number;
 }
 
-export interface BlindsRowInput {
+export interface RomanBlindsRowInput {
   id: string;
   areaName: string;
-  blindType?: BlindType;
   clothInfo?: string;
   height: number | string;
   heightUnit: EstimationUnit;
@@ -157,14 +151,12 @@ export interface BlindsRowInput {
   widthUnit: EstimationUnit;
   manualPanna?: number | string;
   minBillableSqFt?: number;
-  ratePerSqFt: number | string;
+  ratePerMeter: number | string;
   isLocked?: boolean;
 }
 
-export interface BlindsRowComputed extends BlindsRowInput {
-  blindType: BlindType;
+export interface RomanBlindsRowComputed extends RomanBlindsRowInput {
   clothInfo: string;
-  isRoman: boolean;
   heightInches: number;
   widthInches: number;
   heightFeet: number;
@@ -175,6 +167,54 @@ export interface BlindsRowComputed extends BlindsRowInput {
   pannaCount: number;
   rawTotalMeters: number;
   totalMeters: number;
+  totalAmount: number;
+}
+
+export interface BlindsSettings {
+  editableMargin: boolean;
+  defaultUnit: EstimationUnit;
+  defaultMinBillableSqFt: number;
+  defaultRatePerSqFt: number;
+  defaultBlindsInstallCharge: number;
+}
+
+export interface BlindsSectionExtras {
+  installationCharge: number | string;
+  extraWorkCharge: number | string;
+}
+
+export interface BlindsSectionSummary {
+  totalBillableSqFt: number;
+  blindsSubtotal: number;
+  installationCharge: number;
+  extraWorkCharge: number;
+  grandSectionTotal: number;
+}
+
+export interface BlindsRowInput {
+  id: string;
+  areaName: string;
+  blindType?: BlindType | 'roman';
+  clothInfo?: string;
+  height: number | string;
+  heightUnit: EstimationUnit;
+  width: number | string;
+  widthUnit: EstimationUnit;
+  minBillableSqFt?: number;
+  ratePerSqFt: number | string;
+  isLocked?: boolean;
+}
+
+export interface BlindsRowComputed extends BlindsRowInput {
+  blindType: BlindType;
+  clothInfo: string;
+  heightInches: number;
+  widthInches: number;
+  heightFeet: number;
+  widthFeet: number;
+  actualSqFt: number;
+  minBillableSqFt: number;
+  billableSqFt: number;
   totalAmount: number;
 }
 
@@ -467,16 +507,14 @@ export function calculateRomanPanna(widthInches: number): number {
   return Math.ceil(widthInches / 42.5 - 1e-9);
 }
 
-export function calculateBlindsRow(
-  row: BlindsRowInput,
-  settings?: Partial<BlindsSettings>
-): BlindsRowComputed {
-  const blindType: BlindType = row.blindType || 'roller';
-  const isRoman = blindType === 'roman';
+export function calculateRomanBlindsRow(
+  row: RomanBlindsRowInput,
+  settings?: Partial<RomanBlindsSettings>
+): RomanBlindsRowComputed {
   const minBillableSqFt = nonNeg(
     settings?.defaultMinBillableSqFt ?? row.minBillableSqFt ?? 12
   );
-  const rate = nonNeg(row.ratePerSqFt);
+  const rate = nonNeg(row.ratePerMeter);
 
   const heightInches = toInches(row.height, row.heightUnit || 'inch');
   const widthInches = toInches(row.width, row.widthUnit || 'inch');
@@ -487,32 +525,21 @@ export function calculateBlindsRow(
     heightInches > 0 && widthInches > 0 ? (heightInches * widthInches) / 144 : 0;
   const billableSqFt = actualSqFt > 0 ? Math.max(actualSqFt, minBillableSqFt) : 0;
 
-  let pannaCount = 0;
-  let rawTotalMeters = 0;
-  let totalMeters = 0;
-  let totalAmount = 0;
+  const romanAutoPanna = settings?.romanAutoPanna ?? true;
+  const pannaCount = romanAutoPanna
+    ? calculateRomanPanna(widthInches)
+    : nonNeg(row.manualPanna);
 
-  if (isRoman) {
-    const romanAutoPanna = settings?.romanAutoPanna ?? true;
-    pannaCount = romanAutoPanna
-      ? calculateRomanPanna(widthInches)
-      : nonNeg(row.manualPanna);
-
-    const romanMargin = nonNeg(settings?.romanMarginInches ?? 12);
-    const effectiveHeightInches = heightInches > 0 ? heightInches + romanMargin : 0;
-    const singlePannaMeters = effectiveHeightInches * 0.0254;
-    rawTotalMeters = singlePannaMeters * pannaCount;
-    totalMeters = roundUpQuarterMtr(rawTotalMeters);
-    totalAmount = roundCurrency(totalMeters * rate);
-  } else {
-    totalAmount = roundCurrency(billableSqFt * rate);
-  }
+  const romanMargin = nonNeg(settings?.romanMarginInches ?? 12);
+  const effectiveHeightInches = heightInches > 0 ? heightInches + romanMargin : 0;
+  const singlePannaMeters = effectiveHeightInches * 0.0254;
+  const rawTotalMeters = singlePannaMeters * pannaCount;
+  const totalMeters = roundUpQuarterMtr(rawTotalMeters);
+  const totalAmount = roundCurrency(totalMeters * rate);
 
   return {
     ...row,
-    blindType,
     clothInfo: row.clothInfo ?? '',
-    isRoman,
     heightInches,
     widthInches,
     heightFeet,
@@ -527,59 +554,90 @@ export function calculateBlindsRow(
   };
 }
 
-export function calculateBlindsSummary(
-  rows: BlindsRowComputed[],
-  settings?: Partial<BlindsSettings>,
-  extras?: Partial<BlindsSectionExtras>
-): BlindsSectionSummary {
-  let romanPanna = 0;
-  let romanMeters = 0;
-  let romanClothAmount = 0;
-  let romanBillableSqFt = 0;
-  let otherBlindsSqFt = 0;
-  let otherBlindsAmount = 0;
-
-  rows.forEach((r) => {
-    if (r.isRoman) {
-      romanPanna += r.pannaCount || 0;
-      romanMeters += r.totalMeters || 0;
-      romanClothAmount += r.totalAmount || 0;
-      romanBillableSqFt += r.billableSqFt || 0;
-    } else {
-      otherBlindsSqFt += r.billableSqFt || 0;
-      otherBlindsAmount += r.totalAmount || 0;
-    }
-  });
-
-  romanMeters = roundCurrency(romanMeters);
-  romanClothAmount = roundCurrency(romanClothAmount);
-  romanBillableSqFt = roundCurrency(romanBillableSqFt);
-  otherBlindsSqFt = roundCurrency(otherBlindsSqFt);
-  otherBlindsAmount = roundCurrency(otherBlindsAmount);
+export function calculateRomanBlindsSummary(
+  rows: RomanBlindsRowComputed[],
+  settings?: Partial<RomanBlindsSettings>,
+  extras?: Partial<RomanBlindsSectionExtras>
+): RomanBlindsSectionSummary {
+  const totalPanna = roundCurrency(rows.reduce((s, r) => s + (r.pannaCount || 0), 0));
+  const totalMeters = roundCurrency(rows.reduce((s, r) => s + (r.totalMeters || 0), 0));
+  const clothAmount = roundCurrency(rows.reduce((s, r) => s + (r.totalAmount || 0), 0));
+  const totalBillableSqFt = roundCurrency(rows.reduce((s, r) => s + (r.billableSqFt || 0), 0));
 
   const romanMakingRate = nonNeg(settings?.romanMakingRate ?? 120);
-  const romanMakingAmount = roundCurrency(romanBillableSqFt * romanMakingRate);
-  const totalBillableSqFt = roundCurrency(romanBillableSqFt + otherBlindsSqFt);
-  const blindsSubtotal = roundCurrency(romanClothAmount + otherBlindsAmount);
+  const makingAmount = roundCurrency(totalBillableSqFt * romanMakingRate);
+  const installationCharge = roundCurrency(nonNeg(extras?.installationCharge));
+  const extraWorkCharge = roundCurrency(nonNeg(extras?.extraWorkCharge));
+  const grandSectionTotal =
+    rows.length > 0
+      ? roundCurrency(clothAmount + makingAmount + installationCharge + extraWorkCharge)
+      : 0;
+
+  return {
+    totalPanna,
+    totalMeters,
+    clothAmount,
+    totalBillableSqFt,
+    romanMakingRate,
+    makingAmount,
+    installationCharge,
+    extraWorkCharge,
+    grandSectionTotal,
+  };
+}
+
+export function calculateBlindsRow(
+  row: BlindsRowInput,
+  settings?: Partial<BlindsSettings>
+): BlindsRowComputed {
+  const rawType = row.blindType;
+  const blindType: BlindType =
+    rawType && rawType !== 'roman' ? rawType : 'roller';
+  const minBillableSqFt = nonNeg(
+    settings?.defaultMinBillableSqFt ?? row.minBillableSqFt ?? 12
+  );
+  const rate = nonNeg(row.ratePerSqFt);
+
+  const heightInches = toInches(row.height, row.heightUnit || 'inch');
+  const widthInches = toInches(row.width, row.widthUnit || 'inch');
+  const heightFeet = heightInches / 12;
+  const widthFeet = widthInches / 12;
+
+  const actualSqFt =
+    heightInches > 0 && widthInches > 0 ? (heightInches * widthInches) / 144 : 0;
+  const billableSqFt = actualSqFt > 0 ? Math.max(actualSqFt, minBillableSqFt) : 0;
+  const totalAmount = roundCurrency(billableSqFt * rate);
+
+  return {
+    ...row,
+    blindType,
+    clothInfo: row.clothInfo ?? '',
+    heightInches,
+    widthInches,
+    heightFeet,
+    widthFeet,
+    actualSqFt,
+    minBillableSqFt,
+    billableSqFt,
+    totalAmount,
+  };
+}
+
+export function calculateBlindsSummary(
+  rows: BlindsRowComputed[],
+  extras?: Partial<BlindsSectionExtras>
+): BlindsSectionSummary {
+  const totalBillableSqFt = roundCurrency(rows.reduce((s, r) => s + (r.billableSqFt || 0), 0));
+  const blindsSubtotal = roundCurrency(rows.reduce((s, r) => s + (r.totalAmount || 0), 0));
 
   const installationCharge = roundCurrency(nonNeg(extras?.installationCharge));
   const extraWorkCharge = roundCurrency(nonNeg(extras?.extraWorkCharge));
   const grandSectionTotal =
     rows.length > 0
-      ? roundCurrency(
-          blindsSubtotal + romanMakingAmount + installationCharge + extraWorkCharge
-        )
+      ? roundCurrency(blindsSubtotal + installationCharge + extraWorkCharge)
       : 0;
 
   return {
-    romanPanna: roundCurrency(romanPanna),
-    romanMeters,
-    romanClothAmount,
-    romanBillableSqFt,
-    romanMakingRate,
-    romanMakingAmount,
-    otherBlindsSqFt,
-    otherBlindsAmount,
     totalBillableSqFt,
     blindsSubtotal,
     installationCharge,

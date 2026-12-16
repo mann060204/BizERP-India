@@ -7,6 +7,8 @@ import { generateSequenceNumber } from '../utils/sequenceGenerator';
 import {
   calculateCurtainRow,
   calculateCurtainSummary,
+  calculateRomanBlindsRow,
+  calculateRomanBlindsSummary,
   calculateBlindsRow,
   calculateBlindsSummary,
   calculateMattressRow,
@@ -15,32 +17,49 @@ import {
 
 function computeEstimationPayload(body: any) {
   const curtainRaw: any[] = Array.isArray(body.curtainItems) ? body.curtainItems : [];
-  const blindsRaw: any[] = Array.isArray(body.blindsItems) ? body.blindsItems : [];
+  let romanRaw: any[] = Array.isArray(body.romanItems) ? body.romanItems : [];
+  let blindsRaw: any[] = Array.isArray(body.blindsItems) ? body.blindsItems : [];
   const mattressRaw: any[] = Array.isArray(body.mattressItems) ? body.mattressItems : [];
+
+  // Backward compatibility: split legacy roman rows out of blindsItems if romanItems not provided
+  if (romanRaw.length === 0 && blindsRaw.some((r) => r?.blindType === 'roman')) {
+    romanRaw = blindsRaw
+      .filter((r) => r?.blindType === 'roman')
+      .map((r) => ({ ...r, ratePerMeter: r.ratePerMeter ?? r.ratePerSqFt ?? 0 }));
+    blindsRaw = blindsRaw.filter((r) => r?.blindType !== 'roman');
+  }
 
   const curtainSettings = body.curtainSettings || {};
   const curtainExtras = body.curtainSummary || body.curtainExtras || {};
+  const romanSettings = body.romanSettings || {};
+  const romanExtras = body.romanSummary || body.romanExtras || {};
   const blindsSettings = body.blindsSettings || {};
   const blindsExtras = body.blindsSummary || body.blindsExtras || {};
 
   const curtainItems = curtainRaw.map((row) => calculateCurtainRow(row, curtainSettings));
   const curtainSummary = calculateCurtainSummary(curtainItems, curtainSettings, curtainExtras);
+  const romanItems = romanRaw.map((row) => calculateRomanBlindsRow(row, romanSettings));
+  const romanSummary = calculateRomanBlindsSummary(romanItems, romanSettings, romanExtras);
   const blindsItems = blindsRaw.map((row) => calculateBlindsRow(row, blindsSettings));
-  const blindsSummary = calculateBlindsSummary(blindsItems, blindsSettings, blindsExtras);
+  const blindsSummary = calculateBlindsSummary(blindsItems, blindsExtras);
   const mattressItems = mattressRaw.map((row) => calculateMattressRow(row));
 
   const curtainTotal = curtainSummary.grandSectionTotal;
+  const romanTotal = romanSummary.grandSectionTotal;
   const blindsTotal = blindsSummary.grandSectionTotal;
   const mattressTotal = roundCurrency(mattressItems.reduce((s, r) => s + r.totalAmount, 0));
-  const grandTotal = roundCurrency(curtainTotal + blindsTotal + mattressTotal);
+  const grandTotal = roundCurrency(curtainTotal + romanTotal + blindsTotal + mattressTotal);
 
   return {
     curtainItems,
     curtainSummary,
+    romanItems,
+    romanSummary,
     blindsItems,
     blindsSummary,
     mattressItems,
     curtainTotal,
+    romanTotal,
     blindsTotal,
     mattressTotal,
     grandTotal,
@@ -173,6 +192,7 @@ export const createEstimation = async (req: AuthRequest, res: Response): Promise
       customerId: req.body.customerId || undefined,
       customerSnapshot,
       curtainSettings: req.body.curtainSettings,
+      romanSettings: req.body.romanSettings,
       blindsSettings: req.body.blindsSettings,
       mattressSettings: req.body.mattressSettings,
       ...computed,
@@ -210,6 +230,7 @@ export const updateEstimation = async (req: AuthRequest, res: Response): Promise
       customerId: req.body.customerId || null,
       customerSnapshot,
       curtainSettings: req.body.curtainSettings || existing.curtainSettings,
+      romanSettings: req.body.romanSettings || existing.romanSettings,
       blindsSettings: req.body.blindsSettings || existing.blindsSettings,
       mattressSettings: req.body.mattressSettings || existing.mattressSettings,
       ...computed,
@@ -287,12 +308,25 @@ export const convertEstimationToQuotation = async (req: AuthRequest, res: Respon
       estimation.curtainSettings,
       estimation.curtainSummary || {}
     );
-    const blindsItems = (estimation.blindsItems || []).map((r: any) =>
-      calculateBlindsRow(r.toObject ? r.toObject() : r, estimation.blindsSettings)
+    const rawRoman = (estimation.romanItems || []).map((r: any) => (r.toObject ? r.toObject() : r));
+    const rawBlindsAll = (estimation.blindsItems || []).map((r: any) => (r.toObject ? r.toObject() : r));
+    const romanItems = (
+      rawRoman.length > 0
+        ? rawRoman
+        : rawBlindsAll
+            .filter((r: any) => r?.blindType === 'roman')
+            .map((r: any) => ({ ...r, ratePerMeter: r.ratePerMeter ?? r.ratePerSqFt ?? 0 }))
+    ).map((r: any) => calculateRomanBlindsRow(r, estimation.romanSettings));
+    const romanSummary = calculateRomanBlindsSummary(
+      romanItems,
+      estimation.romanSettings,
+      estimation.romanSummary || {}
     );
+    const blindsItems = rawBlindsAll
+      .filter((r: any) => r?.blindType !== 'roman')
+      .map((r: any) => calculateBlindsRow(r, estimation.blindsSettings));
     const blindsSummary = calculateBlindsSummary(
       blindsItems,
-      estimation.blindsSettings,
       estimation.blindsSummary || {}
     );
     const mattressItems = (estimation.mattressItems || []).map((r: any) => calculateMattressRow(r));
@@ -404,68 +438,106 @@ export const convertEstimationToQuotation = async (req: AuthRequest, res: Respon
       }
     }
 
-    for (const b of blindsItems) {
-      if (b.totalAmount <= 0 && b.billableSqFt <= 0 && b.totalMeters <= 0) continue;
-      const areaLabel = b.areaName?.trim() || 'Window';
-      const clothPart = b.clothInfo?.trim() ? ` | ${b.clothInfo.trim()}` : '';
-      if (b.isRoman) {
+    for (const rb of romanItems) {
+      if (rb.totalAmount <= 0 && rb.totalMeters <= 0) continue;
+      const areaLabel = rb.areaName?.trim() || 'Window';
+      const clothPart = rb.clothInfo?.trim() ? ` | ${rb.clothInfo.trim()}` : '';
+      lineItems.push({
+        productName: `${areaLabel} — Roman Blinds Cloth`,
+        description: `Size: ${rb.height} ${rb.heightUnit} × ${rb.width} ${rb.widthUnit}${clothPart} | ${rb.pannaCount} Panna | ${rb.totalMeters.toFixed(2)} Mtr`,
+        quantity: Number(rb.totalMeters.toFixed(2)) || 1,
+        unit: 'Mtr',
+        rate: rb.ratePerMeter,
+        discount: 0,
+        taxableAmount: rb.totalAmount,
+        gstRate: 0,
+        cgst: 0,
+        sgst: 0,
+        igst: 0,
+        totalAmount: rb.totalAmount,
+      });
+    }
+
+    if (romanItems.length > 0) {
+      if (romanSummary.makingAmount > 0) {
         lineItems.push({
-          productName: `${areaLabel} — Roman Blinds Cloth`,
-          description: `Size: ${b.height} ${b.heightUnit} × ${b.width} ${b.widthUnit}${clothPart} | ${b.pannaCount} Panna | ${b.totalMeters.toFixed(2)} Mtr`,
-          quantity: Number(b.totalMeters.toFixed(2)) || 1,
-          unit: 'Mtr',
-          rate: b.ratePerSqFt,
-          discount: 0,
-          taxableAmount: b.totalAmount,
-          gstRate: 0,
-          cgst: 0,
-          sgst: 0,
-          igst: 0,
-          totalAmount: b.totalAmount,
-        });
-      } else {
-        const typeLabel =
-          b.blindType === 'zebra'
-            ? 'Zebra Blind'
-            : b.blindType === 'digital'
-              ? 'Digital Blind'
-              : b.blindType === 'chip'
-                ? 'Chip / Chick Blind'
-                : 'Roller Blinds';
-        lineItems.push({
-          productName: `${areaLabel} — ${typeLabel}`,
-          description: `Size: ${b.height} ${b.heightUnit} × ${b.width} ${b.widthUnit}${clothPart} | Actual: ${b.actualSqFt.toFixed(2)} Sq.Ft (Min ${b.minBillableSqFt} Sq.Ft)`,
-          quantity: Number(b.billableSqFt.toFixed(2)) || 1,
+          productName: 'Roman Blinds Stitching & Channel Mechanism',
+          description: `${romanSummary.totalBillableSqFt.toFixed(2)} Billable Sq.Ft × ₹${romanSummary.romanMakingRate}/Sq.Ft`,
+          quantity: Number(romanSummary.totalBillableSqFt.toFixed(2)) || 1,
           unit: 'Sq.Ft',
-          rate: b.ratePerSqFt,
+          rate: romanSummary.romanMakingRate,
           discount: 0,
-          taxableAmount: b.totalAmount,
+          taxableAmount: romanSummary.makingAmount,
           gstRate: 0,
           cgst: 0,
           sgst: 0,
           igst: 0,
-          totalAmount: b.totalAmount,
+          totalAmount: romanSummary.makingAmount,
+        });
+      }
+      if (romanSummary.installationCharge > 0) {
+        lineItems.push({
+          productName: 'Roman Blinds Installation Charge',
+          description: 'Bracket fitting & Roman blind mounting',
+          quantity: 1,
+          unit: 'Job',
+          rate: romanSummary.installationCharge,
+          discount: 0,
+          taxableAmount: romanSummary.installationCharge,
+          gstRate: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalAmount: romanSummary.installationCharge,
+        });
+      }
+      if (romanSummary.extraWorkCharge > 0) {
+        lineItems.push({
+          productName: 'Roman Blinds Extra Work / Transport',
+          description: 'Channels, delivery & alterations',
+          quantity: 1,
+          unit: 'Job',
+          rate: romanSummary.extraWorkCharge,
+          discount: 0,
+          taxableAmount: romanSummary.extraWorkCharge,
+          gstRate: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalAmount: romanSummary.extraWorkCharge,
         });
       }
     }
 
+    for (const b of blindsItems) {
+      if (b.totalAmount <= 0 && b.billableSqFt <= 0) continue;
+      const areaLabel = b.areaName?.trim() || 'Window';
+      const clothPart = b.clothInfo?.trim() ? ` | ${b.clothInfo.trim()}` : '';
+      const typeLabel =
+        b.blindType === 'zebra'
+          ? 'Zebra Blind'
+          : b.blindType === 'digital'
+            ? 'Digital Blind'
+            : b.blindType === 'chip'
+              ? 'Chip / Chick Blind'
+              : 'Roller Blinds';
+      lineItems.push({
+        productName: `${areaLabel} — ${typeLabel}`,
+        description: `Size: ${b.height} ${b.heightUnit} × ${b.width} ${b.widthUnit}${clothPart} | Actual: ${b.actualSqFt.toFixed(2)} Sq.Ft (Min ${b.minBillableSqFt} Sq.Ft)`,
+        quantity: Number(b.billableSqFt.toFixed(2)) || 1,
+        unit: 'Sq.Ft',
+        rate: b.ratePerSqFt,
+        discount: 0,
+        taxableAmount: b.totalAmount,
+        gstRate: 0,
+        cgst: 0,
+        sgst: 0,
+        igst: 0,
+        totalAmount: b.totalAmount,
+      });
+    }
+
     if (blindsItems.length > 0) {
-      if (blindsSummary.romanMakingAmount > 0) {
-        lineItems.push({
-          productName: 'Roman Blinds Stitching & Channel Mechanism',
-          description: `${blindsSummary.romanBillableSqFt.toFixed(2)} Billable Sq.Ft × ₹${blindsSummary.romanMakingRate}/Sq.Ft`,
-          quantity: Number(blindsSummary.romanBillableSqFt.toFixed(2)) || 1,
-          unit: 'Sq.Ft',
-          rate: blindsSummary.romanMakingRate,
-          discount: 0,
-          taxableAmount: blindsSummary.romanMakingAmount,
-          gstRate: 0,
-          cgst: 0,
-          sgst: 0,
-          igst: 0,
-          totalAmount: blindsSummary.romanMakingAmount,
-        });
-      }
       if (blindsSummary.installationCharge > 0) {
         lineItems.push({
           productName: 'Blinds Installation Charge',
