@@ -832,11 +832,43 @@ export default function EstimationBookDrawer() {
   };
 
   const handleSaveAndPrint = async () => {
+    if (
+      curtainRows.length === 0 &&
+      romanRows.length === 0 &&
+      blindsRows.length === 0 &&
+      mattressRows.length === 0
+    ) {
+      toast.error('Please add at least one measurement row');
+      return;
+    }
+
+    // Open blank tab synchronously within the click gesture so browsers don't block the popup after await
+    const printWin = window.open('', '_blank');
+    if (printWin) {
+      try {
+        printWin.document.write(
+          '<!doctype html><html><head><title>Opening Estimate Sheet...</title></head><body style="font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;color:#334155;font-size:14px;">Saving estimate &amp; preparing print sheet...</body></html>'
+        );
+        printWin.document.close();
+      } catch {}
+    }
+
     const saved = await handleSaveEstimate(true);
     if (saved?._id) {
+      const printUrl = `/print/estimation/${saved._id}`;
       toast.success('Estimate saved — opening print view');
-      window.open(`/print/estimation/${saved._id}`, '_blank');
+      if (printWin && !printWin.closed) {
+        printWin.location.replace(printUrl);
+        printWin.focus();
+      } else {
+        const retryWin = window.open(printUrl, '_blank');
+        if (!retryWin) {
+          minimizeDrawer();
+          router.push(printUrl);
+        }
+      }
     } else {
+      if (printWin && !printWin.closed) printWin.close();
       await handleDownloadPdf();
     }
   };
