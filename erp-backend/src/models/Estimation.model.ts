@@ -87,6 +87,29 @@ export interface IEstimationMattressItem {
   totalAmount: number;
 }
 
+export interface IEstimationMosquitoItem {
+  id?: string;
+  windowName: string;
+  catalogId?: string;
+  brandColour?: string;
+  height: number;
+  heightUnit: EstimationUnit;
+  width: number;
+  widthUnit: EstimationUnit;
+  heightInches?: number;
+  widthInches?: number;
+  effHeight?: number;
+  effWidth?: number;
+  calcHeight?: number;
+  calcWidth?: number;
+  matchedRollWidth?: number;
+  rawSqFt?: number;
+  billableSqFt: number;
+  velcroMeters: number;
+  ratePerSqFt: number;
+  totalAmount: number;
+}
+
 export interface IEstimation extends Document {
   businessId: mongoose.Types.ObjectId;
   estimateNumber: string;
@@ -190,14 +213,37 @@ export interface IEstimation extends Document {
     extraWorkCharge: number;
     grandSectionTotal: number;
   };
+  mosquitoSettings?: {
+    defaultUnit: EstimationUnit;
+    sideMargin: number;
+    defaultRatePerSqFt: number;
+    velcroMarginInches: number;
+    velcroRatePerMeter: number;
+    stitchingRatePerSqFt: number;
+    defaultLaborCharge: number;
+    catalog?: any[];
+  };
+  mosquitoSummary?: {
+    totalBillableSqFt: number;
+    mosquitoSubtotal: number;
+    totalVelcroMeters: number;
+    velcroRatePerMeter: number;
+    velcroAmount: number;
+    stitchingRatePerSqFt: number;
+    stitchingAmount: number;
+    laborCharge: number;
+    grandSectionTotal: number;
+  };
   curtainItems: IEstimationCurtainItem[];
   romanItems?: IEstimationRomanBlindsItem[];
   blindsItems: IEstimationBlindsItem[];
   mattressItems: IEstimationMattressItem[];
+  mosquitoItems?: IEstimationMosquitoItem[];
   curtainTotal: number;
   romanTotal?: number;
   blindsTotal: number;
   mattressTotal: number;
+  mosquitoTotal?: number;
   grandTotal: number;
   notes?: string;
   status: 'Draft' | 'Saved' | 'Converted';
@@ -238,6 +284,32 @@ const CurtainItemSchema = new Schema<IEstimationCurtainItem>(
   { _id: false }
 );
 
+const MosquitoItemSchema = new Schema<IEstimationMosquitoItem>(
+  {
+    id: String,
+    windowName: { type: String, default: '' },
+    catalogId: { type: String, default: '' },
+    brandColour: { type: String, default: '' },
+    height: { type: Number, default: 0, min: 0 },
+    heightUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
+    width: { type: Number, default: 0, min: 0 },
+    widthUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
+    heightInches: { type: Number, default: 0, min: 0 },
+    widthInches: { type: Number, default: 0, min: 0 },
+    effHeight: { type: Number, default: 0, min: 0 },
+    effWidth: { type: Number, default: 0, min: 0 },
+    calcHeight: { type: Number, default: 0, min: 0 },
+    calcWidth: { type: Number, default: 0, min: 0 },
+    matchedRollWidth: { type: Number, default: 36, min: 0 },
+    rawSqFt: { type: Number, default: 0, min: 0 },
+    billableSqFt: { type: Number, default: 0, min: 0 },
+    velcroMeters: { type: Number, default: 0, min: 0 },
+    ratePerSqFt: { type: Number, default: 0, min: 0 },
+    totalAmount: { type: Number, default: 0, min: 0 },
+  },
+  { _id: false }
+);
+
 const RomanBlindsItemSchema = new Schema<IEstimationRomanBlindsItem>(
   {
     id: String,
@@ -260,6 +332,32 @@ const RomanBlindsItemSchema = new Schema<IEstimationRomanBlindsItem>(
   { _id: false }
 );
 
+const MosquitoItemSchema = new Schema<IEstimationMosquitoItem>(
+  {
+    id: String,
+    windowName: { type: String, default: '' },
+    catalogId: { type: String, default: '' },
+    brandColour: { type: String, default: '' },
+    height: { type: Number, default: 0, min: 0 },
+    heightUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
+    width: { type: Number, default: 0, min: 0 },
+    widthUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
+    heightInches: { type: Number, default: 0, min: 0 },
+    widthInches: { type: Number, default: 0, min: 0 },
+    effHeight: { type: Number, default: 0, min: 0 },
+    effWidth: { type: Number, default: 0, min: 0 },
+    calcHeight: { type: Number, default: 0, min: 0 },
+    calcWidth: { type: Number, default: 0, min: 0 },
+    matchedRollWidth: { type: Number, default: 36, min: 0 },
+    rawSqFt: { type: Number, default: 0, min: 0 },
+    billableSqFt: { type: Number, default: 0, min: 0 },
+    velcroMeters: { type: Number, default: 0, min: 0 },
+    ratePerSqFt: { type: Number, default: 0, min: 0 },
+    totalAmount: { type: Number, default: 0, min: 0 },
+  },
+  { _id: false }
+);
+
 const BlindsItemSchema = new Schema<IEstimationBlindsItem>(
   {
     id: String,
@@ -273,6 +371,32 @@ const BlindsItemSchema = new Schema<IEstimationBlindsItem>(
     actualSqFt: { type: Number, default: 0, min: 0 },
     billableSqFt: { type: Number, default: 0, min: 0 },
     minBillableSqFt: { type: Number, default: 12, min: 0 },
+    ratePerSqFt: { type: Number, default: 0, min: 0 },
+    totalAmount: { type: Number, default: 0, min: 0 },
+  },
+  { _id: false }
+);
+
+const MosquitoItemSchema = new Schema<IEstimationMosquitoItem>(
+  {
+    id: String,
+    windowName: { type: String, default: '' },
+    catalogId: { type: String, default: '' },
+    brandColour: { type: String, default: '' },
+    height: { type: Number, default: 0, min: 0 },
+    heightUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
+    width: { type: Number, default: 0, min: 0 },
+    widthUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
+    heightInches: { type: Number, default: 0, min: 0 },
+    widthInches: { type: Number, default: 0, min: 0 },
+    effHeight: { type: Number, default: 0, min: 0 },
+    effWidth: { type: Number, default: 0, min: 0 },
+    calcHeight: { type: Number, default: 0, min: 0 },
+    calcWidth: { type: Number, default: 0, min: 0 },
+    matchedRollWidth: { type: Number, default: 36, min: 0 },
+    rawSqFt: { type: Number, default: 0, min: 0 },
+    billableSqFt: { type: Number, default: 0, min: 0 },
+    velcroMeters: { type: Number, default: 0, min: 0 },
     ratePerSqFt: { type: Number, default: 0, min: 0 },
     totalAmount: { type: Number, default: 0, min: 0 },
   },
@@ -300,6 +424,32 @@ const MattressItemSchema = new Schema<IEstimationMattressItem>(
     billableSqFt: { type: Number, default: 0, min: 0 },
     isSnapped: { type: Boolean, default: false },
     totalSqFt: { type: Number, default: 0, min: 0 },
+    ratePerSqFt: { type: Number, default: 0, min: 0 },
+    totalAmount: { type: Number, default: 0, min: 0 },
+  },
+  { _id: false }
+);
+
+const MosquitoItemSchema = new Schema<IEstimationMosquitoItem>(
+  {
+    id: String,
+    windowName: { type: String, default: '' },
+    catalogId: { type: String, default: '' },
+    brandColour: { type: String, default: '' },
+    height: { type: Number, default: 0, min: 0 },
+    heightUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
+    width: { type: Number, default: 0, min: 0 },
+    widthUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
+    heightInches: { type: Number, default: 0, min: 0 },
+    widthInches: { type: Number, default: 0, min: 0 },
+    effHeight: { type: Number, default: 0, min: 0 },
+    effWidth: { type: Number, default: 0, min: 0 },
+    calcHeight: { type: Number, default: 0, min: 0 },
+    calcWidth: { type: Number, default: 0, min: 0 },
+    matchedRollWidth: { type: Number, default: 36, min: 0 },
+    rawSqFt: { type: Number, default: 0, min: 0 },
+    billableSqFt: { type: Number, default: 0, min: 0 },
+    velcroMeters: { type: Number, default: 0, min: 0 },
     ratePerSqFt: { type: Number, default: 0, min: 0 },
     totalAmount: { type: Number, default: 0, min: 0 },
   },
@@ -404,14 +554,37 @@ const EstimationSchema = new Schema<IEstimation>(
       extraWorkCharge: { type: Number, default: 0 },
       grandSectionTotal: { type: Number, default: 0 },
     },
+    mosquitoSettings: {
+      defaultUnit: { type: String, enum: ['inch', 'ft', 'cm', 'm'], default: 'inch' },
+      sideMargin: { type: Number, default: 1 },
+      defaultRatePerSqFt: { type: Number, default: 50 },
+      velcroMarginInches: { type: Number, default: 6 },
+      velcroRatePerMeter: { type: Number, default: 25 },
+      stitchingRatePerSqFt: { type: Number, default: 10 },
+      defaultLaborCharge: { type: Number, default: 200 },
+      catalog: { type: [Schema.Types.Mixed], default: [] },
+    },
+    mosquitoSummary: {
+      totalBillableSqFt: { type: Number, default: 0 },
+      mosquitoSubtotal: { type: Number, default: 0 },
+      totalVelcroMeters: { type: Number, default: 0 },
+      velcroRatePerMeter: { type: Number, default: 25 },
+      velcroAmount: { type: Number, default: 0 },
+      stitchingRatePerSqFt: { type: Number, default: 10 },
+      stitchingAmount: { type: Number, default: 0 },
+      laborCharge: { type: Number, default: 200 },
+      grandSectionTotal: { type: Number, default: 0 },
+    },
     curtainItems: [CurtainItemSchema],
     romanItems: [RomanBlindsItemSchema],
     blindsItems: [BlindsItemSchema],
     mattressItems: [MattressItemSchema],
+    mosquitoItems: [MosquitoItemSchema],
     curtainTotal: { type: Number, default: 0 },
     romanTotal: { type: Number, default: 0 },
     blindsTotal: { type: Number, default: 0 },
     mattressTotal: { type: Number, default: 0 },
+    mosquitoTotal: { type: Number, default: 0 },
     grandTotal: { type: Number, default: 0 },
     notes: String,
     status: { type: String, enum: ['Draft', 'Saved', 'Converted'], default: 'Saved' },

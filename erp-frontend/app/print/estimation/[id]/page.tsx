@@ -3,7 +3,11 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Loader2, Download, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { exportEstimationPDF } from '../../../../lib/estimationPdf';
+import {
+  exportEstimationPDF,
+  buildEstimationFileTitle,
+  EstimationSectionFilter,
+} from '../../../../lib/estimationPdf';
 
 function numberToWords(num: number): string {
   const a = [
@@ -52,8 +56,26 @@ export default function PrintableEstimationPage() {
   const [estimation, setEstimation] = useState<any>(null);
   const [business, setBusiness] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [sectionFilter, setSectionFilter] = useState<EstimationSectionFilter>('all');
 
   useEffect(() => {
+    const validSections: EstimationSectionFilter[] = [
+      'all',
+      'curtain',
+      'roman',
+      'blinds',
+      'mattress',
+      'mosquito',
+    ];
+    let initialScope: EstimationSectionFilter = 'all';
+    if (typeof window !== 'undefined') {
+      const param = new URLSearchParams(window.location.search).get('section') as EstimationSectionFilter | null;
+      if (param && validSections.includes(param)) {
+        initialScope = param;
+        setSectionFilter(param);
+      }
+    }
+
     const fetchData = async () => {
       try {
         const isDev = process.env.NODE_ENV !== 'production';
@@ -66,6 +88,13 @@ export default function PrintableEstimationPage() {
         const data = await res.json();
         setEstimation(data.estimation);
         setBusiness(data.business);
+        if (data.estimation && typeof document !== 'undefined') {
+          document.title = buildEstimationFileTitle(
+            data.estimation.customerSnapshot?.name || 'Walk-in Customer',
+            data.estimation.estimateNumber || 'DRAFT',
+            initialScope
+          );
+        }
         setTimeout(() => window.print(), 700);
       } catch {
         toast.error('Failed to load estimate for printing');
@@ -75,6 +104,15 @@ export default function PrintableEstimationPage() {
     };
     if (id) fetchData();
   }, [id]);
+
+  useEffect(() => {
+    if (!estimation || typeof document === 'undefined') return;
+    document.title = buildEstimationFileTitle(
+      estimation.customerSnapshot?.name || 'Walk-in Customer',
+      estimation.estimateNumber || 'DRAFT',
+      sectionFilter
+    );
+  }, [estimation, sectionFilter]);
 
   if (loading) {
     return (
@@ -98,6 +136,26 @@ export default function PrintableEstimationPage() {
   const romanItems: any[] = estimation.romanItems || [];
   const blindsItems: any[] = estimation.blindsItems || [];
   const mattressItems: any[] = estimation.mattressItems || [];
+  const mosquitoItems: any[] = estimation.mosquitoItems || [];
+
+  const showCurtain = (sectionFilter === 'all' || sectionFilter === 'curtain') && curtainItems.length > 0;
+  const showRoman = (sectionFilter === 'all' || sectionFilter === 'roman') && romanItems.length > 0;
+  const showBlinds = (sectionFilter === 'all' || sectionFilter === 'blinds') && blindsItems.length > 0;
+  const showMattress = (sectionFilter === 'all' || sectionFilter === 'mattress') && mattressItems.length > 0;
+  const showMosquito = (sectionFilter === 'all' || sectionFilter === 'mosquito') && mosquitoItems.length > 0;
+
+  const effectiveGrandTotal =
+    sectionFilter === 'all'
+      ? Number(estimation.grandTotal || 0)
+      : sectionFilter === 'curtain'
+      ? Number(estimation.curtainTotal || 0)
+      : sectionFilter === 'roman'
+      ? Number(estimation.romanTotal || 0)
+      : sectionFilter === 'blinds'
+      ? Number(estimation.blindsTotal || 0)
+      : sectionFilter === 'mattress'
+      ? Number(estimation.mattressTotal || 0)
+      : Number(estimation.mosquitoTotal || 0);
 
   const bizName = business?.businessName || business?.name || 'JAMCO HOME DECOR';
   const bizAddress = [
@@ -143,11 +201,16 @@ export default function PrintableEstimationPage() {
       mattressRows: mattressItems,
       mattressSettings: estimation.mattressSettings,
       mattressSummary: estimation.mattressSummary,
+      mosquitoRows: mosquitoItems,
+      mosquitoSettings: estimation.mosquitoSettings,
+      mosquitoSummary: estimation.mosquitoSummary,
       curtainTotal: Number(estimation.curtainTotal || 0),
       romanTotal: Number(estimation.romanTotal || 0),
       blindsTotal: Number(estimation.blindsTotal || 0),
       mattressTotal: Number(estimation.mattressTotal || 0),
+      mosquitoTotal: Number(estimation.mosquitoTotal || 0),
       grandTotal: Number(estimation.grandTotal || 0),
+      sectionFilter,
       notes: estimation.notes,
     });
     toast.success('Estimate PDF downloaded');
@@ -163,10 +226,20 @@ export default function PrintableEstimationPage() {
     0;
 
   let nextSectionNo = 1;
-  const curtainSectionNo = curtainItems.length > 0 ? nextSectionNo++ : 0;
-  const romanSectionNo = romanItems.length > 0 ? nextSectionNo++ : 0;
-  const blindsSectionNo = blindsItems.length > 0 ? nextSectionNo++ : 0;
-  const mattressSectionNo = mattressItems.length > 0 ? nextSectionNo++ : 0;
+  const curtainSectionNo = showCurtain ? nextSectionNo++ : 0;
+  const romanSectionNo = showRoman ? nextSectionNo++ : 0;
+  const blindsSectionNo = showBlinds ? nextSectionNo++ : 0;
+  const mattressSectionNo = showMattress ? nextSectionNo++ : 0;
+  const mosquitoSectionNo = showMosquito ? nextSectionNo++ : 0;
+
+  const availableSectionTabs: { id: EstimationSectionFilter; label: string }[] = [
+    { id: 'all', label: 'All Sections' },
+    ...(curtainItems.length > 0 ? [{ id: 'curtain' as const, label: 'Curtain' }] : []),
+    ...(romanItems.length > 0 ? [{ id: 'roman' as const, label: 'Roman Blinds' }] : []),
+    ...(blindsItems.length > 0 ? [{ id: 'blinds' as const, label: 'Blinds' }] : []),
+    ...(mattressItems.length > 0 ? [{ id: 'mattress' as const, label: 'Mattress' }] : []),
+    ...(mosquitoItems.length > 0 ? [{ id: 'mosquito' as const, label: 'Mosquito Net' }] : []),
+  ];
 
   return (
     <>
@@ -180,10 +253,34 @@ export default function PrintableEstimationPage() {
           `,
         }}
       />
-      <div className="print:hidden fixed top-0 left-0 right-0 bg-slate-800 text-white px-5 py-3 flex justify-between items-center z-50 shadow-md">
-        <span className="text-sm font-medium">
-          Estimate Sheet &bull; {estimation.estimateNumber}
+      <div className="print:hidden fixed top-0 left-0 right-0 bg-slate-800 text-white px-4 py-2.5 flex flex-wrap justify-between items-center gap-2 z-50 shadow-md">
+        <span className="text-xs sm:text-sm font-semibold">
+          {buildEstimationFileTitle(
+            estimation.customerSnapshot?.name || 'Walk-in Customer',
+            estimation.estimateNumber || 'DRAFT',
+            sectionFilter
+          )}
         </span>
+
+        {availableSectionTabs.length > 2 && (
+          <div className="inline-flex flex-wrap items-center bg-slate-900/70 rounded-lg p-0.5 gap-0.5 border border-slate-700">
+            {availableSectionTabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSectionFilter(tab.id)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
+                  sectionFilter === tab.id
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -296,7 +393,7 @@ export default function PrintableEstimationPage() {
             {/* Sections Body */}
             <div className="flex-1 p-2.5 space-y-4">
               {/* 1. Curtain Estimate */}
-              {curtainItems.length > 0 && (
+              {showCurtain && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <h3 className="text-[11px] font-black uppercase tracking-wider text-blue-900">
@@ -420,7 +517,7 @@ export default function PrintableEstimationPage() {
 
               {/* 2. Blinds Estimate */}
               {/* Roman Blinds Estimate */}
-              {romanItems.length > 0 && (
+              {showRoman && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <h3 className="text-[11px] font-black uppercase tracking-wider text-blue-900">
@@ -527,7 +624,7 @@ export default function PrintableEstimationPage() {
               )}
 
               {/* Blinds Estimate (Sq.Ft Only) */}
-              {blindsItems.length > 0 && (
+              {showBlinds && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <h3 className="text-[11px] font-black uppercase tracking-wider text-blue-900">
@@ -629,7 +726,7 @@ export default function PrintableEstimationPage() {
               )}
 
               {/* Mattress Estimate */}
-              {mattressItems.length > 0 && (
+              {showMattress && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <h3 className="text-[11px] font-black uppercase tracking-wider text-blue-900">
@@ -733,6 +830,112 @@ export default function PrintableEstimationPage() {
                   )}
                 </div>
               )}
+              {/* Mosquito Net Estimate */}
+              {showMosquito && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[11px] font-black uppercase tracking-wider text-blue-900">
+                      {mosquitoSectionNo}. Mosquito Net Estimate
+                    </h3>
+                  </div>
+                  <table className="w-full border border-gray-800 text-[9.5px] border-collapse font-semibold text-gray-800">
+                    <thead>
+                      <tr className="bg-action-50 text-blue-900 font-bold">
+                        <th className="border border-gray-800 px-1.5 py-1 text-center w-8">Sr</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-left">Window / Door</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-left">Brand &amp; Colour</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-center">Height &times; Width</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-center">Auto Roll Size</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-right">Billable Sq.Ft</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-right">Rate/Sq.Ft</th>
+                        <th className="border border-gray-800 px-1.5 py-1 text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {mosquitoItems.map((r, i) => (
+                        <tr key={i} className={i % 2 === 1 ? 'bg-slate-50/70' : ''}>
+                          <td className="border border-gray-800 px-1.5 py-1 text-center">{i + 1}</td>
+                          <td className="border border-gray-800 px-1.5 py-1 font-bold">{r.windowName || `Window ${i + 1}`}</td>
+                          <td className="border border-gray-800 px-1.5 py-1 text-gray-700">{r.brandColour || '-'}</td>
+                          <td className="border border-gray-800 px-1.5 py-1 text-center">{r.height} {r.heightUnit} &times; {r.width} {r.widthUnit}</td>
+                          <td className="border border-gray-800 px-1.5 py-1 text-center">
+                            {r.calcHeight}&quot; &times; {r.calcWidth}&quot; (Roll {r.matchedRollWidth}&quot;)
+                          </td>
+                          <td className="border border-gray-800 px-1.5 py-1 text-right font-bold">{Number(r.billableSqFt || 0).toFixed(2)}</td>
+                          <td className="border border-gray-800 px-1.5 py-1 text-right">₹{Number(r.ratePerSqFt || 0)}</td>
+                          <td className="border border-gray-800 px-1.5 py-1 text-right font-bold">{fmtINR(r.totalAmount)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-action-50 font-bold text-blue-900">
+                        <td colSpan={5} className="border border-gray-800 px-2 py-1 text-right">Mosquito Net Subtotal</td>
+                        <td className="border border-gray-800 px-1.5 py-1 text-right">
+                          {Number(estimation.mosquitoSummary?.totalBillableSqFt ?? mosquitoItems.reduce((s, r) => s + Number(r.billableSqFt || 0), 0)).toFixed(2)}
+                        </td>
+                        <td className="border border-gray-800 px-1.5 py-1" />
+                        <td className="border border-gray-800 px-1.5 py-1 text-right">
+                          {fmtINR(estimation.mosquitoSummary?.mosquitoSubtotal ?? mosquitoItems.reduce((s, r) => s + Number(r.totalAmount || 0), 0))}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+
+                  {estimation.mosquitoSummary && (
+                    <table className="w-full border border-gray-800 text-[9.5px] border-collapse font-semibold text-gray-800">
+                      <thead>
+                        <tr className="bg-action-50 text-blue-900 font-bold">
+                          <th className="border border-gray-800 px-2 py-1 text-left">Mosquito Net Billing Breakdown</th>
+                          <th className="border border-gray-800 px-2 py-1 text-left">Calculation</th>
+                          <th className="border border-gray-800 px-2 py-1 text-right">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td className="border border-gray-800 px-2 py-1 font-bold">1. Total Mosquito Net Cost (Sq.Ft &times; Rate)</td>
+                          <td className="border border-gray-800 px-2 py-1 text-gray-600">
+                            {Number(estimation.mosquitoSummary.totalBillableSqFt || 0).toFixed(2)} Billable Sq.Ft
+                          </td>
+                          <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.mosquitoSummary.mosquitoSubtotal)}</td>
+                        </tr>
+                        {(Number(estimation.mosquitoSummary.velcroAmount || 0) > 0 || Number(estimation.mosquitoSummary.totalVelcroMeters || 0) > 0) && (
+                          <tr>
+                            <td className="border border-gray-800 px-2 py-1 font-bold">2. Velcro Roll / Border Strip (4-Side)</td>
+                            <td className="border border-gray-800 px-2 py-1 text-gray-600">
+                              {Number(estimation.mosquitoSummary.totalVelcroMeters || 0).toFixed(2)} Mtrs &times; ₹{estimation.mosquitoSummary.velcroRatePerMeter}/Mtr
+                            </td>
+                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.mosquitoSummary.velcroAmount)}</td>
+                          </tr>
+                        )}
+                        {Number(estimation.mosquitoSummary.stitchingAmount || 0) > 0 && (
+                          <tr>
+                            <td className="border border-gray-800 px-2 py-1 font-bold">
+                              {(Number(estimation.mosquitoSummary.velcroAmount || 0) > 0 || Number(estimation.mosquitoSummary.totalVelcroMeters || 0) > 0) ? '3' : '2'}. Stitching Charge (Sq.Ft Wise)
+                            </td>
+                            <td className="border border-gray-800 px-2 py-1 text-gray-600">
+                              {Number(estimation.mosquitoSummary.totalBillableSqFt || 0).toFixed(2)} Sq.Ft &times; ₹{estimation.mosquitoSummary.stitchingRatePerSqFt}/Sq.Ft
+                            </td>
+                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.mosquitoSummary.stitchingAmount)}</td>
+                          </tr>
+                        )}
+                        {Number(estimation.mosquitoSummary.laborCharge || 0) > 0 && (
+                          <tr>
+                            <td className="border border-gray-800 px-2 py-1 font-bold">4. Extra Labor / Window Fitting Charge</td>
+                            <td className="border border-gray-800 px-2 py-1 text-gray-600">Frame pasting, stapling &amp; labor</td>
+                            <td className="border border-gray-800 px-2 py-1 text-right font-bold">{fmtINR(estimation.mosquitoSummary.laborCharge)}</td>
+                          </tr>
+                        )}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-action-50 font-bold text-blue-900">
+                          <td colSpan={2} className="border border-gray-800 px-2 py-1 text-right">Mosquito Net Section Grand Total</td>
+                          <td className="border border-gray-800 px-2 py-1 text-right">{fmtINR(estimation.mosquitoTotal)}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Bill-Print Split Footer */}
@@ -742,7 +945,7 @@ export default function PrintableEstimationPage() {
                 <div className="border-b-2 border-gray-800 px-2.5 py-1.5 flex flex-wrap justify-between gap-1 bg-action-50 text-blue-900">
                   <span>Estimate Total in Words:</span>
                   <span className="italic uppercase text-gray-900">
-                    Rupees {numberToWords(estimation.grandTotal)} Only
+                    Rupees {numberToWords(effectiveGrandTotal)} Only
                   </span>
                 </div>
                 <div className="p-2.5 text-[9px] text-gray-700 font-normal flex-1">
@@ -762,33 +965,39 @@ export default function PrintableEstimationPage() {
                   <span>SUMMARY</span>
                   <span>AMOUNT</span>
                 </div>
-                {(Number(estimation.curtainTotal || 0) > 0 || curtainItems.length > 0) && (
+                {(showCurtain || (sectionFilter === 'curtain' && Number(estimation.curtainTotal || 0) > 0)) && (
                   <div className="flex justify-between border-b border-gray-300 px-2.5 py-1">
                     <span>Curtains Section</span>
                     <span>{fmtINR(estimation.curtainTotal)}</span>
                   </div>
                 )}
-                {(Number(estimation.romanTotal || 0) > 0 || romanItems.length > 0) && (
+                {(showRoman || (sectionFilter === 'roman' && Number(estimation.romanTotal || 0) > 0)) && (
                   <div className="flex justify-between border-b border-gray-300 px-2.5 py-1">
                     <span>Roman Blinds Section</span>
                     <span>{fmtINR(estimation.romanTotal)}</span>
                   </div>
                 )}
-                {(Number(estimation.blindsTotal || 0) > 0 || blindsItems.length > 0) && (
+                {(showBlinds || (sectionFilter === 'blinds' && Number(estimation.blindsTotal || 0) > 0)) && (
                   <div className="flex justify-between border-b border-gray-300 px-2.5 py-1">
                     <span>Blinds Section</span>
                     <span>{fmtINR(estimation.blindsTotal)}</span>
                   </div>
                 )}
-                {(Number(estimation.mattressTotal || 0) > 0 || mattressItems.length > 0) && (
+                {(showMattress || (sectionFilter === 'mattress' && Number(estimation.mattressTotal || 0) > 0)) && (
                   <div className="flex justify-between border-b border-gray-300 px-2.5 py-1">
                     <span>Mattress Section</span>
                     <span>{fmtINR(estimation.mattressTotal)}</span>
                   </div>
                 )}
+                {(showMosquito || (sectionFilter === 'mosquito' && Number(estimation.mosquitoTotal || 0) > 0)) && (
+                  <div className="flex justify-between border-b border-gray-300 px-2.5 py-1">
+                    <span>Mosquito Net Section</span>
+                    <span>{fmtINR(estimation.mosquitoTotal)}</span>
+                  </div>
+                )}
                 <div className="mt-auto flex justify-between border-t-2 border-gray-800 px-2.5 py-2 bg-action-50 text-blue-900 text-xs font-black">
                   <span>GRAND TOTAL</span>
-                  <span>{fmtINR(estimation.grandTotal)}</span>
+                  <span>{fmtINR(effectiveGrandTotal)}</span>
                 </div>
               </div>
             </div>

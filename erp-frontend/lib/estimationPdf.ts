@@ -14,8 +14,41 @@ import {
   MattressRowComputed,
   MattressSectionSummary,
   MattressSettings,
+  MosquitoRowComputed,
+  MosquitoSectionSummary,
+  MosquitoSettings,
 } from './estimationCalculator';
 import { getCachedBusinessProfile, fmtDate } from './report-export';
+
+export type EstimationSectionFilter =
+  | 'all'
+  | 'curtain'
+  | 'roman'
+  | 'blinds'
+  | 'mattress'
+  | 'mosquito';
+
+const SECTION_FILE_LABELS: Record<EstimationSectionFilter, string> = {
+  all: '',
+  curtain: 'Curtain Estimate',
+  roman: 'Roman Blinds',
+  blinds: 'Blinds Estimate',
+  mattress: 'Mattress Estimate',
+  mosquito: 'Mosquito Net',
+};
+
+export function buildEstimationFileTitle(
+  customerName?: string,
+  estimateNumber?: string,
+  sectionFilter: EstimationSectionFilter = 'all'
+): string {
+  const cleanCust = (customerName || 'Customer').trim().replace(/[<>:"/\\|?*]+/g, '').replace(/\s+/g, ' ');
+  const cleanEst = (estimateNumber || 'DRAFT').trim().replace(/[<>:"/\\|?*]+/g, '');
+  const secLabel = SECTION_FILE_LABELS[sectionFilter];
+  return secLabel
+    ? `${cleanCust} - ${cleanEst} - ${secLabel}`
+    : `${cleanCust} - ${cleanEst}`;
+}
 
 export interface EstimationPdfPayload {
   businessName?: string;
@@ -44,11 +77,16 @@ export interface EstimationPdfPayload {
   mattressRows: MattressRowComputed[];
   mattressSettings?: MattressSettings;
   mattressSummary?: MattressSectionSummary;
+  mosquitoRows?: MosquitoRowComputed[];
+  mosquitoSettings?: MosquitoSettings;
+  mosquitoSummary?: MosquitoSectionSummary;
   curtainTotal: number;
   romanTotal?: number;
   blindsTotal: number;
   mattressTotal: number;
+  mosquitoTotal?: number;
   grandTotal: number;
+  sectionFilter?: EstimationSectionFilter;
   notes?: string;
 }
 
@@ -398,8 +436,20 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
     },
   };
 
-  // ── 3. Section 1: Curtain Estimate ────────────────────────────────────────
-  if (payload.curtainRows.length > 0) {
+  const scope: EstimationSectionFilter = payload.sectionFilter || 'all';
+  const romanRows = payload.romanRows || [];
+  const mosquitoRows = payload.mosquitoRows || [];
+
+  const showCurtain = (scope === 'all' || scope === 'curtain') && payload.curtainRows.length > 0;
+  const showRoman = (scope === 'all' || scope === 'roman') && romanRows.length > 0;
+  const showBlinds = (scope === 'all' || scope === 'blinds') && payload.blindsRows.length > 0;
+  const showMattress = (scope === 'all' || scope === 'mattress') && payload.mattressRows.length > 0;
+  const showMosquito = (scope === 'all' || scope === 'mosquito') && mosquitoRows.length > 0;
+
+  let sectionIdx = 1;
+
+  // ── 3. Section: Curtain Estimate ──────────────────────────────────────────
+  if (showCurtain) {
     const totalPanna =
       payload.curtainSummary?.totalPanna ??
       payload.curtainRows.reduce((s, r) => s + r.numberOfPana, 0);
@@ -413,7 +463,8 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(...NAVY);
-    doc.text('1. CURTAIN ESTIMATE', margin, y);
+    doc.text(`${sectionIdx}. CURTAIN ESTIMATE`, margin, y);
+    sectionIdx += 1;
     y += 2;
 
     autoTable(doc, {
@@ -490,11 +541,8 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
     }
   }
 
-  const romanRows = payload.romanRows || [];
-  let sectionIdx = payload.curtainRows.length > 0 ? 2 : 1;
-
-  // ── 4A. Section 2: Roman Blinds Estimate ──────────────────────────────────
-  if (romanRows.length > 0) {
+  // ── 4A. Section: Roman Blinds Estimate ────────────────────────────────────
+  if (showRoman) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(...NAVY);
@@ -584,7 +632,7 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
   }
 
   // ── 4B. Section: Blinds Estimate (Sq.Ft Only) ─────────────────────────────
-  if (payload.blindsRows.length > 0) {
+  if (showBlinds) {
     const blindLabel = (t?: string) =>
       BLIND_TYPE_OPTIONS.find((o) => o.value === t)?.short || 'Roller';
 
@@ -675,11 +723,12 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
   }
 
   // ── 5. Section: Mattress Estimate ─────────────────────────────────────────
-  if (payload.mattressRows.length > 0) {
+  if (showMattress) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(...NAVY);
     doc.text(`${sectionIdx}. MATTRESS ESTIMATE`, margin, y);
+    sectionIdx += 1;
     y += 2;
 
     const totalMatSqFt =
@@ -772,21 +821,125 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
     }
   }
 
+  // ── 5B. Section: Mosquito Net Estimate ────────────────────────────────────
+  if (showMosquito) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(...NAVY);
+    doc.text(`${sectionIdx}. MOSQUITO NET ESTIMATE`, margin, y);
+    sectionIdx += 1;
+    y += 2;
+
+    const totalMosqSqFt =
+      payload.mosquitoSummary?.totalBillableSqFt ??
+      mosquitoRows.reduce((s, r) => s + (r.billableSqFt || 0), 0);
+    const mosqSubtotal =
+      payload.mosquitoSummary?.mosquitoSubtotal ??
+      mosquitoRows.reduce((s, r) => s + r.totalAmount, 0);
+
+    autoTable(doc, {
+      ...billTableBase,
+      startY: y,
+      head: [['Sr', 'Window / Door', 'Brand & Colour', 'Height × Width', 'Auto Roll Size', 'Billable Sq.Ft', 'Rate/Sq.Ft', 'Amount']],
+      body: mosquitoRows.map((r, i) => [
+        String(i + 1),
+        r.windowName || `Window ${i + 1}`,
+        r.brandColour || '-',
+        `${r.height} ${r.heightUnit} × ${r.width} ${r.widthUnit}`,
+        `${r.calcHeight}" × ${r.calcWidth}" (Roll ${r.matchedRollWidth}")`,
+        Number(r.billableSqFt || 0).toFixed(2),
+        `Rs. ${Number(r.ratePerSqFt || 0).toFixed(0)}`,
+        fmtCurrency(r.totalAmount),
+      ]),
+      foot: [[
+        '', 'Mosquito Net Subtotal', '', '', '',
+        totalMosqSqFt.toFixed(2),
+        '',
+        fmtCurrency(mosqSubtotal),
+      ]],
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 8 },
+        1: { fontStyle: 'bold' },
+        4: { halign: 'center' },
+        5: { halign: 'right', fontStyle: 'bold' },
+        6: { halign: 'right' },
+        7: { halign: 'right', fontStyle: 'bold' },
+      },
+    });
+    y = ((doc as any).lastAutoTable?.finalY || y) + 3;
+
+    if (payload.mosquitoSummary) {
+      const mqs = payload.mosquitoSummary;
+      const mqRows: string[][] = [
+        [
+          '1. Total Mosquito Net Cost (Sq.Ft × Rate)',
+          `${mqs.totalBillableSqFt.toFixed(2)} Billable Sq.Ft`,
+          fmtCurrency(mqs.mosquitoSubtotal),
+        ],
+      ];
+      if (mqs.velcroAmount > 0 || mqs.totalVelcroMeters > 0) {
+        mqRows.push([
+          '2. Velcro Roll / Border Strip (4-Side)',
+          `${mqs.totalVelcroMeters.toFixed(2)} Mtrs x Rs. ${mqs.velcroRatePerMeter}/Mtr`,
+          fmtCurrency(mqs.velcroAmount),
+        ]);
+      }
+      if (mqs.stitchingAmount > 0) {
+        mqRows.push([
+          `${mqRows.length + 1}. Stitching Charge (Sq.Ft Wise)`,
+          `${mqs.totalBillableSqFt.toFixed(2)} Sq.Ft x Rs. ${mqs.stitchingRatePerSqFt}/Sq.Ft`,
+          fmtCurrency(mqs.stitchingAmount),
+        ]);
+      }
+      if (mqs.laborCharge > 0) {
+        mqRows.push([
+          `${mqRows.length + 1}. Extra Labor / Window Fitting Charge`,
+          'Frame pasting, stapling & labor',
+          fmtCurrency(mqs.laborCharge),
+        ]);
+      }
+
+      autoTable(doc, {
+        ...billTableBase,
+        startY: y,
+        head: [['Mosquito Net Billing Breakdown', 'Calculation', 'Amount']],
+        body: mqRows,
+        foot: [['Mosquito Net Section Grand Total', '', fmtCurrency(mqs.grandSectionTotal)]],
+        columnStyles: {
+          0: { fontStyle: 'bold' },
+          2: { halign: 'right', fontStyle: 'bold' },
+        },
+      });
+      y = ((doc as any).lastAutoTable?.finalY || y) + 6;
+    } else {
+      y += 4;
+    }
+  }
+
   // ── 6. Bill-Print Split Summary Footer Box ────────────────────────────────
   const sumLines: [string, number][] = [];
-  if (payload.curtainTotal > 0 || payload.curtainRows.length > 0) {
+  if (showCurtain || (scope === 'curtain' && payload.curtainTotal > 0)) {
     sumLines.push(['Curtains Section', payload.curtainTotal]);
   }
   const rTotal = Number(payload.romanTotal || 0);
-  if (rTotal > 0 || romanRows.length > 0) {
+  if (showRoman || (scope === 'roman' && rTotal > 0)) {
     sumLines.push(['Roman Blinds Section', rTotal]);
   }
-  if (payload.blindsTotal > 0 || payload.blindsRows.length > 0) {
+  if (showBlinds || (scope === 'blinds' && payload.blindsTotal > 0)) {
     sumLines.push(['Blinds Section', payload.blindsTotal]);
   }
-  if (payload.mattressTotal > 0 || payload.mattressRows.length > 0) {
+  if (showMattress || (scope === 'mattress' && payload.mattressTotal > 0)) {
     sumLines.push(['Mattress Section', payload.mattressTotal]);
   }
+  const mqTotal = Number(payload.mosquitoTotal || 0);
+  if (showMosquito || (scope === 'mosquito' && mqTotal > 0)) {
+    sumLines.push(['Mosquito Net Section', mqTotal]);
+  }
+
+  const effectiveGrandTotal =
+    scope === 'all'
+      ? payload.grandTotal
+      : sumLines.reduce((s, [, v]) => s + Number(v || 0), 0);
 
   const summaryBoxHeight = Math.max(32, 18 + sumLines.length * 4.5);
   if (y + summaryBoxHeight + 12 > pageHeight) {
@@ -814,7 +967,7 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
   doc.text('ESTIMATE TOTAL IN WORDS:', boxX + 2.5, y + 3.8);
   doc.setFont('helvetica', 'bolditalic');
   doc.setTextColor(...BODY_TEXT);
-  doc.text(`Rupees ${numberToWords(payload.grandTotal)} Only`, boxX + 2.5, y + 7.5, {
+  doc.text(`Rupees ${numberToWords(effectiveGrandTotal)} Only`, boxX + 2.5, y + 7.5, {
     maxWidth: leftW - 5,
   });
 
@@ -845,7 +998,7 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(...BODY_TEXT);
-  sumLines.slice(0, 4).forEach(([label, val]) => {
+  sumLines.slice(0, 5).forEach(([label, val]) => {
     doc.text(label, rightBoxX + 2.5, sy);
     doc.setFont('helvetica', 'bold');
     doc.text(fmtCurrency(val), margin + contentWidth - 2.5, sy, { align: 'right' });
@@ -861,7 +1014,7 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
   doc.setFontSize(9.5);
   doc.setTextColor(...NAVY);
   doc.text('GRAND TOTAL', rightBoxX + 2.5, gtY + 5.4);
-  doc.text(fmtCurrency(payload.grandTotal), margin + contentWidth - 2.5, gtY + 5.4, {
+  doc.text(fmtCurrency(effectiveGrandTotal), margin + contentWidth - 2.5, gtY + 5.4, {
     align: 'right',
   });
 
@@ -912,11 +1065,25 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
     doc.text(`Page ${i} of ${totalPages}`, pageWidth - margin, footerY, { align: 'right' });
   }
 
-  const safeNum = (payload.estimateNumber || 'estimate').replace(/[^a-zA-Z0-9_-]/g, '_');
-  doc.save(`${safeNum}.pdf`);
+  const fileTitle = buildEstimationFileTitle(
+    payload.customerName,
+    payload.estimateNumber,
+    scope
+  );
+  doc.save(`${fileTitle}.pdf`);
 }
 
 export function buildEstimationWhatsAppUrl(payload: EstimationPdfPayload): string {
+  const scope: EstimationSectionFilter = payload.sectionFilter || 'all';
+  const romanRows = payload.romanRows || [];
+  const mosquitoRows = payload.mosquitoRows || [];
+
+  const showCurtain = (scope === 'all' || scope === 'curtain') && payload.curtainRows.length > 0;
+  const showRoman = (scope === 'all' || scope === 'roman') && romanRows.length > 0;
+  const showBlinds = (scope === 'all' || scope === 'blinds') && payload.blindsRows.length > 0;
+  const showMattress = (scope === 'all' || scope === 'mattress') && payload.mattressRows.length > 0;
+  const showMosquito = (scope === 'all' || scope === 'mosquito') && mosquitoRows.length > 0;
+
   const lines: string[] = [
     `*${payload.businessName || 'Estimate Book'}*`,
     `Estimate #: *${payload.estimateNumber || 'Draft'}* (${payload.estimateDate})`,
@@ -925,7 +1092,7 @@ export function buildEstimationWhatsAppUrl(payload: EstimationPdfPayload): strin
     '',
   ];
 
-  if (payload.curtainRows.length > 0) {
+  if (showCurtain) {
     lines.push('*Curtain Estimate:*');
     payload.curtainRows.forEach((r, idx) => {
       const clothPart = r.clothInfo ? ` [${r.clothInfo}]` : '';
@@ -960,8 +1127,7 @@ export function buildEstimationWhatsAppUrl(payload: EstimationPdfPayload): strin
     );
   }
 
-  const romanRows = payload.romanRows || [];
-  if (romanRows.length > 0) {
+  if (showRoman) {
     lines.push('*Roman Blinds Estimate:*');
     romanRows.forEach((r, idx) => {
       const clothPart = r.clothInfo ? ` [${r.clothInfo}]` : '';
@@ -987,7 +1153,7 @@ export function buildEstimationWhatsAppUrl(payload: EstimationPdfPayload): strin
     );
   }
 
-  if (payload.blindsRows.length > 0) {
+  if (showBlinds) {
     const blindLabel = (t?: string) =>
       BLIND_TYPE_OPTIONS.find((o) => o.value === t)?.short || 'Roller';
     lines.push('*Blinds Estimate:*');
@@ -1012,7 +1178,7 @@ export function buildEstimationWhatsAppUrl(payload: EstimationPdfPayload): strin
     );
   }
 
-  if (payload.mattressRows.length > 0) {
+  if (showMattress) {
     lines.push('*Mattress Estimate:*');
     payload.mattressRows.forEach((r, idx) => {
       const modelPart = r.modelName ? ` [${r.modelName}${r.warranty ? `, ${r.warranty}` : ''}]` : '';
@@ -1040,7 +1206,45 @@ export function buildEstimationWhatsAppUrl(payload: EstimationPdfPayload): strin
     );
   }
 
-  lines.push(`*GRAND TOTAL: ₹${payload.grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}*`);
+  if (showMosquito) {
+    lines.push('*Mosquito Net Estimate:*');
+    mosquitoRows.forEach((r, idx) => {
+      lines.push(
+        `${idx + 1}. ${r.windowName || 'Window'} [${r.brandColour}] (${r.height}${r.heightUnit}×${r.width}${r.widthUnit}, Roll ${r.matchedRollWidth}") — ${r.billableSqFt.toFixed(2)} Sq.Ft = ₹${r.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+      );
+    });
+    if (payload.mosquitoSummary) {
+      const mqs = payload.mosquitoSummary;
+      if (mqs.velcroAmount > 0) {
+        lines.push(`Velcro (${mqs.totalVelcroMeters.toFixed(2)} Mtr): ₹${mqs.velcroAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`);
+      }
+      if (mqs.stitchingAmount > 0) {
+        lines.push(`Stitching (${mqs.totalBillableSqFt.toFixed(2)} Sq.Ft): ₹${mqs.stitchingAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`);
+      }
+      if (mqs.laborCharge > 0) {
+        lines.push(`Extra Labor / Fitting: ₹${mqs.laborCharge.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`);
+      }
+    }
+    lines.push(
+      `_Mosquito Net Total: ₹${Number(payload.mosquitoTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}_`,
+      ''
+    );
+  }
+
+  const effectiveWaTotal =
+    scope === 'all'
+      ? payload.grandTotal
+      : scope === 'curtain'
+      ? payload.curtainTotal
+      : scope === 'roman'
+      ? Number(payload.romanTotal || 0)
+      : scope === 'blinds'
+      ? payload.blindsTotal
+      : scope === 'mattress'
+      ? payload.mattressTotal
+      : Number(payload.mosquitoTotal || 0);
+
+  lines.push(`*GRAND TOTAL: ₹${effectiveWaTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}*`);
   const phone = (payload.customerPhone || '').replace(/\D/g, '');
   const text = encodeURIComponent(lines.join('\n'));
   return phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;

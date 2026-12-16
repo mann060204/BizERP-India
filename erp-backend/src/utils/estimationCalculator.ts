@@ -713,3 +713,296 @@ export function calculateMattressSummary(
     grandSectionTotal,
   };
 }
+
+export interface MosquitoRollOption {
+  width: number;
+  enabled: boolean;
+}
+
+export interface MosquitoCatalogEntry {
+  id: string;
+  brand: string;
+  colour: string;
+  rate: number;
+  rolls: MosquitoRollOption[];
+}
+
+export const DEFAULT_MOSQUITO_CATALOG: MosquitoCatalogEntry[] = [
+  {
+    id: 'sg_black',
+    brand: 'Saint-Gobain (Sengobin)',
+    colour: 'Black',
+    rate: 55,
+    rolls: [
+      { width: 36, enabled: true },
+      { width: 48, enabled: true },
+      { width: 60, enabled: true },
+      { width: 75, enabled: true },
+    ],
+  },
+  {
+    id: 'sg_cream',
+    brand: 'Saint-Gobain (Sengobin)',
+    colour: 'Cream',
+    rate: 55,
+    rolls: [
+      { width: 36, enabled: true },
+      { width: 48, enabled: true },
+      { width: 60, enabled: true },
+      { width: 75, enabled: false },
+    ],
+  },
+  {
+    id: 'tf_grey',
+    brand: 'Tuflex',
+    colour: 'Grey',
+    rate: 50,
+    rolls: [
+      { width: 36, enabled: true },
+      { width: 48, enabled: true },
+      { width: 60, enabled: true },
+      { width: 75, enabled: true },
+    ],
+  },
+  {
+    id: 'tf_white',
+    brand: 'Tuflex',
+    colour: 'White',
+    rate: 50,
+    rolls: [
+      { width: 36, enabled: true },
+      { width: 48, enabled: true },
+      { width: 60, enabled: true },
+      { width: 75, enabled: false },
+    ],
+  },
+  {
+    id: 'tf_black',
+    brand: 'Tuflex',
+    colour: 'Black',
+    rate: 50,
+    rolls: [
+      { width: 36, enabled: true },
+      { width: 48, enabled: true },
+      { width: 60, enabled: true },
+      { width: 75, enabled: true },
+    ],
+  },
+  {
+    id: 'tf_cream',
+    brand: 'Tuflex',
+    colour: 'Cream',
+    rate: 50,
+    rolls: [
+      { width: 36, enabled: true },
+      { width: 48, enabled: true },
+      { width: 60, enabled: true },
+      { width: 75, enabled: false },
+    ],
+  },
+];
+
+export interface MosquitoSettingsInput {
+  defaultUnit?: EstimationUnit;
+  sideMargin?: number;
+  defaultRatePerSqFt?: number;
+  velcroMarginInches?: number;
+  velcroRatePerMeter?: number;
+  stitchingRatePerSqFt?: number;
+  defaultLaborCharge?: number;
+  catalog?: MosquitoCatalogEntry[];
+}
+
+export interface MosquitoSectionExtras {
+  velcroRatePerMeter?: number;
+  stitchingRatePerSqFt?: number;
+  laborCharge?: number;
+}
+
+export interface MosquitoSectionSummary {
+  totalBillableSqFt: number;
+  mosquitoSubtotal: number;
+  totalVelcroMeters: number;
+  velcroRatePerMeter: number;
+  velcroAmount: number;
+  stitchingRatePerSqFt: number;
+  stitchingAmount: number;
+  laborCharge: number;
+  grandSectionTotal: number;
+}
+
+export interface MosquitoRowInput {
+  id?: string;
+  windowName: string;
+  catalogId?: string;
+  brandColour?: string;
+  height: number;
+  heightUnit: EstimationUnit;
+  width: number;
+  widthUnit: EstimationUnit;
+  ratePerSqFt: number;
+}
+
+export interface MosquitoRowComputed extends MosquitoRowInput {
+  brandColour: string;
+  heightInches: number;
+  widthInches: number;
+  effHeight: number;
+  effWidth: number;
+  calcHeight: number;
+  calcWidth: number;
+  matchedRollWidth: number;
+  tickedRollsList: number[];
+  rawSqFt: number;
+  billableSqFt: number;
+  velcroMeters: number;
+  totalAmount: number;
+}
+
+export function calculateMosquitoRow(
+  row: MosquitoRowInput,
+  settings?: MosquitoSettingsInput
+): MosquitoRowComputed {
+  const height = nonNeg(row.height);
+  const width = nonNeg(row.width);
+  const ratePerSqFt = nonNeg(row.ratePerSqFt);
+
+  const heightInches = toInches(height, row.heightUnit || 'inch');
+  const widthInches = toInches(width, row.widthUnit || 'inch');
+
+  const sideMargin = nonNeg(settings?.sideMargin ?? 1);
+  const axisMargin = sideMargin * 2;
+
+  const effHeight = heightInches > 0 ? heightInches + axisMargin : 0;
+  const effWidth = widthInches > 0 ? widthInches + axisMargin : 0;
+
+  const catalog =
+    settings?.catalog && settings.catalog.length > 0
+      ? settings.catalog
+      : DEFAULT_MOSQUITO_CATALOG;
+  const cat = catalog.find((c) => c.id === row.catalogId) || catalog[0];
+
+  let tickedRollsList = cat
+    ? cat.rolls
+        .filter((r) => r.enabled)
+        .map((r) => Number(r.width))
+        .filter((w) => Number.isFinite(w) && w > 0)
+        .sort((a, b) => a - b)
+    : [];
+  if (tickedRollsList.length === 0) {
+    tickedRollsList = [36, 48, 60];
+  }
+
+  let calcHeight = effHeight;
+  let calcWidth = effWidth;
+  let matchedRollWidth = tickedRollsList[0];
+
+  if (effHeight > 0 && effWidth > 0) {
+    const fitH = tickedRollsList.find((w) => effHeight <= w);
+    const fitW = tickedRollsList.find((w) => effWidth <= w);
+
+    if (fitH !== undefined && fitW !== undefined) {
+      const wasteH = fitH - effHeight;
+      const wasteW = fitW - effWidth;
+      if (wasteH <= wasteW) {
+        calcHeight = fitH;
+        calcWidth = Math.ceil(effWidth - 1e-9);
+        matchedRollWidth = fitH;
+      } else {
+        calcHeight = Math.ceil(effHeight - 1e-9);
+        calcWidth = fitW;
+        matchedRollWidth = fitW;
+      }
+    } else if (fitH !== undefined) {
+      calcHeight = fitH;
+      calcWidth = Math.ceil(effWidth - 1e-9);
+      matchedRollWidth = fitH;
+    } else if (fitW !== undefined) {
+      calcHeight = Math.ceil(effHeight - 1e-9);
+      calcWidth = fitW;
+      matchedRollWidth = fitW;
+    } else {
+      const maxRoll = tickedRollsList[tickedRollsList.length - 1];
+      matchedRollWidth = maxRoll;
+      if (effHeight >= effWidth) {
+        calcHeight = Math.ceil(effHeight - 1e-9);
+        calcWidth = Math.max(maxRoll, Math.ceil(effWidth - 1e-9));
+      } else {
+        calcHeight = Math.max(maxRoll, Math.ceil(effHeight - 1e-9));
+        calcWidth = Math.ceil(effWidth - 1e-9);
+      }
+    }
+  }
+
+  const rawSqFt = calcHeight > 0 && calcWidth > 0 ? (calcHeight * calcWidth) / 144 : 0;
+  const billableSqFt = rawSqFt > 0 ? Math.ceil(rawSqFt - 1e-9) : 0;
+  const totalAmount = roundCurrency(billableSqFt * ratePerSqFt);
+
+  const velcroSafeMargin = nonNeg(settings?.velcroMarginInches ?? 6);
+  const perimeterInches =
+    heightInches > 0 && widthInches > 0
+      ? 2 * (heightInches + widthInches) + velcroSafeMargin
+      : 0;
+  const velcroMeters = roundUpQuarterMtr(perimeterInches * 0.0254);
+
+  const brandColour =
+    row.brandColour || (cat ? `${cat.brand} — ${cat.colour}` : 'Custom Net');
+
+  return {
+    ...row,
+    height,
+    width,
+    ratePerSqFt,
+    brandColour,
+    heightInches,
+    widthInches,
+    effHeight,
+    effWidth,
+    calcHeight,
+    calcWidth,
+    matchedRollWidth,
+    tickedRollsList,
+    rawSqFt,
+    billableSqFt,
+    velcroMeters,
+    totalAmount,
+  };
+}
+
+export function calculateMosquitoSummary(
+  rows: MosquitoRowComputed[],
+  settings?: MosquitoSettingsInput,
+  extras?: MosquitoSectionExtras
+): MosquitoSectionSummary {
+  const totalBillableSqFt = roundCurrency(rows.reduce((s, r) => s + (r.billableSqFt || 0), 0));
+  const mosquitoSubtotal = roundCurrency(rows.reduce((s, r) => s + (r.totalAmount || 0), 0));
+  const totalVelcroMeters = roundCurrency(rows.reduce((s, r) => s + (r.velcroMeters || 0), 0));
+
+  const velcroRatePerMeter = nonNeg(
+    extras?.velcroRatePerMeter ?? settings?.velcroRatePerMeter ?? 25
+  );
+  const stitchingRatePerSqFt = nonNeg(
+    extras?.stitchingRatePerSqFt ?? settings?.stitchingRatePerSqFt ?? 10
+  );
+
+  const velcroAmount = roundCurrency(totalVelcroMeters * velcroRatePerMeter);
+  const stitchingAmount = roundCurrency(totalBillableSqFt * stitchingRatePerSqFt);
+  const laborCharge = roundCurrency(nonNeg(extras?.laborCharge));
+
+  const grandSectionTotal =
+    rows.length > 0
+      ? roundCurrency(mosquitoSubtotal + velcroAmount + stitchingAmount + laborCharge)
+      : 0;
+
+  return {
+    totalBillableSqFt,
+    mosquitoSubtotal,
+    totalVelcroMeters,
+    velcroRatePerMeter,
+    velcroAmount,
+    stitchingRatePerSqFt,
+    stitchingAmount,
+    laborCharge,
+    grandSectionTotal,
+  };
+}

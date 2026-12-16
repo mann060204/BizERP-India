@@ -14,6 +14,9 @@ import {
   MattressRowInput,
   MattressSectionExtras,
   DEFAULT_MATTRESS_MODELS,
+  MosquitoRowInput,
+  MosquitoSectionExtras,
+  DEFAULT_MOSQUITO_CATALOG,
   calculateCurtainRow,
   calculateCurtainSummary,
   calculateRomanBlindsRow,
@@ -22,6 +25,8 @@ import {
   calculateBlindsSummary,
   calculateMattressRow,
   calculateMattressSummary,
+  calculateMosquitoRow,
+  calculateMosquitoSummary,
   roundCurrency,
   EstimationUnit,
 } from '../../lib/estimationCalculator';
@@ -29,7 +34,12 @@ import CurtainEstimateSection, { CurtainSettings } from './CurtainEstimateSectio
 import RomanBlindsEstimateSection, { RomanBlindsSettings } from './RomanBlindsEstimateSection';
 import BlindsEstimateSection, { BlindsSettings } from './BlindsEstimateSection';
 import MattressEstimateSection, { MattressSettings } from './MattressEstimateSection';
-import { exportEstimationPDF, buildEstimationWhatsAppUrl } from '../../lib/estimationPdf';
+import MosquitoNetEstimateSection, { MosquitoSettings } from './MosquitoNetEstimateSection';
+import {
+  exportEstimationPDF,
+  buildEstimationWhatsAppUrl,
+  EstimationSectionFilter,
+} from '../../lib/estimationPdf';
 import { setCachedBusinessProfile } from '../../lib/report-export';
 import { customersApi, businessApi, estimationsApi } from '../../lib/erp-api';
 import QuickAddCustomerModal from '../modals/QuickAddCustomerModal';
@@ -40,7 +50,16 @@ import {
   Trash2, Loader2, ExternalLink, Search, CheckCircle2,
 } from 'lucide-react';
 
-type ActiveSection = 'all' | 'curtain' | 'roman' | 'blinds' | 'mattress';
+type ActiveSection = EstimationSectionFilter;
+
+const SECTION_SHORT_LABEL: Record<ActiveSection, string> = {
+  all: 'All',
+  curtain: 'Curtains',
+  roman: 'Roman',
+  blinds: 'Blinds',
+  mattress: 'Mattress',
+  mosquito: 'Mosquito Net',
+};
 
 const makeId = () => Math.random().toString(36).slice(2, 10);
 
@@ -122,6 +141,23 @@ const DEFAULT_MATTRESS_EXTRAS: MattressSectionExtras = {
   extraWorkCharge: 0,
 };
 
+const DEFAULT_MOSQUITO_SETTINGS: MosquitoSettings = {
+  defaultUnit: 'inch',
+  sideMargin: 1,
+  defaultRatePerSqFt: 50,
+  velcroMarginInches: 6,
+  velcroRatePerMeter: 25,
+  stitchingRatePerSqFt: 10,
+  defaultLaborCharge: 200,
+  catalog: DEFAULT_MOSQUITO_CATALOG,
+};
+
+const DEFAULT_MOSQUITO_EXTRAS: MosquitoSectionExtras = {
+  velcroRatePerMeter: 25,
+  stitchingRatePerSqFt: 10,
+  laborCharge: 200,
+};
+
 const DRAFT_STORAGE_KEY = 'erp_estimation_book_draft_v1';
 
 export default function EstimationBookDrawer() {
@@ -169,6 +205,8 @@ export default function EstimationBookDrawer() {
   const [blindsExtras, setBlindsExtras] = useState<BlindsSectionExtras>(DEFAULT_BLINDS_EXTRAS);
   const [mattressSettings, setMattressSettings] = useState<MattressSettings>(DEFAULT_MATTRESS_SETTINGS);
   const [mattressExtras, setMattressExtras] = useState<MattressSectionExtras>(DEFAULT_MATTRESS_EXTRAS);
+  const [mosquitoSettings, setMosquitoSettings] = useState<MosquitoSettings>(DEFAULT_MOSQUITO_SETTINGS);
+  const [mosquitoExtras, setMosquitoExtras] = useState<MosquitoSectionExtras>(DEFAULT_MOSQUITO_EXTRAS);
 
   const [curtainRows, setCurtainRows] = useState<CurtainRowInput[]>(() => [
     {
@@ -268,6 +306,31 @@ export default function EstimationBookDrawer() {
     },
   ]);
 
+  const [mosquitoRows, setMosquitoRows] = useState<MosquitoRowInput[]>(() => [
+    {
+      id: makeId(),
+      windowName: 'Window 1 (58x45)',
+      catalogId: 'sg_black',
+      brandColour: 'Saint-Gobain (Sengobin) — Black',
+      height: 58,
+      heightUnit: 'inch',
+      width: 45,
+      widthUnit: 'inch',
+      ratePerSqFt: 55,
+    },
+    {
+      id: makeId(),
+      windowName: 'Window 2 (55x65)',
+      catalogId: 'tf_grey',
+      brandColour: 'Tuflex — Grey',
+      height: 55,
+      heightUnit: 'inch',
+      width: 65,
+      widthUnit: 'inch',
+      ratePerSqFt: 50,
+    },
+  ]);
+
   const [saving, setSaving] = useState(false);
   const [converting, setConverting] = useState(false);
   const [hydrated, setHydrated] = useState(false);
@@ -335,6 +398,7 @@ export default function EstimationBookDrawer() {
           );
         }
         if (Array.isArray(d.mattressRows)) setMattressRows(d.mattressRows);
+        if (Array.isArray(d.mosquitoRows)) setMosquitoRows(d.mosquitoRows);
         if (d.curtainSettings) setCurtainSettings({ ...DEFAULT_CURTAIN_SETTINGS, ...d.curtainSettings });
         if (d.curtainExtras) setCurtainExtras({ ...DEFAULT_CURTAIN_EXTRAS, ...d.curtainExtras });
         if (d.romanSettings) {
@@ -363,6 +427,17 @@ export default function EstimationBookDrawer() {
           });
         }
         if (d.mattressExtras) setMattressExtras({ ...DEFAULT_MATTRESS_EXTRAS, ...d.mattressExtras });
+        if (d.mosquitoSettings) {
+          setMosquitoSettings({
+            ...DEFAULT_MOSQUITO_SETTINGS,
+            ...d.mosquitoSettings,
+            catalog:
+              Array.isArray(d.mosquitoSettings.catalog) && d.mosquitoSettings.catalog.length > 0
+                ? d.mosquitoSettings.catalog
+                : DEFAULT_MOSQUITO_CATALOG,
+          });
+        }
+        if (d.mosquitoExtras) setMosquitoExtras({ ...DEFAULT_MOSQUITO_EXTRAS, ...d.mosquitoExtras });
         if (d.convertedQuotationId) setConvertedQuotationId(d.convertedQuotationId);
         if (d.convertedQuotationNumber) setConvertedQuotationNumber(d.convertedQuotationNumber);
       }
@@ -539,6 +614,46 @@ export default function EstimationBookDrawer() {
       });
     }
 
+    if (est.mosquitoSettings) {
+      setMosquitoSettings({
+        ...DEFAULT_MOSQUITO_SETTINGS,
+        ...est.mosquitoSettings,
+        catalog:
+          Array.isArray(est.mosquitoSettings.catalog) && est.mosquitoSettings.catalog.length > 0
+            ? est.mosquitoSettings.catalog
+            : DEFAULT_MOSQUITO_CATALOG,
+      });
+    } else {
+      setMosquitoSettings(DEFAULT_MOSQUITO_SETTINGS);
+    }
+
+    if (est.mosquitoSummary) {
+      setMosquitoExtras({
+        velcroRatePerMeter:
+          est.mosquitoSummary.velcroRatePerMeter ??
+          est.mosquitoSettings?.velcroRatePerMeter ??
+          DEFAULT_MOSQUITO_EXTRAS.velcroRatePerMeter,
+        stitchingRatePerSqFt:
+          est.mosquitoSummary.stitchingRatePerSqFt ??
+          est.mosquitoSettings?.stitchingRatePerSqFt ??
+          DEFAULT_MOSQUITO_EXTRAS.stitchingRatePerSqFt,
+        laborCharge:
+          est.mosquitoSummary.laborCharge ??
+          est.mosquitoSettings?.defaultLaborCharge ??
+          DEFAULT_MOSQUITO_EXTRAS.laborCharge,
+      });
+    } else {
+      setMosquitoExtras({
+        velcroRatePerMeter:
+          est.mosquitoSettings?.velcroRatePerMeter ?? DEFAULT_MOSQUITO_EXTRAS.velcroRatePerMeter,
+        stitchingRatePerSqFt:
+          est.mosquitoSettings?.stitchingRatePerSqFt ??
+          DEFAULT_MOSQUITO_EXTRAS.stitchingRatePerSqFt,
+        laborCharge:
+          est.mosquitoSettings?.defaultLaborCharge ?? DEFAULT_MOSQUITO_EXTRAS.laborCharge,
+      });
+    }
+
     setCurtainRows(
       (est.curtainItems || []).map((r: any) => ({
         ...r,
@@ -594,6 +709,9 @@ export default function EstimationBookDrawer() {
     setMattressRows(
       (est.mattressItems || []).map((r: any) => ({ ...r, id: r.id || makeId() }))
     );
+    setMosquitoRows(
+      (est.mosquitoItems || []).map((r: any) => ({ ...r, id: r.id || makeId() }))
+    );
     setSavedListOpen(false);
   }, [setEditingEstimateId]);
 
@@ -627,6 +745,7 @@ export default function EstimationBookDrawer() {
           romanRows,
           blindsRows,
           mattressRows,
+          mosquitoRows,
           curtainSettings,
           curtainExtras,
           romanSettings,
@@ -635,6 +754,8 @@ export default function EstimationBookDrawer() {
           blindsExtras,
           mattressSettings,
           mattressExtras,
+          mosquitoSettings,
+          mosquitoExtras,
           convertedQuotationId,
           convertedQuotationNumber,
         })
@@ -643,7 +764,7 @@ export default function EstimationBookDrawer() {
   }, [
     hydrated, estimateId, estimateNumber, estimateDate, validUntil, customerId, customerName,
     customerPhone, customerAddress, customerGstin, notes, curtainRows, romanRows, blindsRows,
-    mattressRows, curtainSettings, curtainExtras, romanSettings, romanExtras, blindsSettings, blindsExtras, mattressSettings, mattressExtras,
+    mattressRows, mosquitoRows, curtainSettings, curtainExtras, romanSettings, romanExtras, blindsSettings, blindsExtras, mattressSettings, mattressExtras, mosquitoSettings, mosquitoExtras,
     convertedQuotationId, convertedQuotationNumber,
   ]);
 
@@ -677,14 +798,23 @@ export default function EstimationBookDrawer() {
     () => calculateMattressSummary(computedMattress, mattressExtras),
     [computedMattress, mattressExtras]
   );
+  const computedMosquito = useMemo(
+    () => mosquitoRows.map((r) => calculateMosquitoRow(r, mosquitoSettings)),
+    [mosquitoRows, mosquitoSettings]
+  );
+  const mosquitoSummary = useMemo(
+    () => calculateMosquitoSummary(computedMosquito, mosquitoSettings, mosquitoExtras),
+    [computedMosquito, mosquitoSettings, mosquitoExtras]
+  );
 
   const curtainTotal = curtainSummary.grandSectionTotal;
   const romanTotal = romanSummary.grandSectionTotal;
   const blindsTotal = blindsSummary.grandSectionTotal;
   const mattressTotal = mattressSummary.grandSectionTotal;
+  const mosquitoTotal = mosquitoSummary.grandSectionTotal;
   const grandTotal = useMemo(
-    () => roundCurrency(curtainTotal + romanTotal + blindsTotal + mattressTotal),
-    [curtainTotal, romanTotal, blindsTotal, mattressTotal]
+    () => roundCurrency(curtainTotal + romanTotal + blindsTotal + mattressTotal + mosquitoTotal),
+    [curtainTotal, romanTotal, blindsTotal, mattressTotal, mosquitoTotal]
   );
 
   useEffect(() => {
@@ -741,6 +871,12 @@ export default function EstimationBookDrawer() {
       extraWorkCharge: 0,
     });
     setMattressRows([]);
+    setMosquitoExtras({
+      velcroRatePerMeter: mosquitoSettings.velcroRatePerMeter,
+      stitchingRatePerSqFt: mosquitoSettings.stitchingRatePerSqFt,
+      laborCharge: mosquitoSettings.defaultLaborCharge,
+    });
+    setMosquitoRows([]);
     try {
       const res = await estimationsApi.nextNumber();
       if (res.data?.nextEstimateNumber) setEstimateNumber(res.data.nextEstimateNumber);
@@ -817,6 +953,17 @@ export default function EstimationBookDrawer() {
       transportCharge: Number(mattressExtras.transportCharge || 0),
       extraWorkCharge: Number(mattressExtras.extraWorkCharge || 0),
     },
+    mosquitoSettings,
+    mosquitoSummary: {
+      ...mosquitoSummary,
+      velcroRatePerMeter: Number(
+        mosquitoExtras.velcroRatePerMeter ?? mosquitoSettings.velcroRatePerMeter
+      ),
+      stitchingRatePerSqFt: Number(
+        mosquitoExtras.stitchingRatePerSqFt ?? mosquitoSettings.stitchingRatePerSqFt
+      ),
+      laborCharge: Number(mosquitoExtras.laborCharge || 0),
+    },
     curtainItems: curtainRows.map((r) => {
       const pannaVal = Number(r.panna ?? r.manualPana ?? 0);
       return {
@@ -864,16 +1011,26 @@ export default function EstimationBookDrawer() {
       dip: Number(r.dip || 0),
       ratePerSqFt: Number(r.ratePerSqFt || 0),
     })),
+    mosquitoItems: mosquitoRows.map((r) => ({
+      ...r,
+      catalogId: r.catalogId || '',
+      brandColour: r.brandColour || '',
+      height: Number(r.height || 0),
+      width: Number(r.width || 0),
+      ratePerSqFt: Number(r.ratePerSqFt || 0),
+    })),
     notes,
   });
 
+  const hasAnyRows =
+    curtainRows.length > 0 ||
+    romanRows.length > 0 ||
+    blindsRows.length > 0 ||
+    mattressRows.length > 0 ||
+    mosquitoRows.length > 0;
+
   const handleSaveEstimate = async (silent = false): Promise<any | null> => {
-    if (
-      curtainRows.length === 0 &&
-      romanRows.length === 0 &&
-      blindsRows.length === 0 &&
-      mattressRows.length === 0
-    ) {
+    if (!hasAnyRows) {
       toast.error('Please add at least one measurement row');
       return null;
     }
@@ -900,12 +1057,7 @@ export default function EstimationBookDrawer() {
   };
 
   const handleSaveAndPrint = async () => {
-    if (
-      curtainRows.length === 0 &&
-      romanRows.length === 0 &&
-      blindsRows.length === 0 &&
-      mattressRows.length === 0
-    ) {
+    if (!hasAnyRows) {
       toast.error('Please add at least one measurement row');
       return;
     }
@@ -923,8 +1075,13 @@ export default function EstimationBookDrawer() {
 
     const saved = await handleSaveEstimate(true);
     if (saved?._id) {
-      const printUrl = `/print/estimation/${saved._id}`;
-      toast.success('Estimate saved — opening print view');
+      const sectionQuery = activeSection !== 'all' ? `?section=${activeSection}` : '';
+      const printUrl = `/print/estimation/${saved._id}${sectionQuery}`;
+      toast.success(
+        activeSection !== 'all'
+          ? `Estimate saved — opening ${SECTION_SHORT_LABEL[activeSection]} print view`
+          : 'Estimate saved — opening print view'
+      );
       if (printWin && !printWin.closed) {
         printWin.location.replace(printUrl);
         printWin.focus();
@@ -976,11 +1133,16 @@ export default function EstimationBookDrawer() {
       mattressRows: computedMattress,
       mattressSettings,
       mattressSummary,
+      mosquitoRows: computedMosquito,
+      mosquitoSettings,
+      mosquitoSummary,
       curtainTotal,
       romanTotal,
       blindsTotal,
       mattressTotal,
+      mosquitoTotal,
       grandTotal,
+      sectionFilter: activeSection,
       notes,
     });
     toast.success('Estimate PDF downloaded');
@@ -1006,11 +1168,16 @@ export default function EstimationBookDrawer() {
       mattressRows: computedMattress,
       mattressSettings,
       mattressSummary,
+      mosquitoRows: computedMosquito,
+      mosquitoSettings,
+      mosquitoSummary,
       curtainTotal,
       romanTotal,
       blindsTotal,
       mattressTotal,
+      mosquitoTotal,
       grandTotal,
+      sectionFilter: activeSection,
     });
     window.open(url, '_blank');
   };
@@ -1347,6 +1514,7 @@ export default function EstimationBookDrawer() {
               { id: 'roman', label: 'Roman Blinds' },
               { id: 'blinds', label: 'Blinds Estimate' },
               { id: 'mattress', label: 'Mattress Estimate' },
+              { id: 'mosquito', label: 'Mosquito Net' },
               { id: 'all', label: 'All Sections' },
             ].map((tab) => (
               <button
@@ -1564,6 +1732,67 @@ export default function EstimationBookDrawer() {
             />
           )}
 
+          {(activeSection === 'all' || activeSection === 'mosquito') && (
+            <MosquitoNetEstimateSection
+              rows={computedMosquito}
+              settings={mosquitoSettings}
+              extras={mosquitoExtras}
+              summary={mosquitoSummary}
+              onUpdateSettings={setMosquitoSettings}
+              onSyncCatalogRate={(updatedEntry) =>
+                setMosquitoRows((prev) =>
+                  prev.map((r) =>
+                    r.catalogId === updatedEntry.id
+                      ? {
+                          ...r,
+                          brandColour: `${updatedEntry.brand} — ${updatedEntry.colour}`,
+                          ratePerSqFt: updatedEntry.rate,
+                        }
+                      : r
+                  )
+                )
+              }
+              onResetSettings={() => {
+                setMosquitoSettings(DEFAULT_MOSQUITO_SETTINGS);
+                setMosquitoExtras({
+                  velcroRatePerMeter: DEFAULT_MOSQUITO_SETTINGS.velcroRatePerMeter,
+                  stitchingRatePerSqFt: DEFAULT_MOSQUITO_SETTINGS.stitchingRatePerSqFt,
+                  laborCharge: DEFAULT_MOSQUITO_SETTINGS.defaultLaborCharge,
+                });
+                toast.success('Mosquito Net settings reset to defaults');
+              }}
+              onUpdateExtras={(patch) => setMosquitoExtras((prev) => ({ ...prev, ...patch }))}
+              onBulkUnitChange={(unit: EstimationUnit) => {
+                setMosquitoSettings((s) => ({ ...s, defaultUnit: unit }));
+                setMosquitoRows((prev) => prev.map((r) => ({ ...r, heightUnit: unit, widthUnit: unit })));
+              }}
+              onAddRow={() => {
+                const defaultCat =
+                  mosquitoSettings.catalog?.[0] || DEFAULT_MOSQUITO_CATALOG[0];
+                setMosquitoRows((prev) => [
+                  ...prev,
+                  {
+                    id: makeId(),
+                    windowName: `Window ${prev.length + 1}`,
+                    catalogId: defaultCat?.id || 'sg_black',
+                    brandColour: defaultCat
+                      ? `${defaultCat.brand} — ${defaultCat.colour}`
+                      : 'Saint-Gobain — Black',
+                    height: 0,
+                    heightUnit: mosquitoSettings.defaultUnit,
+                    width: 0,
+                    widthUnit: mosquitoSettings.defaultUnit,
+                    ratePerSqFt: defaultCat?.rate ?? mosquitoSettings.defaultRatePerSqFt,
+                  },
+                ]);
+              }}
+              onUpdateRow={(id, patch) =>
+                setMosquitoRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+              }
+              onDeleteRow={(id) => setMosquitoRows((prev) => prev.filter((r) => r.id !== id))}
+            />
+          )}
+
           {/* Optional Estimate Notes */}
           <div className="bg-white border border-slate-200 rounded-xl px-4 py-2.5 shadow-sm flex items-center gap-3">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 shrink-0">Notes:</span>
@@ -1597,6 +1826,10 @@ export default function EstimationBookDrawer() {
               <span>
                 Mattress: <strong className="text-slate-900">₹{mattressTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
               </span>
+              <span className="text-slate-300">|</span>
+              <span>
+                Mosquito Net: <strong className="text-slate-900">₹{mosquitoTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+              </span>
             </div>
             <p className="text-lg font-extrabold text-emerald-700 tracking-tight">
               Grand Total: ₹{grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -1629,10 +1862,14 @@ export default function EstimationBookDrawer() {
                 type="button"
                 onClick={handleDownloadPdf}
                 className="inline-flex items-center gap-1 px-2.5 py-2 bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 border-l border-emerald-500 transition"
-                title="Download Professional PDF"
+                title={
+                  activeSection !== 'all'
+                    ? `Download ${SECTION_SHORT_LABEL[activeSection]} PDF`
+                    : 'Download Professional PDF'
+                }
               >
                 <Download className="w-3.5 h-3.5" />
-                PDF
+                {activeSection !== 'all' ? `PDF (${SECTION_SHORT_LABEL[activeSection]})` : 'PDF'}
               </button>
             </div>
 
@@ -1643,7 +1880,9 @@ export default function EstimationBookDrawer() {
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-slate-800 text-white text-xs font-bold hover:bg-slate-900 disabled:opacity-50 transition shadow-sm"
             >
               <Printer className="w-3.5 h-3.5" />
-              Save and Print
+              {activeSection !== 'all'
+                ? `Save & Print (${SECTION_SHORT_LABEL[activeSection]})`
+                : 'Save and Print'}
             </button>
 
             <button

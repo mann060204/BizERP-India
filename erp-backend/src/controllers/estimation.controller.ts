@@ -13,6 +13,8 @@ import {
   calculateBlindsSummary,
   calculateMattressRow,
   calculateMattressSummary,
+  calculateMosquitoRow,
+  calculateMosquitoSummary,
   roundCurrency,
 } from '../utils/estimationCalculator';
 
@@ -21,6 +23,7 @@ function computeEstimationPayload(body: any) {
   let romanRaw: any[] = Array.isArray(body.romanItems) ? body.romanItems : [];
   let blindsRaw: any[] = Array.isArray(body.blindsItems) ? body.blindsItems : [];
   const mattressRaw: any[] = Array.isArray(body.mattressItems) ? body.mattressItems : [];
+  const mosquitoRaw: any[] = Array.isArray(body.mosquitoItems) ? body.mosquitoItems : [];
 
   // Backward compatibility: split legacy roman rows out of blindsItems if romanItems not provided
   if (romanRaw.length === 0 && blindsRaw.some((r) => r?.blindType === 'roman')) {
@@ -37,6 +40,8 @@ function computeEstimationPayload(body: any) {
   const blindsSettings = body.blindsSettings || {};
   const blindsExtras = body.blindsSummary || body.blindsExtras || {};
   const mattressExtras = body.mattressSummary || body.mattressExtras || {};
+  const mosquitoSettings = body.mosquitoSettings || {};
+  const mosquitoExtras = body.mosquitoSummary || body.mosquitoExtras || {};
 
   const curtainItems = curtainRaw.map((row) => calculateCurtainRow(row, curtainSettings));
   const curtainSummary = calculateCurtainSummary(curtainItems, curtainSettings, curtainExtras);
@@ -46,12 +51,17 @@ function computeEstimationPayload(body: any) {
   const blindsSummary = calculateBlindsSummary(blindsItems, blindsExtras);
   const mattressItems = mattressRaw.map((row) => calculateMattressRow(row));
   const mattressSummary = calculateMattressSummary(mattressItems, mattressExtras);
+  const mosquitoItems = mosquitoRaw.map((row) => calculateMosquitoRow(row, mosquitoSettings));
+  const mosquitoSummary = calculateMosquitoSummary(mosquitoItems, mosquitoSettings, mosquitoExtras);
 
   const curtainTotal = curtainSummary.grandSectionTotal;
   const romanTotal = romanSummary.grandSectionTotal;
   const blindsTotal = blindsSummary.grandSectionTotal;
   const mattressTotal = mattressSummary.grandSectionTotal;
-  const grandTotal = roundCurrency(curtainTotal + romanTotal + blindsTotal + mattressTotal);
+  const mosquitoTotal = mosquitoSummary.grandSectionTotal;
+  const grandTotal = roundCurrency(
+    curtainTotal + romanTotal + blindsTotal + mattressTotal + mosquitoTotal
+  );
 
   return {
     curtainItems,
@@ -62,10 +72,13 @@ function computeEstimationPayload(body: any) {
     blindsSummary,
     mattressItems,
     mattressSummary,
+    mosquitoItems,
+    mosquitoSummary,
     curtainTotal,
     romanTotal,
     blindsTotal,
     mattressTotal,
+    mosquitoTotal,
     grandTotal,
   };
 }
@@ -203,6 +216,7 @@ export const createEstimation = async (req: AuthRequest, res: Response): Promise
       romanSettings: req.body.romanSettings,
       blindsSettings: req.body.blindsSettings,
       mattressSettings: req.body.mattressSettings,
+      mosquitoSettings: req.body.mosquitoSettings,
       ...computed,
       notes: req.body.notes || '',
       status: req.body.status === 'Draft' ? 'Draft' : 'Saved',
@@ -247,6 +261,7 @@ export const updateEstimation = async (req: AuthRequest, res: Response): Promise
       romanSettings: req.body.romanSettings || existing.romanSettings,
       blindsSettings: req.body.blindsSettings || existing.blindsSettings,
       mattressSettings: req.body.mattressSettings || existing.mattressSettings,
+      mosquitoSettings: req.body.mosquitoSettings || existing.mosquitoSettings,
       ...computed,
       notes: req.body.notes ?? existing.notes,
     };
@@ -347,6 +362,14 @@ export const convertEstimationToQuotation = async (req: AuthRequest, res: Respon
     const mattressSummary = calculateMattressSummary(
       mattressItems,
       estimation.mattressSummary || {}
+    );
+    const mosquitoItems = (estimation.mosquitoItems || []).map((r: any) =>
+      calculateMosquitoRow(r, estimation.mosquitoSettings)
+    );
+    const mosquitoSummary = calculateMosquitoSummary(
+      mosquitoItems,
+      estimation.mosquitoSettings,
+      estimation.mosquitoSummary || {}
     );
 
     const lineItems: any[] = [];
@@ -643,6 +666,72 @@ export const convertEstimationToQuotation = async (req: AuthRequest, res: Respon
         sgst: 0,
         igst: 0,
         totalAmount: mattressSummary.extraWorkCharge,
+      });
+    }
+
+    for (const mq of mosquitoItems) {
+      if (mq.totalAmount <= 0 && mq.billableSqFt <= 0) continue;
+      lineItems.push({
+        productName: `${mq.windowName || 'Window'} — Mosquito Net (${mq.brandColour})`,
+        description: `Size: ${mq.height} ${mq.heightUnit} × ${mq.width} ${mq.widthUnit} | Roll: ${mq.matchedRollWidth}" (${mq.calcHeight}" × ${mq.calcWidth}")`,
+        quantity: Number(mq.billableSqFt.toFixed(2)) || 1,
+        unit: 'Sq.Ft',
+        rate: mq.ratePerSqFt,
+        discount: 0,
+        taxableAmount: mq.totalAmount,
+        gstRate: 0,
+        cgst: 0,
+        sgst: 0,
+        igst: 0,
+        totalAmount: mq.totalAmount,
+      });
+    }
+    if (mosquitoItems.length > 0 && mosquitoSummary.velcroAmount > 0) {
+      lineItems.push({
+        productName: 'Mosquito Net — Velcro Roll / Border Strip',
+        description: `4-Side Perimeter: ${mosquitoSummary.totalVelcroMeters.toFixed(2)} Mtr × ₹${mosquitoSummary.velcroRatePerMeter}/Mtr`,
+        quantity: Number(mosquitoSummary.totalVelcroMeters.toFixed(2)) || 1,
+        unit: 'Mtr',
+        rate: mosquitoSummary.velcroRatePerMeter,
+        discount: 0,
+        taxableAmount: mosquitoSummary.velcroAmount,
+        gstRate: 0,
+        cgst: 0,
+        sgst: 0,
+        igst: 0,
+        totalAmount: mosquitoSummary.velcroAmount,
+      });
+    }
+    if (mosquitoItems.length > 0 && mosquitoSummary.stitchingAmount > 0) {
+      lineItems.push({
+        productName: 'Mosquito Net — Stitching Charge',
+        description: `${mosquitoSummary.totalBillableSqFt.toFixed(2)} Sq.Ft × ₹${mosquitoSummary.stitchingRatePerSqFt}/Sq.Ft`,
+        quantity: Number(mosquitoSummary.totalBillableSqFt.toFixed(2)) || 1,
+        unit: 'Sq.Ft',
+        rate: mosquitoSummary.stitchingRatePerSqFt,
+        discount: 0,
+        taxableAmount: mosquitoSummary.stitchingAmount,
+        gstRate: 0,
+        cgst: 0,
+        sgst: 0,
+        igst: 0,
+        totalAmount: mosquitoSummary.stitchingAmount,
+      });
+    }
+    if (mosquitoItems.length > 0 && mosquitoSummary.laborCharge > 0) {
+      lineItems.push({
+        productName: 'Mosquito Net — Extra Labor / Fitting Charge',
+        description: 'On-site frame pasting, stapling & labor',
+        quantity: 1,
+        unit: 'Job',
+        rate: mosquitoSummary.laborCharge,
+        discount: 0,
+        taxableAmount: mosquitoSummary.laborCharge,
+        gstRate: 0,
+        cgst: 0,
+        sgst: 0,
+        igst: 0,
+        totalAmount: mosquitoSummary.laborCharge,
       });
     }
 
