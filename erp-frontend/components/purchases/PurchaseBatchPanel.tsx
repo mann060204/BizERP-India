@@ -23,6 +23,11 @@ export interface PurchaseBatchRow {
   location?: string;
 }
 
+const NUMERIC_CELL_INPUT_CLS =
+  'min-w-0 flex-1 w-full px-2 py-1.5 bg-white text-slate-900 text-xs focus:outline-none tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
+
+const roundQty = (val: number) => Math.round((val || 0) * 1000) / 1000;
+
 interface PurchaseBatchPanelProps {
   lineItems: any[];
   products: any[];
@@ -297,7 +302,7 @@ export default function PurchaseBatchPanel({
         <>
           {/* Spreadsheet Table */}
           <div className="overflow-x-auto bg-white">
-            <table className="w-full text-left border-collapse min-w-[1380px]">
+            <table className="w-full text-left border-collapse min-w-[1440px]">
               <thead>
                 <tr className="bg-slate-100 border-b border-slate-200 text-[11px] font-bold text-slate-700">
                   <th className="p-2 border-r border-slate-200 min-w-[160px]">Item Name</th>
@@ -306,13 +311,13 @@ export default function PurchaseBatchPanel({
                   <th className="p-2 border-r border-slate-200 min-w-[125px]">Mfg / Purchase Date</th>
                   {trackExpiry && <th className="p-2 border-r border-slate-200 min-w-[125px]">Expiry / Warranty Date</th>}
                   <th className="p-2 border-r border-slate-200 min-w-[140px]">Supplier Name/Code</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[120px]">Original Qty</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[115px]">Current Qty</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[105px]">Purchase Rate</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[95px]">Price 1 (Sale)</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[90px]">Price 2</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[90px]">Price 3</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[95px]">MRP</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[142px]">Original Qty</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[142px]">Current Qty</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[115px]">Purchase Rate</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[110px]">Price 1 (Sale)</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[105px]">Price 2</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[105px]">Price 3</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[105px]">MRP</th>
                   {trackLocation && <th className="p-2 border-r border-slate-200 min-w-[115px]">Rack / Location</th>}
                   <th className="p-2 text-center w-10"></th>
                 </tr>
@@ -422,7 +427,7 @@ export default function PurchaseBatchPanel({
 
                         {/* Original Qty + Unit */}
                         <td className="p-1.5 border-r border-slate-200">
-                          <div className="flex rounded border border-slate-300 overflow-hidden bg-white">
+                          <div className="flex items-stretch rounded border border-slate-300 overflow-hidden bg-white">
                             <input
                               type="number"
                               step="0.001"
@@ -430,9 +435,9 @@ export default function PurchaseBatchPanel({
                               value={b.quantity === 0 ? '' : b.quantity}
                               onChange={(e) => updateRow(idx, { quantity: parseFloat(e.target.value) || 0 })}
                               placeholder="0"
-                              className="w-full px-2 py-1.5 text-slate-900 font-semibold text-xs focus:outline-none"
+                              className={`${NUMERIC_CELL_INPUT_CLS} font-semibold`}
                             />
-                            <span className="px-2 py-1.5 bg-slate-100 border-l border-slate-200 text-slate-600 text-[11px] font-medium flex items-center shrink-0">
+                            <span className="px-1.5 py-1.5 bg-slate-100 border-l border-slate-200 text-slate-600 text-[11px] font-medium flex items-center shrink-0">
                               {unitLabel}
                             </span>
                           </div>
@@ -440,14 +445,14 @@ export default function PurchaseBatchPanel({
 
                         {/* Current Qty + Unit */}
                         <td className="p-1.5 border-r border-slate-200">
-                          <div className="flex rounded border border-slate-200 overflow-hidden bg-slate-50">
+                          <div className="flex items-stretch rounded border border-slate-200 overflow-hidden bg-slate-50">
                             <input
-                              type="number"
+                              type="text"
                               readOnly
-                              value={Number(currentStockPreview.toFixed(3))}
-                              className="w-full px-2 py-1.5 bg-slate-50 text-slate-700 font-semibold text-xs focus:outline-none cursor-default"
+                              value={roundQty(currentStockPreview)}
+                              className="min-w-0 flex-1 w-full px-2 py-1.5 bg-slate-50 text-slate-700 font-semibold text-xs tabular-nums focus:outline-none cursor-default"
                             />
-                            <span className="px-2 py-1.5 bg-slate-100 border-l border-slate-200 text-slate-600 text-[11px] font-medium flex items-center shrink-0">
+                            <span className="px-1.5 py-1.5 bg-slate-100 border-l border-slate-200 text-slate-600 text-[11px] font-medium flex items-center shrink-0">
                               {unitLabel}
                             </span>
                           </div>
@@ -455,8 +460,8 @@ export default function PurchaseBatchPanel({
 
                         {/* Purchase Rate */}
                         <td className="p-1.5 border-r border-slate-200">
-                          <div className="flex rounded border border-slate-300 overflow-hidden bg-slate-50">
-                            <span className="px-1.5 py-1.5 text-slate-500 text-[11px] flex items-center">₹</span>
+                          <div className="flex items-stretch rounded border border-slate-300 overflow-hidden bg-slate-50">
+                            <span className="px-1.5 py-1.5 text-slate-500 text-[11px] flex items-center shrink-0">₹</span>
                             <input
                               type="number"
                               step="0.01"
@@ -464,15 +469,15 @@ export default function PurchaseBatchPanel({
                               value={b.purchaseRate === 0 ? '' : b.purchaseRate ?? ''}
                               onChange={(e) => updateRow(idx, { purchaseRate: parseFloat(e.target.value) || 0 })}
                               placeholder="0.00"
-                              className="w-full px-1 py-1.5 bg-white text-slate-900 font-medium text-xs focus:outline-none"
+                              className={`${NUMERIC_CELL_INPUT_CLS} px-1.5 font-medium`}
                             />
                           </div>
                         </td>
 
                         {/* Price 1 (Sale Price) */}
                         <td className="p-1.5 border-r border-slate-200">
-                          <div className="flex rounded border border-slate-300 overflow-hidden bg-white">
-                            <span className="px-1.5 py-1.5 text-slate-500 text-[11px] bg-slate-50 flex items-center">₹</span>
+                          <div className="flex items-stretch rounded border border-slate-300 overflow-hidden bg-white">
+                            <span className="px-1.5 py-1.5 text-slate-500 text-[11px] bg-slate-50 flex items-center shrink-0">₹</span>
                             <input
                               type="number"
                               step="0.01"
@@ -480,15 +485,15 @@ export default function PurchaseBatchPanel({
                               value={b.salePrice === 0 ? '' : b.salePrice}
                               onChange={(e) => updateRow(idx, { salePrice: parseFloat(e.target.value) || 0 })}
                               placeholder="Price 1"
-                              className="w-full px-1.5 py-1.5 text-slate-900 font-semibold text-xs focus:outline-none"
+                              className={`${NUMERIC_CELL_INPUT_CLS} px-1.5 font-semibold`}
                             />
                           </div>
                         </td>
 
                         {/* Price 2 */}
                         <td className="p-1.5 border-r border-slate-200">
-                          <div className="flex rounded border border-slate-300 overflow-hidden bg-white">
-                            <span className="px-1.5 py-1.5 text-slate-500 text-[11px] bg-slate-50 flex items-center">₹</span>
+                          <div className="flex items-stretch rounded border border-slate-300 overflow-hidden bg-white">
+                            <span className="px-1.5 py-1.5 text-slate-500 text-[11px] bg-slate-50 flex items-center shrink-0">₹</span>
                             <input
                               type="number"
                               step="0.01"
@@ -496,15 +501,15 @@ export default function PurchaseBatchPanel({
                               value={!b.salePrice2 ? '' : b.salePrice2}
                               onChange={(e) => updateRow(idx, { salePrice2: parseFloat(e.target.value) || 0 })}
                               placeholder="Price 2"
-                              className="w-full px-1.5 py-1.5 text-slate-900 font-medium text-xs focus:outline-none"
+                              className={`${NUMERIC_CELL_INPUT_CLS} px-1.5 font-medium`}
                             />
                           </div>
                         </td>
 
                         {/* Price 3 */}
                         <td className="p-1.5 border-r border-slate-200">
-                          <div className="flex rounded border border-slate-300 overflow-hidden bg-white">
-                            <span className="px-1.5 py-1.5 text-slate-500 text-[11px] bg-slate-50 flex items-center">₹</span>
+                          <div className="flex items-stretch rounded border border-slate-300 overflow-hidden bg-white">
+                            <span className="px-1.5 py-1.5 text-slate-500 text-[11px] bg-slate-50 flex items-center shrink-0">₹</span>
                             <input
                               type="number"
                               step="0.01"
@@ -512,15 +517,15 @@ export default function PurchaseBatchPanel({
                               value={!b.salePrice3 ? '' : b.salePrice3}
                               onChange={(e) => updateRow(idx, { salePrice3: parseFloat(e.target.value) || 0 })}
                               placeholder="Price 3"
-                              className="w-full px-1.5 py-1.5 text-slate-900 font-medium text-xs focus:outline-none"
+                              className={`${NUMERIC_CELL_INPUT_CLS} px-1.5 font-medium`}
                             />
                           </div>
                         </td>
 
                         {/* MRP */}
                         <td className="p-1.5 border-r border-slate-200">
-                          <div className="flex rounded border border-slate-300 overflow-hidden bg-slate-50">
-                            <span className="px-1.5 py-1.5 text-slate-500 text-[11px] flex items-center">₹</span>
+                          <div className="flex items-stretch rounded border border-slate-300 overflow-hidden bg-slate-50">
+                            <span className="px-1.5 py-1.5 text-slate-500 text-[11px] flex items-center shrink-0">₹</span>
                             <input
                               type="number"
                               step="0.01"
@@ -528,7 +533,7 @@ export default function PurchaseBatchPanel({
                               value={b.mrp === 0 ? '' : b.mrp}
                               onChange={(e) => updateRow(idx, { mrp: parseFloat(e.target.value) || 0 })}
                               placeholder="MRP"
-                              className="w-full px-1.5 py-1.5 bg-white text-slate-900 font-medium text-xs focus:outline-none"
+                              className={`${NUMERIC_CELL_INPUT_CLS} px-1.5 font-medium`}
                             />
                           </div>
                         </td>
@@ -570,9 +575,9 @@ export default function PurchaseBatchPanel({
             <div className="flex flex-wrap items-center gap-2">
               {uniqueProductItems.map((it) => {
                 const pid = String(it.productId);
-                const total = getTotalLineQty(pid);
-                const alloc = getAllocatedQty(pid);
-                const rem = total - alloc;
+                const total = roundQty(getTotalLineQty(pid));
+                const alloc = roundQty(getAllocatedQty(pid));
+                const rem = roundQty(total - alloc);
                 const ok = Math.abs(rem) < 0.001;
                 return (
                   <span
@@ -586,7 +591,7 @@ export default function PurchaseBatchPanel({
                     }`}
                   >
                     {it.productName}: {alloc} / {total} {it.unit}
-                    {rem > 0 ? ` (${rem} left)` : rem < 0 ? ` (${Math.abs(rem)} over!)` : ' ✓'}
+                    {rem > 0 ? ` (${rem} left)` : rem < 0 ? ` (${roundQty(Math.abs(rem))} over!)` : ' ✓'}
                   </span>
                 );
               })}
