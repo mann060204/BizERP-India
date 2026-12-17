@@ -14,7 +14,6 @@
  */
 'use client';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   BarChart3, LayoutDashboard, ShoppingCart, Package, Users, Truck,
@@ -141,6 +140,17 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
     setExpandedMenus(prev => ({ ...prev, [label]: true }));
   }, [expandPanel]);
 
+  const navigateTo = useCallback((targetHref: string, e?: React.MouseEvent) => {
+    e?.preventDefault();
+    e?.stopPropagation();
+    if (e && (e.ctrlKey || e.metaKey)) {
+      window.open(targetHref, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    setMobileOpen(false);
+    router.push(targetHref);
+  }, [router]);
+
   const collapseSubmenu = useCallback((label: string) => {
     setExpandedMenus(prev => ({ ...prev, [label]: false }));
   }, []);
@@ -255,10 +265,14 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
         parentLinks[parentIdx]?.focus();
         break;
       case 'Enter':
-        // Allow navigation naturally — sub-items are real <Link> elements
+        // Trigger navigation directly via router.push (no <a href> download hijack)
+        e.preventDefault();
+        if (subItems[subIdx]) {
+          navigateTo(subItems[subIdx].href);
+        }
         break;
     }
-  }, [collapseSubmenu]);
+  }, [collapseSubmenu, navigateTo]);
 
   const renderSidebarContent = () => (
     <div className="flex flex-col h-full">
@@ -337,50 +351,48 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
                   {topInner}
                 </button>
               ) : (
-                <Link
-                  href={href}
-                  prefetch={false}
+                <button
+                  type="button"
                   role="menuitem"
                   tabIndex={focusedIdx === itemIdx ? 0 : focusedIdx === -1 && itemIdx === 0 ? 0 : -1}
                   data-nav-toplevel
-                  onClick={() => {
-                    if (pathname === href) {
-                      setMobileOpen(false);
-                    } else if (mobileOpen) {
-                      window.setTimeout(() => setMobileOpen(false), 120);
+                  onClick={(e) => navigateTo(href, e)}
+                  onAuxClick={(e) => {
+                    if (e.button === 1) {
+                      e.preventDefault();
+                      window.open(href, '_blank', 'noopener,noreferrer');
                     }
                   }}
                   onKeyDown={(e) => handleNavKeyDown(e, itemIdx)}
                   className={topClassName}
                 >
                   {topInner}
-                </Link>
+                </button>
               )}
 
               {/* Sub-menu */}
               {!isCollapsed && subItems && expanded && (
                 <div className="mt-0.5 ml-3 pl-4 border-l space-y-0.5 py-1" style={{ borderColor: 'var(--sidebar-border)' }} role="menu">
                   {subItems.map((sub, subIdx) => (
-                    <Link
+                    <button
                       key={sub.href}
-                      href={sub.href}
-                      prefetch={false}
+                      type="button"
                       role="menuitem"
                       tabIndex={0}
                       data-nav-sub={label}
-                      onClick={() => {
-                        if (pathname === sub.href) {
-                          setMobileOpen(false);
-                        } else if (mobileOpen) {
-                          window.setTimeout(() => setMobileOpen(false), 120);
+                      onClick={(e) => navigateTo(sub.href, e)}
+                      onAuxClick={(e) => {
+                        if (e.button === 1) {
+                          e.preventDefault();
+                          window.open(sub.href, '_blank', 'noopener,noreferrer');
                         }
                       }}
                       onKeyDown={(e) => handleSubKeyDown(e, label, subIdx, subItems)}
-                      className={`sidebar-sub-link block px-3 py-2 rounded-lg text-[12px] font-medium transition-all
+                      className={`sidebar-sub-link w-full text-left block px-3 py-2 rounded-lg text-[12px] font-medium transition-all cursor-pointer
                         ${pathname === sub.href ? 'active' : ''}`}
                     >
                       {sub.label}
-                    </Link>
+                    </button>
                   ))}
                 </div>
               )}
