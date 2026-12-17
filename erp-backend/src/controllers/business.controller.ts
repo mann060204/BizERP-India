@@ -41,11 +41,14 @@ export const updateBusinessProfile = async (req: AuthRequest, res: Response): Pr
     if (body.defaultPrintQuotationDescription !== undefined) updateData.defaultPrintQuotationDescription = !!body.defaultPrintQuotationDescription;
     if (body.defaultPlaceOfSupply !== undefined) updateData.defaultPlaceOfSupply = body.defaultPlaceOfSupply;
 
-    // Invoice numbering
-    if (body.invoicePrefix) updateData.invoicePrefix = body.invoicePrefix;
-    if (body.nonGstInvoicePrefix) updateData.nonGstInvoicePrefix = body.nonGstInvoicePrefix;
-    if (body.quotationPrefix) updateData.quotationPrefix = body.quotationPrefix;
-    if (body.nonGstQuotationPrefix) updateData.nonGstQuotationPrefix = body.nonGstQuotationPrefix;
+    // Invoice & document prefixes
+    if (body.invoicePrefix !== undefined) updateData.invoicePrefix = body.invoicePrefix;
+    if (body.nonGstInvoicePrefix !== undefined) updateData.nonGstInvoicePrefix = body.nonGstInvoicePrefix;
+    if (body.quotationPrefix !== undefined) updateData.quotationPrefix = body.quotationPrefix;
+    if (body.nonGstQuotationPrefix !== undefined) updateData.nonGstQuotationPrefix = body.nonGstQuotationPrefix;
+    if (body.purchaseOrderPrefix !== undefined) updateData.purchaseOrderPrefix = body.purchaseOrderPrefix;
+    if (body.salesReturnPrefix !== undefined) updateData.salesReturnPrefix = body.salesReturnPrefix;
+    if (body.purchaseReturnPrefix !== undefined) updateData.purchaseReturnPrefix = body.purchaseReturnPrefix;
 
     // Bank details
     if (body.bankDetails !== undefined) updateData.bankDetails = body.bankDetails;
