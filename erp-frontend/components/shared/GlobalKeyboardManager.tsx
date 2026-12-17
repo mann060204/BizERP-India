@@ -299,7 +299,121 @@ function moveGridFocus(el: HTMLElement, key: string): boolean {
   return false;
 }
 
+const NUMERIC_INPUT_MODES = new Set(['decimal', 'numeric']);
+
+function isNumericQuantityInput(el: EventTarget | null): el is HTMLInputElement {
+  if (!(el instanceof HTMLInputElement)) return false;
+  if (el.readOnly || el.disabled) return false;
+  if (el.hasAttribute('data-preserve-leading-zero')) return false;
+  const type = (el.type || 'text').toLowerCase();
+  if (type === 'number') return true;
+  const inputMode = (el.getAttribute('inputmode') || '').toLowerCase();
+  return type === 'text' && NUMERIC_INPUT_MODES.has(inputMode);
+}
+
+/** Strips leading zeros before digits (e.g. "0524" -> "524", "00" -> "0") while keeping "0" and "0.x". */
+function stripLeadingZeros(raw: string): string {
+  return raw.replace(/^(-?)0+(?=\d)/, '$1');
+}
+
+function setNativeInputValue(input: HTMLInputElement, nextValue: string) {
+  const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  if (nativeSetter) {
+    nativeSetter.call(input, nextValue);
+  } else {
+    input.value = nextValue;
+  }
+}
+
 export default function GlobalKeyboardManager() {
+  useEffect(() => {
+    let pointerDownTarget: EventTarget | null = null;
+    let pendingSelectOnMouseUp: HTMLInputElement | null = null;
+
+    const handleMouseDownCapture = (e: MouseEvent) => {
+      pointerDownTarget = e.target;
+    };
+
+    const handleFocusInCapture = (e: FocusEvent) => {
+      const target = e.target;
+      if (isNumericQuantityInput(target) && target.value === '0') {
+        try {
+          target.select();
+        } catch {}
+        if (pointerDownTarget === target) {
+          pendingSelectOnMouseUp = target;
+        }
+      } else {
+        pendingSelectOnMouseUp = null;
+      }
+      pointerDownTarget = null;
+    };
+
+    const handleMouseUpCapture = (e: MouseEvent) => {
+      if (!pendingSelectOnMouseUp) return;
+      const targetEl = pendingSelectOnMouseUp;
+      pendingSelectOnMouseUp = null;
+      if (
+        e.target === targetEl &&
+        document.activeElement === targetEl &&
+        targetEl.value === '0'
+      ) {
+        e.preventDefault();
+        try {
+          targetEl.select();
+        } catch {}
+      }
+    };
+
+    const handleNumericKeyDownCapture = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!/^\d$/.test(e.key)) return;
+      const target = e.target;
+      if (!isNumericQuantityInput(target)) return;
+      // When field currently holds "0", replace it cleanly whether user types 0 or 1-9
+      if (target.value === '0') {
+        try {
+          target.select();
+        } catch {}
+      }
+    };
+
+    const handleNumericInputCapture = (e: Event) => {
+      const target = e.target;
+      if (!isNumericQuantityInput(target)) return;
+      const raw = target.value;
+      if (!raw) return;
+      const cleaned = stripLeadingZeros(raw);
+      if (cleaned !== raw) {
+        const isText = (target.type || 'text').toLowerCase() !== 'number';
+        const selStart = isText ? target.selectionStart : null;
+        const removed = raw.length - cleaned.length;
+        setNativeInputValue(target, cleaned);
+        if (isText && selStart !== null) {
+          const minPos = cleaned.startsWith('-') ? 1 : 0;
+          const nextPos = Math.max(minPos, selStart - removed);
+          try {
+            target.setSelectionRange(nextPos, nextPos);
+          } catch {}
+        }
+      }
+    };
+
+    document.addEventListener('mousedown', handleMouseDownCapture, true);
+    document.addEventListener('focusin', handleFocusInCapture, true);
+    document.addEventListener('mouseup', handleMouseUpCapture, true);
+    document.addEventListener('keydown', handleNumericKeyDownCapture, true);
+    document.addEventListener('input', handleNumericInputCapture, true);
+
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDownCapture, true);
+      document.removeEventListener('focusin', handleFocusInCapture, true);
+      document.removeEventListener('mouseup', handleMouseUpCapture, true);
+      document.removeEventListener('keydown', handleNumericKeyDownCapture, true);
+      document.removeEventListener('input', handleNumericInputCapture, true);
+    };
+  }, []);
+
   useEffect(() => {
     let lastAutoFocusedModal: HTMLElement | null = null;
     let enhanceTimer: ReturnType<typeof setTimeout> | null = null;
