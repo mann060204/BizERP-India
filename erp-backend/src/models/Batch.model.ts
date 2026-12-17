@@ -11,8 +11,11 @@ export interface IBatch extends Document {
   salePrice3?: number;
   minSalePrice?: number;
   box?: string;
+  rack?: string;
   location?: string;
   shadeNo?: string;
+  designNo?: string;
+  shadeCode?: string;
   purchaseRate?: number;
   originalQty?: number;
   supplierName?: string;
@@ -44,8 +47,11 @@ const BatchSchema = new Schema<IBatch>(
     salePrice3: { type: Number },
     minSalePrice: { type: Number },
     box: { type: String, trim: true },
+    rack: { type: String, trim: true },
     location: { type: String, trim: true },
     shadeNo: { type: String, trim: true },
+    designNo: { type: String, trim: true },
+    shadeCode: { type: String, trim: true },
     purchaseRate: { type: Number },
     originalQty: { type: Number },
     supplierName: { type: String, trim: true },

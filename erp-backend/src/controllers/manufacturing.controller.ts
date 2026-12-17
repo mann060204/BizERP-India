@@ -53,6 +53,14 @@ export const previewProduction = async (req: AuthRequest, res: Response): Promis
       const shortage = Math.max(0, requiredInMainUnit - available);
       if (shortage > 0) allAvailable = false;
       const amount = rawRequired * comp.costPerUnit;
+      const rmBatches = await Batch.find({
+        businessId,
+        productId: comp.productId,
+        isActive: true,
+        currentStock: { $gt: 0 },
+      })
+        .select('batchNo shadeNo designNo shadeCode rack location currentStock')
+        .lean();
 
       return {
         productId: comp.productId,
@@ -70,6 +78,7 @@ export const previewProduction = async (req: AuthRequest, res: Response): Promis
         rate: comp.costPerUnit,
         amount,
         ok: shortage === 0,
+        availableBatches: rmBatches,
       };
     }));
 
@@ -106,7 +115,19 @@ export const previewProduction = async (req: AuthRequest, res: Response): Promis
 export const createDraftProduction = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const businessId = req.user!.businessId;
-    const { productId, produceQty, notes, startDate } = req.body;
+    const {
+      productId,
+      produceQty,
+      notes,
+      startDate,
+      batchNoGenerated,
+      batchShadeNo,
+      batchDesignNo,
+      batchShadeCode,
+      batchRack,
+      batchLocation,
+      rawMaterialBatches,
+    } = req.body;
     if (!productId || !produceQty || Number(produceQty) <= 0) {
       res.status(400).json({ message: 'productId and produceQty > 0 are required' });
       return;
@@ -139,6 +160,7 @@ export const createDraftProduction = async (req: AuthRequest, res: Response): Pr
         unit: prod?.unit || comp.unit,   // always store Main Unit here
         costPerUnit: comp.costPerUnit,
         totalCost: scaledQty * comp.costPerUnit,
+        batchNo: rawMaterialBatches?.[String(comp.productId)] || undefined,
         enteredUnit,                     // unit label used in BOM entry
         // convertedQty populated at confirm time; null until then
         conversionRateUsed: prod?.conversionRate ?? undefined,
@@ -157,6 +179,12 @@ export const createDraftProduction = async (req: AuthRequest, res: Response): Pr
       quantityToProduce: qty,
       type: 'Direct', status: 'Pending',
       rawMaterials, notes,
+      batchNoGenerated: batchNoGenerated ? String(batchNoGenerated).trim() : undefined,
+      batchShadeNo: batchShadeNo ? String(batchShadeNo).trim() : undefined,
+      batchDesignNo: batchDesignNo ? String(batchDesignNo).trim() : undefined,
+      batchShadeCode: batchShadeCode ? String(batchShadeCode).trim() : undefined,
+      batchRack: batchRack ? String(batchRack).trim() : undefined,
+      batchLocation: batchLocation ? String(batchLocation).trim() : undefined,
       startDate: startDate || new Date(),
       estimatedLaborCost: scaledLabor,
       estimatedOverhead: scaledOverhead,
@@ -232,9 +260,17 @@ export const confirmProduction = async (req: AuthRequest, res: Response): Promis
     const consumedLines = [];
     let totalActualCost = 0;
 
+    const existingRmBatchMap = new Map<string, string>();
+    for (const existingRm of mo.rawMaterials || []) {
+      if (existingRm.batchNo) {
+        existingRmBatchMap.set(String(existingRm.productId), existingRm.batchNo);
+      }
+    }
+
     for (const comp of bom.components) {
       const prod = await Product.findOne({ _id: comp.productId, businessId }).session(session);
       const rawRequired = comp.quantity * batchMultiplier;
+      const selectedRmBatchNo = existingRmBatchMap.get(String(comp.productId));
 
       const unitSelected = comp.qtyUnitType === 'SECOND'
         ? (prod?.secondaryUnit || comp.unit)
@@ -257,6 +293,7 @@ export const confirmProduction = async (req: AuthRequest, res: Response): Promis
         unit: comp.unit,
         costPerUnit: comp.costPerUnit,
         totalCost: amount,
+        batchNo: selectedRmBatchNo || undefined,
         enteredUnit: unitSelected,
         convertedQty: mainUnitQty,           // main unit qty (actual deduction)
         conversionRateUsed: convRate ?? undefined,
@@ -264,6 +301,13 @@ export const confirmProduction = async (req: AuthRequest, res: Response): Promis
 
       // Deduct in MAIN unit from stock
       await Product.findByIdAndUpdate(comp.productId, { $inc: { currentStock: -mainUnitQty } }, { session });
+      if (selectedRmBatchNo) {
+        await Batch.findOneAndUpdate(
+          { businessId, productId: comp.productId, batchNo: selectedRmBatchNo },
+          { $inc: { currentStock: -mainUnitQty } },
+          { session }
+        );
+      }
     }
 
     // Add overhead/labor cost scaled by batchMultiplier
@@ -272,7 +316,35 @@ export const confirmProduction = async (req: AuthRequest, res: Response): Promis
     totalActualCost += scaledLabor + scaledOverhead;
 
     // Add FG stock
-    await Product.findByIdAndUpdate(mo.productId, { $inc: { currentStock: qty } }, { session });
+    const fgProd = await Product.findByIdAndUpdate(
+      mo.productId,
+      { $inc: { currentStock: qty } },
+      { new: true, session }
+    );
+
+    // If Finished Good batch metadata was provided, create/increment Batch record
+    if (mo.batchNoGenerated && fgProd) {
+      await Batch.findOneAndUpdate(
+        { businessId, productId: mo.productId, batchNo: mo.batchNoGenerated },
+        {
+          $inc: { currentStock: qty },
+          $set: {
+            mrp: fgProd.mrp ?? fgProd.sellingPrice ?? 0,
+            salePrice: fgProd.sellingPrice ?? 0,
+            salePrice2: fgProd.sellingPrice2 ?? 0,
+            salePrice3: fgProd.sellingPrice3 ?? 0,
+            minSalePrice: fgProd.minSalePrice ?? 0,
+            shadeNo: mo.batchShadeNo ?? (fgProd.shadeCode || ''),
+            designNo: mo.batchDesignNo ?? (fgProd.designNo || ''),
+            shadeCode: mo.batchShadeCode ?? (fgProd.shadeCode || ''),
+            rack: mo.batchRack ?? '',
+            location: mo.batchLocation ?? (fgProd.location || ''),
+            isActive: true,
+          },
+        },
+        { upsert: true, new: true, session }
+      );
+    }
 
     // Update MO
     mo.rawMaterials = consumedLines as any;
@@ -315,9 +387,23 @@ export const cancelProduction = async (req: AuthRequest, res: Response): Promise
       for (const rm of mo.rawMaterials) {
         const qtyToRestore = rm.convertedQty ?? rm.quantityConsumed;
         await Product.findByIdAndUpdate(rm.productId, { $inc: { currentStock: qtyToRestore } }, { session });
+        if (rm.batchNo) {
+          await Batch.findOneAndUpdate(
+            { businessId, productId: rm.productId, batchNo: rm.batchNo },
+            { $inc: { currentStock: qtyToRestore } },
+            { session }
+          );
+        }
       }
       // Deduct FG stock
       await Product.findByIdAndUpdate(mo.productId, { $inc: { currentStock: -mo.quantityToProduce } }, { session });
+      if (mo.batchNoGenerated) {
+        await Batch.findOneAndUpdate(
+          { businessId, productId: mo.productId, batchNo: mo.batchNoGenerated },
+          { $inc: { currentStock: -mo.quantityToProduce } },
+          { session }
+        );
+      }
     }
 
     mo.status = 'Cancelled';

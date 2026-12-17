@@ -661,8 +661,15 @@ export default function EditPurchasePage() {
                 <label className="erp-label block mb-1">Batch No.</label>
                 <input list="batch-list" value={itemInput.batchNo} onChange={e => setItemInput({...itemInput, batchNo: e.target.value})} className="erp-input w-full" placeholder="||||||" />
                 <datalist id="batch-list">
-                  {itemInput.productId && products.find(p => p._id === itemInput.productId)?.batches?.map((b: any) => (
-                    <option key={b.batchNo} value={b.batchNo}>{b.batchNo} (Qty: {parseFloat((b.currentStock || 0).toFixed(2))})</option>
+                  {itemInput.productId && ((products.find(p => p._id === itemInput.productId) as any)?.availableBatches || products.find(p => p._id === itemInput.productId)?.batches || []).map((b: any) => (
+                    <option key={b.batchNo} value={b.batchNo}>
+                      {b.batchNo} (Qty: {parseFloat((b.currentStock || 0).toFixed(2))}
+                      {b.shadeNo ? ` • Shade:${b.shadeNo}` : ''}
+                      {b.designNo ? ` • D:${b.designNo}` : ''}
+                      {b.shadeCode ? ` • ${b.shadeCode}` : ''}
+                      {b.rack ? ` • Rack:${b.rack}` : ''}
+                      {b.location ? ` • ${b.location}` : ''})
+                    </option>
                   ))}
                 </datalist>
               </div>

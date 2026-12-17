@@ -436,38 +436,84 @@ export const getItemRegister = async (req: AuthRequest, res: Response) => {
     if (category) query.category = category;
     if (warehouse) query.location = warehouse;
 
-    const products = await Product.find(query).sort({ name: 1 });
-    
+    const [products, batches] = await Promise.all([
+      Product.find(query).sort({ name: 1 }).lean(),
+      Batch.find({ businessId, isActive: true }).lean(),
+    ]);
+
+    const batchesByProduct = new Map<string, any[]>();
+    for (const b of batches as any[]) {
+      const pid = String(b.productId);
+      const list = batchesByProduct.get(pid) || [];
+      list.push(b);
+      batchesByProduct.set(pid, list);
+    }
+
     let totalStockQuantity = 0;
     let totalInventoryValue = 0;
     let activeItems = 0;
 
-    const transformed = products.map((p: any) => {
-      const stock = p.currentStock || 0;
-      const value = stock * (p.purchasePrice || 0);
-      
-      totalStockQuantity += stock;
-      totalInventoryValue += value;
+    const transformed: any[] = [];
+    for (const p of products as any[]) {
       if (p.isActive !== false) activeItems++;
-
-      return {
-        itemCode: p.sku || p.barcode || p._id.toString().slice(-6).toUpperCase(),
-        name: p.name,
-        category: p.category || p.productType || 'General',
-        designNo: p.designNo || '-',
-        shadeCode: p.shadeCode || '-',
-        materialType: p.materialType || '-',
-        fabricWidth: p.fabricWidth || '-',
-        supplierMillName: p.supplierMillName || '-',
-        catalogueName: p.catalogueName || '-',
-        unit: p.unit || 'Nos',
-        openingStock: p.openingStock || 0,
-        stockIn: 0, 
-        stockOut: 0, 
-        closingStock: stock,
-        inventoryValue: value,
-      };
-    });
+      const pBatches = batchesByProduct.get(String(p._id)) || [];
+      if (pBatches.length > 0) {
+        for (const b of pBatches) {
+          const stock = b.currentStock || 0;
+          const rate = b.purchaseRate && b.purchaseRate > 0 ? b.purchaseRate : (p.purchasePrice || 0);
+          const value = stock * rate;
+          totalStockQuantity += stock;
+          totalInventoryValue += value;
+          transformed.push({
+            itemCode: p.sku || p.barcode || p._id.toString().slice(-6).toUpperCase(),
+            name: p.name,
+            category: p.category || p.productType || 'General',
+            batchNo: b.batchNo || '-',
+            shadeNo: b.shadeNo || '-',
+            designNo: b.designNo || p.designNo || '-',
+            shadeCode: b.shadeCode || p.shadeCode || '-',
+            rack: b.rack || '-',
+            location: b.location || p.location || '-',
+            materialType: p.materialType || '-',
+            fabricWidth: p.fabricWidth || '-',
+            supplierMillName: b.supplierName || p.supplierMillName || '-',
+            catalogueName: p.catalogueName || '-',
+            unit: p.unit || 'Nos',
+            openingStock: b.originalQty ?? p.openingStock ?? 0,
+            stockIn: 0,
+            stockOut: 0,
+            closingStock: stock,
+            inventoryValue: value,
+          });
+        }
+      } else {
+        const stock = p.currentStock || 0;
+        const value = stock * (p.purchasePrice || 0);
+        totalStockQuantity += stock;
+        totalInventoryValue += value;
+        transformed.push({
+          itemCode: p.sku || p.barcode || p._id.toString().slice(-6).toUpperCase(),
+          name: p.name,
+          category: p.category || p.productType || 'General',
+          batchNo: p.batchNo || '-',
+          shadeNo: '-',
+          designNo: p.designNo || '-',
+          shadeCode: p.shadeCode || '-',
+          rack: '-',
+          location: p.location || '-',
+          materialType: p.materialType || '-',
+          fabricWidth: p.fabricWidth || '-',
+          supplierMillName: p.supplierMillName || '-',
+          catalogueName: p.catalogueName || '-',
+          unit: p.unit || 'Nos',
+          openingStock: p.openingStock || 0,
+          stockIn: 0,
+          stockOut: 0,
+          closingStock: stock,
+          inventoryValue: value,
+        });
+      }
+    }
     
     res.status(200).json({
       success: true, 
@@ -553,30 +599,72 @@ export const getStockAvailability = async (req: AuthRequest, res: Response) => {
     if (category) query.category = category;
     if (warehouse) query.location = warehouse;
 
-    const products = await Product.find(query).sort({ name: 1 });
-    
+    const [products, batches] = await Promise.all([
+      Product.find(query).sort({ name: 1 }).lean(),
+      Batch.find({ businessId, isActive: true, currentStock: { $gt: 0 } }).lean(),
+    ]);
+
+    const batchesByProduct = new Map<string, any[]>();
+    for (const b of batches as any[]) {
+      const pid = String(b.productId);
+      const list = batchesByProduct.get(pid) || [];
+      list.push(b);
+      batchesByProduct.set(pid, list);
+    }
+
     let totalAvailableQuantity = 0;
     let inventoryValue = 0;
 
-    const transformed = products.map((p: any) => {
-      const stock = p.currentStock || 0;
-      totalAvailableQuantity += stock;
-      inventoryValue += stock * (p.purchasePrice || 0);
-
-      return {
-        itemCode: p.sku || p.barcode || p._id.toString().slice(-6).toUpperCase(),
-        name: p.name,
-        designNo: p.designNo || '-',
-        shadeCode: p.shadeCode || '-',
-        materialType: p.materialType || '-',
-        fabricWidth: p.fabricWidth || '-',
-        warehouse: p.location || 'Main Warehouse',
-        availableQuantity: stock,
-        reservedQuantity: 0,
-        onOrderQuantity: 0,
-        netAvailableQuantity: stock,
-      };
-    });
+    const transformed: any[] = [];
+    for (const p of products as any[]) {
+      const pBatches = batchesByProduct.get(String(p._id)) || [];
+      if (pBatches.length > 0) {
+        for (const b of pBatches) {
+          const stock = b.currentStock || 0;
+          const rate = b.purchaseRate && b.purchaseRate > 0 ? b.purchaseRate : (p.purchasePrice || 0);
+          totalAvailableQuantity += stock;
+          inventoryValue += stock * rate;
+          transformed.push({
+            itemCode: p.sku || p.barcode || p._id.toString().slice(-6).toUpperCase(),
+            name: p.name,
+            batchNo: b.batchNo || '-',
+            shadeNo: b.shadeNo || '-',
+            designNo: b.designNo || p.designNo || '-',
+            shadeCode: b.shadeCode || p.shadeCode || '-',
+            rack: b.rack || '-',
+            location: b.location || p.location || '-',
+            materialType: p.materialType || '-',
+            fabricWidth: p.fabricWidth || '-',
+            warehouse: b.location || p.location || 'Main Warehouse',
+            availableQuantity: stock,
+            reservedQuantity: 0,
+            onOrderQuantity: 0,
+            netAvailableQuantity: stock,
+          });
+        }
+      } else {
+        const stock = p.currentStock || 0;
+        totalAvailableQuantity += stock;
+        inventoryValue += stock * (p.purchasePrice || 0);
+        transformed.push({
+          itemCode: p.sku || p.barcode || p._id.toString().slice(-6).toUpperCase(),
+          name: p.name,
+          batchNo: p.batchNo || '-',
+          shadeNo: '-',
+          designNo: p.designNo || '-',
+          shadeCode: p.shadeCode || '-',
+          rack: '-',
+          location: p.location || '-',
+          materialType: p.materialType || '-',
+          fabricWidth: p.fabricWidth || '-',
+          warehouse: p.location || 'Main Warehouse',
+          availableQuantity: stock,
+          reservedQuantity: 0,
+          onOrderQuantity: 0,
+          netAvailableQuantity: stock,
+        });
+      }
+    }
     
     res.status(200).json({
       success: true,
@@ -599,9 +687,18 @@ export const getStockAdjustment = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
     
-    const adjustments = await InventoryAdjustment.find({ businessId })
-      .populate('productId', 'name sku location')
-      .sort({ createdAt: -1 });
+    const [adjustments, batches] = await Promise.all([
+      InventoryAdjustment.find({ businessId })
+        .populate('productId', 'name sku location designNo shadeCode batchNo')
+        .sort({ createdAt: -1 })
+        .lean(),
+      Batch.find({ businessId }).lean(),
+    ]);
+
+    const batchMap = new Map<string, any>();
+    for (const b of batches as any[]) {
+      batchMap.set(`${String(b.productId)}__${String(b.batchNo || '').trim()}`, b);
+    }
       
     let totalAdjustments = adjustments.length;
     let positiveAdjustments = 0;
@@ -615,11 +712,19 @@ export const getStockAdjustment = async (req: AuthRequest, res: Response) => {
       
       const qty = a.quantity || 0;
       netAdjustmentValue += (isPositive ? qty : -qty);
+      const pid = String(a.productId?._id || a.productId || '');
+      const bMeta = a.batchNo ? batchMap.get(`${pid}__${String(a.batchNo).trim()}`) : null;
 
       return {
         adjustmentDate: a.createdAt,
         itemName: a.productId?.name || 'Unknown',
-        warehouse: a.productId?.location || 'Main Warehouse',
+        batchNo: a.batchNo || a.productId?.batchNo || '-',
+        shadeNo: bMeta?.shadeNo || '-',
+        designNo: bMeta?.designNo || a.productId?.designNo || '-',
+        shadeCode: bMeta?.shadeCode || a.productId?.shadeCode || '-',
+        rack: bMeta?.rack || '-',
+        location: bMeta?.location || a.productId?.location || '-',
+        warehouse: bMeta?.location || a.productId?.location || 'Main Warehouse',
         previousQuantity: '-',
         adjustedQuantity: isPositive ? qty : -qty,
         difference: isPositive ? qty : -qty,
@@ -820,7 +925,7 @@ export const getAvailableSerials = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
     const batches = await Batch.find({ businessId })
-      .populate('productId', 'name sku location')
+      .populate('productId', 'name sku location designNo shadeCode')
       .sort({ createdAt: -1 });
       
     let totalSerials = batches.length;
@@ -834,8 +939,15 @@ export const getAvailableSerials = async (req: AuthRequest, res: Response) => {
       
       return {
         serialNumber: b.batchNo || '-',
+        batchNo: b.batchNo || '-',
         itemName: b.productId?.name || 'Unknown',
-        warehouse: b.productId?.location || 'Main Warehouse',
+        shadeNo: b.shadeNo || '-',
+        designNo: b.designNo || b.productId?.designNo || '-',
+        shadeCode: b.shadeCode || b.productId?.shadeCode || '-',
+        rack: b.rack || '-',
+        location: b.location || b.productId?.location || '-',
+        warehouse: b.location || b.productId?.location || 'Main Warehouse',
+        currentStock: stock,
         status: stock > 0 ? 'Available' : 'Sold',
         purchaseDate: b.createdAt,
         warrantyExpiry: b.expiryDate || '-',
@@ -871,7 +983,18 @@ export const getItemList = async (req: AuthRequest, res: Response) => {
     if (status === 'active') query.isActive = true;
     if (status === 'inactive') query.isActive = false;
 
-    const products = await Product.find(query).sort({ name: 1 });
+    const [products, batches] = await Promise.all([
+      Product.find(query).sort({ name: 1 }).lean(),
+      Batch.find({ businessId, isActive: true, currentStock: { $gt: 0 } }).lean(),
+    ]);
+
+    const batchesByProduct = new Map<string, any[]>();
+    for (const b of batches as any[]) {
+      const pid = String(b.productId);
+      const list = batchesByProduct.get(pid) || [];
+      list.push(b);
+      batchesByProduct.set(pid, list);
+    }
     
     let activeItems = 0;
     let inactiveItems = 0;
@@ -882,6 +1005,11 @@ export const getItemList = async (req: AuthRequest, res: Response) => {
       else inactiveItems++;
       
       if (p.category) categories.add(p.category);
+      const pBatches = batchesByProduct.get(String(p._id)) || [];
+      const joinDistinct = (vals: any[], fallback: string) => {
+        const uniq = Array.from(new Set(vals.map((v) => String(v || '').trim()).filter(Boolean)));
+        return uniq.length ? uniq.join(', ') : (fallback || '-');
+      };
 
       return {
         itemCode: p.sku || p.barcode || p._id.toString().slice(-6).toUpperCase(),
@@ -890,8 +1018,12 @@ export const getItemList = async (req: AuthRequest, res: Response) => {
         productType: p.productType || 'General',
         brand: p.brand || '-',
         supplierMillName: p.supplierMillName || '-',
-        designNo: p.designNo || '-',
-        shadeCode: p.shadeCode || '-',
+        batchNo: joinDistinct(pBatches.map((b) => b.batchNo), p.batchNo || '-'),
+        shadeNo: joinDistinct(pBatches.map((b) => b.shadeNo), '-'),
+        designNo: joinDistinct(pBatches.map((b) => b.designNo), p.designNo || '-'),
+        shadeCode: joinDistinct(pBatches.map((b) => b.shadeCode), p.shadeCode || '-'),
+        rack: joinDistinct(pBatches.map((b) => b.rack), '-'),
+        location: joinDistinct(pBatches.map((b) => b.location), p.location || '-'),
         catalogueName: p.catalogueName || '-',
         materialType: p.materialType || '-',
         fabricWidth: p.fabricWidth || '-',

@@ -21,11 +21,31 @@ interface BatchConfig {
   productId: string;
   productName: string;
   batchNo: string;
+  shadeNo?: string;
+  designNo?: string;
+  shadeCode?: string;
+  rack?: string;
+  location?: string;
   mrp: number;
   salePrice: number;
   minSalePrice: number;
   expiryDate: string;
 }
+
+const emptyBatchInput: BatchConfig = {
+  productId: '',
+  productName: '',
+  batchNo: '',
+  shadeNo: '',
+  designNo: '',
+  shadeCode: '',
+  rack: '',
+  location: '',
+  mrp: 0,
+  salePrice: 0,
+  minSalePrice: 0,
+  expiryDate: '',
+};
 
 const PAYMENT_MODES = ['Cash', 'UPI', 'NEFT', 'RTGS', 'Cheque', 'Credit'];
 const STATES = ['Andhra Pradesh','Assam','Bihar','Chhattisgarh','Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jharkhand','Karnataka','Kerala','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal'];
@@ -44,9 +64,7 @@ export default function NewpurchaseReturnPage() {
 
   const [activeTab, setActiveTab] = useState<'bill' | 'batches'>('bill');
   const [batches, setBatches] = useState<BatchConfig[]>([]);
-  const [batchInput, setBatchInput] = useState<BatchConfig>({
-    productId: '', productName: '', batchNo: '', mrp: 0, salePrice: 0, minSalePrice: 0, expiryDate: ''
-  });
+  const [batchInput, setBatchInput] = useState<BatchConfig>({ ...emptyBatchInput });
 
   // Header State
   const [purchaseReturnType, setpurchaseReturnType] = useState('GST');
@@ -730,7 +748,7 @@ export default function NewpurchaseReturnPage() {
         ) : (
           <div className="erp-container h-full flex flex-col">
             <div className="erp-header py-1 text-xs">Add batch number</div>
-            <div className="p-2 grid grid-cols-6 gap-2 items-end border-b border-slate-200 bg-white">
+            <div className="p-2 grid grid-cols-2 md:grid-cols-6 gap-2 items-end border-b border-slate-200 bg-white">
               <div className="col-span-1">
                  <label className="erp-label block mb-1">Item Name</label>
                  <select 
@@ -738,7 +756,18 @@ export default function NewpurchaseReturnPage() {
                     onChange={e => {
                        const pName = e.target.options[e.target.selectedIndex].text;
                        const existingBatch = lineItems.find(l => l.productId === e.target.value)?.batchNo || '';
-                       setBatchInput({...batchInput, productId: e.target.value, productName: pName, batchNo: existingBatch});
+                       const prod: any = products.find(p => p._id === e.target.value);
+                       setBatchInput({
+                         ...batchInput,
+                         productId: e.target.value,
+                         productName: pName,
+                         batchNo: existingBatch,
+                         designNo: prod?.designNo || '',
+                         shadeCode: prod?.shadeCode || '',
+                         location: prod?.location || '',
+                         mrp: prod?.mrp || 0,
+                         salePrice: prod?.sellingPrice || 0,
+                       });
                     }} 
                     className="erp-input w-full"
                  >
@@ -748,6 +777,30 @@ export default function NewpurchaseReturnPage() {
                       return item && <option key={pid} value={pid}>{item.productName}</option>;
                    })}
                  </select>
+              </div>
+              <div className="col-span-1">
+                 <label className="erp-label block mb-1">Batch No.</label>
+                 <input value={batchInput.batchNo} onChange={e => setBatchInput({...batchInput, batchNo: e.target.value})} className="erp-input w-full" placeholder="||||||" />
+              </div>
+              <div className="col-span-1">
+                 <label className="erp-label block mb-1">Shade / Dye Lot No.</label>
+                 <input value={batchInput.shadeNo || ''} onChange={e => setBatchInput({...batchInput, shadeNo: e.target.value})} className="erp-input w-full" placeholder="Lot-A1" />
+              </div>
+              <div className="col-span-1">
+                 <label className="erp-label block mb-1">Design No. (D.No.)</label>
+                 <input value={batchInput.designNo || ''} onChange={e => setBatchInput({...batchInput, designNo: e.target.value})} className="erp-input w-full" placeholder="D-1045" />
+              </div>
+              <div className="col-span-1">
+                 <label className="erp-label block mb-1">Colour / Shade Code</label>
+                 <input value={batchInput.shadeCode || ''} onChange={e => setBatchInput({...batchInput, shadeCode: e.target.value})} className="erp-input w-full" placeholder="Beige - 402" />
+              </div>
+              <div className="col-span-1">
+                 <label className="erp-label block mb-1">Rack</label>
+                 <input value={batchInput.rack || ''} onChange={e => setBatchInput({...batchInput, rack: e.target.value})} className="erp-input w-full" placeholder="Rack A-03" />
+              </div>
+              <div className="col-span-1">
+                 <label className="erp-label block mb-1">Location</label>
+                 <input value={batchInput.location || ''} onChange={e => setBatchInput({...batchInput, location: e.target.value})} className="erp-input w-full" placeholder="Godown 1" />
               </div>
               <div className="col-span-1">
                  <label className="erp-label block mb-1">M.R.P.</label>
@@ -771,23 +824,20 @@ export default function NewpurchaseReturnPage() {
                  </div>
               </div>
               <div className="col-span-1">
-                 <label className="erp-label block mb-1">Batch No.</label>
-                 <input value={batchInput.batchNo} onChange={e => setBatchInput({...batchInput, batchNo: e.target.value})} className="erp-input w-full" placeholder="||||||" />
-                 <div className="mt-1">
-                   {batchInput.expiryDate ? (
-                     <input type="date" value={batchInput.expiryDate} onChange={e => setBatchInput({...batchInput, expiryDate: e.target.value})} className="erp-input w-full text-[10px] p-0.5" />
-                   ) : (
-                     <button onClick={() => setBatchInput({...batchInput, expiryDate: new Date().toISOString().split('T')[0]})} className="w-full bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-[10px] py-1 rounded transition">Set Expiry Date</button>
-                   )}
-                 </div>
+                 <label className="erp-label block mb-1">Expiry Date</label>
+                 {batchInput.expiryDate ? (
+                   <input type="date" value={batchInput.expiryDate} onChange={e => setBatchInput({...batchInput, expiryDate: e.target.value})} className="erp-input w-full text-[10px] p-1" />
+                 ) : (
+                   <button type="button" onClick={() => setBatchInput({...batchInput, expiryDate: new Date().toISOString().split('T')[0]})} className="w-full bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-[10px] py-1.5 rounded transition">Set Expiry Date</button>
+                 )}
               </div>
-              <div className="col-span-1 flex gap-2 mb-[22px]">
-                 <button onClick={() => {
+              <div className="col-span-1 flex gap-2">
+                 <button type="button" onClick={() => {
                     if(!batchInput.productId || !batchInput.batchNo) { toast.error("Select item and enter Batch No"); return; }
                     setBatches([...batches.filter(b => !(b.productId === batchInput.productId && b.batchNo === batchInput.batchNo)), batchInput]);
-                    setBatchInput({productId: '', productName: '', batchNo: '', mrp: 0, salePrice: 0, minSalePrice: 0, expiryDate: ''});
-                 }} className="bg-slate-900 hover:bg-slate-800 text-white px-3 py-1 rounded text-xs flex items-center gap-1 transition"><Save className="w-3.5 h-3.5" /> Save</button>
-                 <button onClick={() => setBatchInput({productId: '', productName: '', batchNo: '', mrp: 0, salePrice: 0, minSalePrice: 0, expiryDate: ''})} className="bg-slate-900 hover:bg-slate-800 text-white px-3 py-1 rounded text-xs flex items-center gap-1 transition"><RotateCcw className="w-3.5 h-3.5" /> Reset</button>
+                    setBatchInput({ ...emptyBatchInput });
+                 }} className="bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 rounded text-xs flex items-center gap-1 transition"><Save className="w-3.5 h-3.5" /> Save</button>
+                 <button type="button" onClick={() => setBatchInput({ ...emptyBatchInput })} className="bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 rounded text-xs flex items-center gap-1 transition"><RotateCcw className="w-3.5 h-3.5" /> Reset</button>
               </div>
             </div>
 
@@ -805,6 +855,11 @@ export default function NewpurchaseReturnPage() {
                      <tr className="bg-[#F1F5F9] text-slate-700 text-[10px] uppercase">
                        <th className="p-2 border border-slate-200">Item Name</th>
                        <th className="p-2 border border-slate-200">Batch No</th>
+                       <th className="p-2 border border-slate-200">Shade / Dye Lot</th>
+                       <th className="p-2 border border-slate-200">Design No.</th>
+                       <th className="p-2 border border-slate-200">Colour / Shade</th>
+                       <th className="p-2 border border-slate-200">Rack</th>
+                       <th className="p-2 border border-slate-200">Location</th>
                        <th className="p-2 border border-slate-200">M.R.P.</th>
                        <th className="p-2 border border-slate-200">Sale Price</th>
                        <th className="p-2 border border-slate-200">Min. Sale Price</th>
@@ -817,6 +872,11 @@ export default function NewpurchaseReturnPage() {
                        <tr key={i} className="text-xs hover:bg-slate-50">
                          <td className="p-2 border border-slate-200 text-slate-800">{b.productName}</td>
                          <td className="p-2 border border-slate-200 font-medium text-slate-900">{b.batchNo}</td>
+                         <td className="p-2 border border-slate-200 text-slate-700">{b.shadeNo || '-'}</td>
+                         <td className="p-2 border border-slate-200 text-slate-700">{b.designNo || '-'}</td>
+                         <td className="p-2 border border-slate-200 text-slate-700">{b.shadeCode || '-'}</td>
+                         <td className="p-2 border border-slate-200 text-slate-700">{b.rack || '-'}</td>
+                         <td className="p-2 border border-slate-200 text-slate-700">{b.location || '-'}</td>
                          <td className="p-2 border border-slate-200">₹{(b.mrp || 0).toFixed(2)}</td>
                          <td className="p-2 border border-slate-200">₹{(b.salePrice || 0).toFixed(2)}</td>
                          <td className="p-2 border border-slate-200">₹{(b.minSalePrice || 0).toFixed(2)}</td>

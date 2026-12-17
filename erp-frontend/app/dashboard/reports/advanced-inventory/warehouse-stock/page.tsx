@@ -1,14 +1,19 @@
 'use client';
 import { useState } from 'react';
-import ReportLayout from '../../../../../components/reports/ReportLayout';
+import ReportLayout, { BATCH_REPORT_FILTERS } from '../../../../../components/reports/ReportLayout';
 import ReportHeader from '../../../../../components/reports/ReportHeader';
 import { reportsApi } from '../../../../../lib/erp-api';
 
 export default function Page() {
   const [summary, setSummary] = useState<any>(null);
 
-  const columns: any[] = [{ key: 'warehouse', label: 'Warehouse / Location' },
+  const columns: any[] = [{ key: 'warehouse', label: 'Location / Warehouse' },
+    { key: 'rack', label: 'Rack' },
     { key: 'item', label: 'Item' },
+    { key: 'batchNo', label: 'Batch No.' },
+    { key: 'shadeNo', label: 'Shade / Dye Lot' },
+    { key: 'designNo', label: 'Design No.' },
+    { key: 'shadeCode', label: 'Colour / Shade' },
     { key: 'quantity', label: 'Quantity', align: 'right' },
     { key: 'reserved', label: 'Reserved', align: 'right' },
     { key: 'available', label: 'Available', align: 'right' },
@@ -35,6 +40,7 @@ export default function Page() {
       category="Inventory"
       columns={columns}
       fetchData={fetchData}
+      filterFields={BATCH_REPORT_FILTERS}
       extraHeader={<ReportHeader summaryCards={summaryCards} />}
     />
   );

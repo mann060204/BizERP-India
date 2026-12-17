@@ -543,11 +543,13 @@ export default function NewSalesReturnPage() {
             <div className="grid grid-cols-10 gap-2">
               <div className="col-span-1">
                 <label className="erp-label">Batch No.</label>
-                {itemInput.productId && products.find(p => p._id === itemInput.productId)?.batches?.length ? (
+                {itemInput.productId && (products.find(p => p._id === itemInput.productId)?.availableBatches?.length || products.find(p => p._id === itemInput.productId)?.batches?.length) ? (
                   <select 
                     value={itemInput.batchNo}
                     onChange={e => {
-                       const selectedBatch = products.find(p => p._id === itemInput.productId)?.batches?.find((b: any) => b.batchNo === e.target.value);
+                       const prod = products.find(p => p._id === itemInput.productId);
+                       const list = prod?.availableBatches || prod?.batches || [];
+                       const selectedBatch = list.find((b: any) => b.batchNo === e.target.value);
                        if (selectedBatch) {
                          setItemInput({...itemInput, batchNo: e.target.value, rate: selectedBatch.salePrice, mrp: selectedBatch.mrp, selectedBaseRate: selectedBatch.salePrice});
                        } else {
@@ -557,8 +559,15 @@ export default function NewSalesReturnPage() {
                     className="erp-input w-full bg-slate-50"
                   >
                     <option value="">Select Batch</option>
-                    {products.find(p => p._id === itemInput.productId)?.batches?.map((b: any) => (
-                      <option key={b.batchNo} value={b.batchNo}>{b.batchNo} (Qty: {parseFloat((b.currentStock || 0).toFixed(2))})</option>
+                    {(products.find(p => p._id === itemInput.productId)?.availableBatches || products.find(p => p._id === itemInput.productId)?.batches || []).map((b: any) => (
+                      <option key={b.batchNo} value={b.batchNo}>
+                        {b.batchNo} (Qty: {parseFloat((b.currentStock || 0).toFixed(2))}
+                        {b.shadeNo ? ` • Shade:${b.shadeNo}` : ''}
+                        {b.designNo ? ` • D:${b.designNo}` : ''}
+                        {b.shadeCode ? ` • ${b.shadeCode}` : ''}
+                        {b.rack ? ` • Rack:${b.rack}` : ''}
+                        {b.location ? ` • ${b.location}` : ''})
+                      </option>
                     ))}
                   </select>
                 ) : (

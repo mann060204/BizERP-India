@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import ReportLayout from '../../../../../components/reports/ReportLayout';
+import ReportLayout, { BATCH_REPORT_FILTERS } from '../../../../../components/reports/ReportLayout';
 import InventoryReportHeader from '../../../../../components/reports/InventoryReportHeader';
 import { reportsApi } from '../../../../../lib/erp-api';
 
@@ -11,8 +11,12 @@ export default function Page() {
     { key: 'itemCode', label: 'Code' },
     { key: 'name', label: 'Item Name' },
     { key: 'category', label: 'Category' },
+    { key: 'batchNo', label: 'Batch No.' },
+    { key: 'shadeNo', label: 'Shade / Dye Lot' },
     { key: 'designNo', label: 'Design No.' },
-    { key: 'shadeCode', label: 'Shade / Colour' },
+    { key: 'shadeCode', label: 'Colour / Shade' },
+    { key: 'rack', label: 'Rack' },
+    { key: 'location', label: 'Location' },
     { key: 'materialType', label: 'Material' },
     { key: 'fabricWidth', label: 'Width' },
     { key: 'supplierMillName', label: 'Supplier / Mill' },
@@ -47,6 +51,7 @@ export default function Page() {
       category="Inventory"
       columns={columns}
       fetchData={fetchData}
+      filterFields={BATCH_REPORT_FILTERS}
       extraHeader={<InventoryReportHeader summaryCards={summaryCards} />}
     />
   );

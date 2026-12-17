@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import ReportLayout from '../../../../../components/reports/ReportLayout';
+import ReportLayout, { BATCH_REPORT_FILTERS } from '../../../../../components/reports/ReportLayout';
 import InventoryReportHeader from '../../../../../components/reports/InventoryReportHeader';
 import { reportsApi } from '../../../../../lib/erp-api';
 
@@ -8,13 +8,17 @@ export default function Page() {
   const [summary, setSummary] = useState<any>(null);
 
   const columns: any[] = [
-    { key: 'serialNumber', label: 'Serial Number' },
+    { key: 'serialNumber', label: 'Batch / Serial No.' },
     { key: 'itemName', label: 'Item Name' },
-    { key: 'warehouse', label: 'Warehouse' },
+    { key: 'shadeNo', label: 'Shade / Dye Lot' },
+    { key: 'designNo', label: 'Design No.' },
+    { key: 'shadeCode', label: 'Colour / Shade Code' },
+    { key: 'rack', label: 'Rack' },
+    { key: 'location', label: 'Location' },
+    { key: 'currentStock', label: 'Stock', align: 'right', format: (v: any) => typeof v === 'number' ? Number(v.toFixed(3)) : v },
     { key: 'status', label: 'Status' },
-    { key: 'purchaseDate', label: 'Purchase Date', format: (v: any) => v ? new Date(v).toLocaleDateString() : '-' },
-    { key: 'warrantyExpiry', label: 'Warranty Expiry', format: (v: any) => v && v !== '-' ? new Date(v).toLocaleDateString() : '-' },
-    { key: 'customerAssigned', label: 'Customer Assigned' },
+    { key: 'purchaseDate', label: 'Added Date', format: (v: any) => v ? new Date(v).toLocaleDateString() : '-' },
+    { key: 'warrantyExpiry', label: 'Expiry Date', format: (v: any) => v && v !== '-' ? new Date(v).toLocaleDateString() : '-' },
   ];
 
   const fetchData = async () => {
@@ -40,6 +44,7 @@ export default function Page() {
       category="Inventory"
       columns={columns}
       fetchData={fetchData}
+      filterFields={BATCH_REPORT_FILTERS}
       extraHeader={<InventoryReportHeader summaryCards={summaryCards} />}
     />
   );

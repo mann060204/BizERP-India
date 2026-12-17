@@ -603,9 +603,11 @@ export default function NewPurchasePage() {
                    unit: l.unit || prod?.unit || 'Nos',
                    batchNo: l.batchNo || '',
                    shadeNo: '',
+                   designNo: (prod as any)?.designNo || '',
+                   shadeCode: (prod as any)?.shadeCode || '',
                    manufacturingDate: billDate || new Date().toISOString().split('T')[0],
                    expiryDate: '',
-                   supplierName: supplierSnapshot?.name || supplierSearch || '',
+                   supplierName: supplierName || '',
                    quantity: l.quantity || 0,
                    originalQty: l.quantity || 0,
                    purchaseRate: l.rate || prod?.purchasePrice || 0,
@@ -614,6 +616,7 @@ export default function NewPurchasePage() {
                    salePrice3: (prod as any)?.sellingPrice3 || 0,
                    minSalePrice: (prod as any)?.minSalePrice || 0,
                    mrp: l.mrp || prod?.mrp || 0,
+                   rack: '',
                    location: (prod as any)?.location || '',
                  };
                });
@@ -757,8 +760,15 @@ export default function NewPurchasePage() {
                 <label className="erp-label block mb-1">Batch No.</label>
                 <input list="batch-list" value={itemInput.batchNo} onChange={e => setItemInput({...itemInput, batchNo: e.target.value})} className="erp-input w-full" placeholder="||||||" />
                 <datalist id="batch-list">
-                  {itemInput.productId && products.find(p => p._id === itemInput.productId)?.batches?.map((b: any) => (
-                    <option key={b.batchNo} value={b.batchNo}>{b.batchNo} (Qty: {parseFloat((b.currentStock || 0).toFixed(2))})</option>
+                  {itemInput.productId && ((products.find(p => p._id === itemInput.productId) as any)?.availableBatches || products.find(p => p._id === itemInput.productId)?.batches || []).map((b: any) => (
+                    <option key={b.batchNo} value={b.batchNo}>
+                      {b.batchNo} (Qty: {parseFloat((b.currentStock || 0).toFixed(2))}
+                      {b.shadeNo ? ` • Shade:${b.shadeNo}` : ''}
+                      {b.designNo ? ` • D:${b.designNo}` : ''}
+                      {b.shadeCode ? ` • ${b.shadeCode}` : ''}
+                      {b.rack ? ` • Rack:${b.rack}` : ''}
+                      {b.location ? ` • ${b.location}` : ''})
+                    </option>
                   ))}
                 </datalist>
               </div>

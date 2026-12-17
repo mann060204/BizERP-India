@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import ReportLayout from '../../../../../components/reports/ReportLayout';
+import ReportLayout, { BATCH_REPORT_FILTERS } from '../../../../../components/reports/ReportLayout';
 import InventoryReportHeader from '../../../../../components/reports/InventoryReportHeader';
 import { reportsApi } from '../../../../../lib/erp-api';
 
@@ -10,7 +10,12 @@ export default function Page() {
   const columns: any[] = [
     { key: 'adjustmentDate', label: 'Adjustment Date', format: (v: any) => v ? new Date(v).toLocaleDateString() : '-' },
     { key: 'itemName', label: 'Item Name' },
-    { key: 'warehouse', label: 'Warehouse' },
+    { key: 'batchNo', label: 'Batch No.' },
+    { key: 'shadeNo', label: 'Shade / Dye Lot' },
+    { key: 'designNo', label: 'Design No.' },
+    { key: 'shadeCode', label: 'Colour / Shade' },
+    { key: 'rack', label: 'Rack' },
+    { key: 'location', label: 'Location' },
     { key: 'previousQuantity', label: 'Prev Qty', align: 'center' },
     { key: 'adjustedQuantity', label: 'Adjusted Qty', align: 'center' },
     { key: 'difference', label: 'Difference', align: 'center' },
@@ -41,6 +46,7 @@ export default function Page() {
       category="Inventory"
       columns={columns}
       fetchData={fetchData}
+      filterFields={BATCH_REPORT_FILTERS}
       extraHeader={<InventoryReportHeader summaryCards={summaryCards} />}
     />
   );

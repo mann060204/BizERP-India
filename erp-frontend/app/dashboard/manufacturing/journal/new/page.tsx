@@ -16,6 +16,12 @@ export default function DirectManufacturingJournal() {
   const [selectedBomId, setSelectedBomId] = useState('');
   const [bom, setBom] = useState<any>(null);
   const [qtyToProduce, setQtyToProduce] = useState(1);
+  const [batchNoGenerated, setBatchNoGenerated] = useState('');
+  const [batchShadeNo, setBatchShadeNo] = useState('');
+  const [batchDesignNo, setBatchDesignNo] = useState('');
+  const [batchShadeCode, setBatchShadeCode] = useState('');
+  const [batchRack, setBatchRack] = useState('');
+  const [batchLocation, setBatchLocation] = useState('');
 
   const [rawMaterials, setRawMaterials] = useState<any[]>([]);
   const [scrapItems, setScrapItems] = useState<any[]>([]);
@@ -88,6 +94,12 @@ export default function DirectManufacturingJournal() {
         productId: bom.productId,
         productName: bom.productName,
         quantityToProduce: qtyToProduce,
+        batchNoGenerated: batchNoGenerated.trim() || undefined,
+        batchShadeNo: batchShadeNo.trim() || undefined,
+        batchDesignNo: batchDesignNo.trim() || undefined,
+        batchShadeCode: batchShadeCode.trim() || undefined,
+        batchRack: batchRack.trim() || undefined,
+        batchLocation: batchLocation.trim() || undefined,
         rawMaterials: rawMaterials,
         scrapItems: scrapItems,
         actualLaborCost: laborCost,
@@ -161,12 +173,36 @@ export default function DirectManufacturingJournal() {
                 />
               </div>
               <div>
-                <label className="erp-label">Batch No. (Auto)</label>
-                <input className="erp-input w-full bg-slate-50" value="MFG-Auto" disabled />
+                <label className="erp-label">Batch No.</label>
+                <input
+                  className="erp-input w-full"
+                  placeholder="Optional FG Batch No."
+                  value={batchNoGenerated}
+                  onChange={e => setBatchNoGenerated(e.target.value)}
+                />
               </div>
               <div>
                 <label className="erp-label">Date</label>
                 <input type="date" className="erp-input w-full" defaultValue={new Date().toISOString().split('T')[0]} />
+              </div>
+              <div>
+                <label className="erp-label">Shade / Dye Lot No.</label>
+                <input className="erp-input w-full" placeholder="e.g. Lot-A1" value={batchShadeNo} onChange={e => setBatchShadeNo(e.target.value)} />
+              </div>
+              <div>
+                <label className="erp-label">Design No. (D.No.)</label>
+                <input className="erp-input w-full" placeholder="e.g. D-1045" value={batchDesignNo} onChange={e => setBatchDesignNo(e.target.value)} />
+              </div>
+              <div>
+                <label className="erp-label">Colour / Shade Code</label>
+                <input className="erp-input w-full" placeholder="e.g. Beige - 402" value={batchShadeCode} onChange={e => setBatchShadeCode(e.target.value)} />
+              </div>
+              <div>
+                <label className="erp-label">Rack / Location</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input className="erp-input w-full" placeholder="Rack" value={batchRack} onChange={e => setBatchRack(e.target.value)} />
+                  <input className="erp-input w-full" placeholder="Location" value={batchLocation} onChange={e => setBatchLocation(e.target.value)} />
+                </div>
               </div>
             </div>
           </div>

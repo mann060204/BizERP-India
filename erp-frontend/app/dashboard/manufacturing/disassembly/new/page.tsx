@@ -132,13 +132,20 @@ export default function ReverseManufacturingJournal() {
                   ))}
                 </select>
               </div>
-              {selectedProduct?.hasBatches && (
+              {(selectedProduct?.availableBatches?.length > 0 || selectedProduct?.batches?.length > 0) && (
                 <div>
                   <label className="erp-label">Batch No (Optional)</label>
                   <select className="erp-input w-full" value={selectedBatchNo} onChange={e => setSelectedBatchNo(e.target.value)}>
                     <option value="">Any Batch</option>
-                    {selectedProduct.batches?.map((b: any) => (
-                      <option key={b.batchNo} value={b.batchNo}>{b.batchNo} (Qty: {parseFloat((b.currentStock || 0).toFixed(2))})</option>
+                    {(selectedProduct.availableBatches || selectedProduct.batches || []).map((b: any) => (
+                      <option key={b.batchNo} value={b.batchNo}>
+                        {b.batchNo} (Qty: {parseFloat((b.currentStock || 0).toFixed(2))}
+                        {b.shadeNo ? ` • Shade:${b.shadeNo}` : ''}
+                        {b.designNo ? ` • D:${b.designNo}` : ''}
+                        {b.shadeCode ? ` • ${b.shadeCode}` : ''}
+                        {b.rack ? ` • Rack:${b.rack}` : ''}
+                        {b.location ? ` • ${b.location}` : ''})
+                      </option>
                     ))}
                   </select>
                 </div>

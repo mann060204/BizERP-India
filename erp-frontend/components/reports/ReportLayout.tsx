@@ -30,6 +30,21 @@ type ReportCategory =
   | 'Analytics'
   | 'Management';
 
+export interface ReportFilterField {
+  key: string;
+  label: string;
+  placeholder?: string;
+}
+
+export const BATCH_REPORT_FILTERS: ReportFilterField[] = [
+  { key: 'batchNo', label: 'Batch No.', placeholder: 'Batch...' },
+  { key: 'shadeNo', label: 'Shade / Dye Lot', placeholder: 'Shade lot...' },
+  { key: 'designNo', label: 'Design No.', placeholder: 'D.No...' },
+  { key: 'shadeCode', label: 'Colour / Shade', placeholder: 'Colour...' },
+  { key: 'rack', label: 'Rack', placeholder: 'Rack...' },
+  { key: 'location', label: 'Location', placeholder: 'Location...' },
+];
+
 interface ReportLayoutProps {
   title: string;
   subtitle: string;
@@ -37,6 +52,7 @@ interface ReportLayoutProps {
   fetchData: () => Promise<any[]>;
   category?: ReportCategory;
   extraHeader?: React.ReactNode;
+  filterFields?: ReportFilterField[];
 }
 
 const DATE_CANDIDATE_KEYS = [
@@ -88,6 +104,7 @@ export default function ReportLayout({
   fetchData,
   category = 'Accounts',
   extraHeader,
+  filterFields,
 }: ReportLayoutProps) {
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -95,6 +112,7 @@ export default function ReportLayout({
   const [search, setSearch] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [fieldFilters, setFieldFilters] = useState<Record<string, string>>({});
   const [showChart, setShowChart] = useState(false);
 
   const fetchRef = useRef(fetchData);
@@ -127,10 +145,27 @@ export default function ReportLayout({
     loadData();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const fieldSuggestions = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    if (!filterFields?.length) return map;
+    for (const f of filterFields) {
+      const vals = Array.from(
+        new Set(
+          data
+            .map((r) => String(r?.[f.key] ?? '').trim())
+            .filter((v) => v && v !== '-')
+        )
+      ).sort((a, b) => a.localeCompare(b));
+      map[f.key] = vals.slice(0, 100);
+    }
+    return map;
+  }, [data, filterFields]);
+
   const filteredData = useMemo(() => {
     const q = search.trim().toLowerCase();
     const fromBound = fromDate ? new Date(`${fromDate}T00:00:00`) : null;
     const toBound = toDate ? new Date(`${toDate}T23:59:59.999`) : null;
+    const activeFieldFilters = Object.entries(fieldFilters).filter(([, v]) => v.trim() !== '');
 
     return data.filter((item) => {
       if (fromBound || toBound) {
@@ -139,6 +174,11 @@ export default function ReportLayout({
           if (fromBound && d < fromBound) return false;
           if (toBound && d > toBound) return false;
         }
+      }
+
+      for (const [k, fv] of activeFieldFilters) {
+        const cellVal = String(item?.[k] ?? '').toLowerCase();
+        if (!cellVal.includes(fv.trim().toLowerCase())) return false;
       }
 
       if (!q) return true;
@@ -156,7 +196,7 @@ export default function ReportLayout({
         return false;
       });
     });
-  }, [data, columns, search, fromDate, toDate]);
+  }, [data, columns, search, fromDate, toDate, fieldFilters]);
 
   // Identify chartable label + numeric metric columns for optional minimal chart
   const chartMeta = useMemo(() => {
@@ -230,55 +270,98 @@ export default function ReportLayout({
       loading={loading}
       summaryCards={extraHeader}
       filters={
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-          <div className="md:col-span-2">
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">From Date</label>
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
-            />
-          </div>
-
-          <div className="md:col-span-2">
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">To Date</label>
-            <input
-              type="date"
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
-            />
-          </div>
-
-          <div className={chartMeta ? 'md:col-span-6' : 'md:col-span-8'}>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Search</label>
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+            <div className="md:col-span-2">
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">From Date</label>
               <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search any column in this report..."
-                className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+                type="date"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
               />
             </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">To Date</label>
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div className={chartMeta ? 'md:col-span-6' : 'md:col-span-8'}>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Search</label>
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search any column in this report..."
+                  className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+            </div>
+
+            {chartMeta && (
+              <div className="md:col-span-2 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowChart((v) => !v)}
+                  className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border transition ${
+                    showChart
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <BarChart2 className="w-3.5 h-3.5" />
+                  {showChart ? 'Hide Graph' : 'Show Graph'}
+                </button>
+              </div>
+            )}
           </div>
 
-          {chartMeta && (
-            <div className="md:col-span-2 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowChart((v) => !v)}
-                className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border transition ${
-                  showChart
-                    ? 'bg-indigo-600 text-white border-indigo-600'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                <BarChart2 className="w-3.5 h-3.5" />
-                {showChart ? 'Hide Graph' : 'Show Graph'}
-              </button>
+          {filterFields && filterFields.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2 pt-2 border-t border-slate-100 items-end">
+              {filterFields.map((f) => {
+                const listId = `rf-${f.key}`;
+                return (
+                  <div key={f.key}>
+                    <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
+                      {f.label}
+                    </label>
+                    <input
+                      list={listId}
+                      type="text"
+                      value={fieldFilters[f.key] || ''}
+                      onChange={(e) =>
+                        setFieldFilters((prev) => ({ ...prev, [f.key]: e.target.value }))
+                      }
+                      placeholder={f.placeholder || `Filter ${f.label}...`}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-900 bg-white focus:outline-none focus:border-indigo-500"
+                    />
+                    <datalist id={listId}>
+                      {(fieldSuggestions[f.key] || []).map((opt) => (
+                        <option key={opt} value={opt} />
+                      ))}
+                    </datalist>
+                  </div>
+                );
+              })}
+              {Object.values(fieldFilters).some((v) => v.trim() !== '') && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setFieldFilters({})}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700"
+                  >
+                    Clear Filters
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

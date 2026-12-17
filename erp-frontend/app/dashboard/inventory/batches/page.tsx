@@ -5,11 +5,15 @@ import { inventoryApi, productsApi } from '../../../../lib/erp-api';
 import { Search, Loader2, Package, Calendar, Hash, DollarSign, Edit2, X, Save, Tag, Trash2, AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
 
-interface Product { _id: string; name: string; sku?: string; unit: string; }
+interface Product { _id: string; name: string; sku?: string; unit: string; designNo?: string; shadeCode?: string; location?: string; sellingPrice?: number; sellingPrice2?: number; sellingPrice3?: number; mrp?: number; }
 interface BatchItem {
   _id: string;
   productId: any;
   batchNo: string;
+  shadeNo?: string;
+  designNo?: string;
+  shadeCode?: string;
+  rack?: string;
   currentStock: number;
   salePrice: number;
   salePrice2?: number;
@@ -22,6 +26,25 @@ interface BatchItem {
   createdAt: string;
 }
 
+const emptyAddForm = {
+  productId: '',
+  productName: '',
+  batchNo: '',
+  shadeNo: '',
+  designNo: '',
+  shadeCode: '',
+  rack: '',
+  location: '',
+  quantity: 1,
+  salePrice: 0,
+  salePrice2: 0,
+  salePrice3: 0,
+  mrp: 0,
+  box: '',
+  manufacturingDate: '',
+  expiryDate: '',
+};
+
 export default function BatchNumbersPage() {
   // ─── Products ───────────────────────────────────────────────────
   const [products, setProducts] = useState<Product[]>([]);
@@ -29,19 +52,7 @@ export default function BatchNumbersPage() {
   const [showProductDropdown, setShowProductDropdown] = useState(false);
 
   // ─── Form (Add) ─────────────────────────────────────────────────
-  const [form, setForm] = useState({
-    productId: '',
-    productName: '',
-    batchNo: '',
-    quantity: 1,
-    salePrice: 0,
-    salePrice2: 0,
-    salePrice3: 0,
-    box: '',
-    location: '',
-    manufacturingDate: '',
-    expiryDate: '',
-  });
+  const [form, setForm] = useState({ ...emptyAddForm });
   const [saving, setSaving] = useState(false);
 
   // ─── Existing Batches ───────────────────────────────────────────
@@ -54,6 +65,10 @@ export default function BatchNumbersPage() {
   const [editingBatch, setEditingBatch] = useState<BatchItem | null>(null);
   const [editForm, setEditForm] = useState({
     batchNo: '',
+    shadeNo: '',
+    designNo: '',
+    shadeCode: '',
+    rack: '',
     salePrice: 0,
     salePrice2: 0,
     salePrice3: 0,
@@ -100,7 +115,18 @@ export default function BatchNumbersPage() {
   ).slice(0, 10);
 
   const selectProduct = (p: Product) => {
-    setForm({ ...form, productId: p._id, productName: p.name });
+    setForm({
+      ...form,
+      productId: p._id,
+      productName: p.name,
+      designNo: p.designNo || '',
+      shadeCode: p.shadeCode || '',
+      location: p.location || '',
+      salePrice: p.sellingPrice || 0,
+      salePrice2: p.sellingPrice2 || 0,
+      salePrice3: p.sellingPrice3 || 0,
+      mrp: p.mrp || 0,
+    });
     setProductSearch(p.name);
     setShowProductDropdown(false);
   };
@@ -113,7 +139,7 @@ export default function BatchNumbersPage() {
     try {
       await inventoryApi.saveBatch(form);
       toast.success('Batch saved successfully');
-      setForm({ productId: '', productName: '', batchNo: '', quantity: 1, salePrice: 0, salePrice2: 0, salePrice3: 0, box: '', location: '', manufacturingDate: '', expiryDate: '' });
+      setForm({ ...emptyAddForm });
       setProductSearch('');
       fetchBatches();
     } catch (e: any) {
@@ -126,12 +152,16 @@ export default function BatchNumbersPage() {
     setEditingBatch(b);
     setEditForm({
       batchNo: b.batchNo,
+      shadeNo: b.shadeNo || '',
+      designNo: b.designNo || b.productId?.designNo || '',
+      shadeCode: b.shadeCode || b.productId?.shadeCode || '',
+      rack: b.rack || '',
       salePrice: b.salePrice || 0,
       salePrice2: b.salePrice2 || 0,
       salePrice3: b.salePrice3 || 0,
       mrp: b.mrp || 0,
       box: b.box || '',
-      location: b.location || '',
+      location: b.location || b.productId?.location || '',
       manufacturingDate: b.manufacturingDate ? new Date(b.manufacturingDate).toISOString().split('T')[0] : '',
       expiryDate: b.expiryDate ? new Date(b.expiryDate).toISOString().split('T')[0] : '',
     });
@@ -179,9 +209,9 @@ export default function BatchNumbersPage() {
             <h2 className="text-sm font-bold text-blue-700 uppercase tracking-wider">Add Batch Number</h2>
           </div>
 
-          <div className="p-5">
-            {/* Form Row */}
-            <div className="grid grid-cols-1 md:grid-cols-7 gap-3 items-end">
+          <div className="p-5 space-y-3">
+            {/* Row 1: Core Item & Batch */}
+            <div className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
 
               {/* Item Name */}
               <div className="md:col-span-2 relative">
@@ -211,13 +241,56 @@ export default function BatchNumbersPage() {
 
               {/* Batch No */}
               <div>
-                <label className="block text-xs font-medium text-slate-500 mb-1">Batch No.</label>
+                <label className="block text-xs font-medium text-slate-500 mb-1">Batch No. *</label>
                 <div className="relative">
                   <Hash className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                   <input value={form.batchNo} onChange={e => setForm({ ...form, batchNo: e.target.value })}
                     className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition"
                     placeholder="e.g. B001" />
                 </div>
+              </div>
+
+              {/* Shade / Dye Lot No. */}
+              <div>
+                <label className="block text-xs font-medium text-slate-500 mb-1">Shade / Dye Lot No.</label>
+                <input value={form.shadeNo} onChange={e => setForm({ ...form, shadeNo: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition"
+                  placeholder="e.g. Lot-A1" />
+              </div>
+
+              {/* Design No. (D.No.) */}
+              <div>
+                <label className="block text-xs font-medium text-slate-500 mb-1">Design No. (D.No.)</label>
+                <input value={form.designNo} onChange={e => setForm({ ...form, designNo: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition"
+                  placeholder="e.g. D-1045" />
+              </div>
+
+              {/* Colour / Shade Code */}
+              <div>
+                <label className="block text-xs font-medium text-slate-500 mb-1">Colour / Shade Code</label>
+                <input value={form.shadeCode} onChange={e => setForm({ ...form, shadeCode: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition"
+                  placeholder="e.g. Beige - 402" />
+              </div>
+            </div>
+
+            {/* Row 2: Rack, Location, Qty, Price, Dates, Save */}
+            <div className="grid grid-cols-1 md:grid-cols-7 gap-3 items-end">
+              {/* Rack */}
+              <div>
+                <label className="block text-xs font-medium text-slate-500 mb-1">Rack</label>
+                <input value={form.rack} onChange={e => setForm({ ...form, rack: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition"
+                  placeholder="e.g. Rack A-03" />
+              </div>
+
+              {/* Location */}
+              <div>
+                <label className="block text-xs font-medium text-slate-500 mb-1">Location</label>
+                <input value={form.location} onChange={e => setForm({ ...form, location: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition"
+                  placeholder="e.g. Godown 1" />
               </div>
 
               {/* Quantity */}
@@ -244,8 +317,8 @@ export default function BatchNumbersPage() {
                   className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition" />
               </div>
 
-              {/* Expiry Date */}
-              <div className="flex gap-2 items-end">
+              {/* Expiry Date + Save */}
+              <div className="md:col-span-2 flex gap-2 items-end">
                 <div className="flex-1">
                   <label className="block text-xs font-medium text-slate-500 mb-1">Expiry Date</label>
                   <input type="date" value={form.expiryDate} onChange={e => setForm({ ...form, expiryDate: e.target.value })}
@@ -263,12 +336,12 @@ export default function BatchNumbersPage() {
 
         {/* ─── EXISTING BATCH NUMBERS TABLE ────────────────────────── */}
         <div className="glass rounded-2xl overflow-hidden">
-          <div className="px-6 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+          <div className="px-6 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
             <h2 className="text-sm font-bold text-slate-600 uppercase tracking-wider">Existing Batch Number(s)</h2>
-            <div className="relative max-w-xs">
+            <div className="relative w-full max-w-sm">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input value={batchSearch} onChange={e => setBatchSearch(e.target.value)}
-                placeholder="Search batches..."
+                placeholder="Search item, batch, shade, design, colour, rack, location..."
                 className="w-full pl-9 pr-3 py-2 rounded-lg bg-white border border-slate-200 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-400 text-xs transition" />
             </div>
           </div>
@@ -288,8 +361,8 @@ export default function BatchNumbersPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-slate-200">
-                      {['#', 'Item Name', 'Batch No.', 'Stock', 'Sale Price', 'MRP', 'Mfg Date', 'Expiry Date', 'Added On', 'Actions'].map(h => (
-                        <th key={h} className="text-left px-5 py-3 text-slate-500 font-medium text-xs uppercase tracking-wider">{h}</th>
+                      {['#', 'Item Name', 'Batch No.', 'Shade / Dye Lot No.', 'Design No.', 'Colour / Shade Code', 'Rack', 'Location', 'Stock', 'Sale Price', 'MRP', 'Mfg Date', 'Expiry Date', 'Added On', 'Actions'].map(h => (
+                        <th key={h} className="text-left px-4 py-3 text-slate-500 font-medium text-xs uppercase tracking-wider whitespace-nowrap">{h}</th>
                       ))}
                     </tr>
                   </thead>
@@ -298,22 +371,27 @@ export default function BatchNumbersPage() {
                       const isExpired = b.expiryDate && new Date(b.expiryDate) < new Date();
                       return (
                         <tr key={b._id} className="hover:bg-blue-50/50 transition-colors group">
-                          <td className="px-5 py-3 text-slate-400 text-xs">{i + 1}</td>
-                          <td className="px-5 py-3 text-slate-900 font-medium">{b.productId?.name || '—'}</td>
-                          <td className="px-5 py-3">
+                          <td className="px-4 py-3 text-slate-400 text-xs">{i + 1}</td>
+                          <td className="px-4 py-3 text-slate-900 font-medium whitespace-nowrap">{b.productId?.name || '—'}</td>
+                          <td className="px-4 py-3 whitespace-nowrap">
                             <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-xs font-semibold border border-blue-200">
                               {b.batchNo}
                             </span>
                           </td>
-                          <td className={`px-5 py-3 font-semibold ${b.currentStock <= 0 ? 'text-red-500' : 'text-slate-900'}`}>
+                          <td className="px-4 py-3 text-slate-700 text-xs whitespace-nowrap">{b.shadeNo || '—'}</td>
+                          <td className="px-4 py-3 text-slate-700 text-xs whitespace-nowrap">{b.designNo || b.productId?.designNo || '—'}</td>
+                          <td className="px-4 py-3 text-slate-700 text-xs whitespace-nowrap">{b.shadeCode || b.productId?.shadeCode || '—'}</td>
+                          <td className="px-4 py-3 text-slate-700 text-xs whitespace-nowrap">{b.rack || '—'}</td>
+                          <td className="px-4 py-3 text-slate-700 text-xs whitespace-nowrap">{b.location || b.productId?.location || '—'}</td>
+                          <td className={`px-4 py-3 font-semibold whitespace-nowrap ${b.currentStock <= 0 ? 'text-red-500' : 'text-slate-900'}`}>
                             {parseFloat((b.currentStock || 0).toFixed(2))} {b.productId?.unit || ''}
                           </td>
-                          <td className="px-5 py-3 text-slate-700">₹{(b.salePrice || 0).toFixed(2)}</td>
-                          <td className="px-5 py-3 text-slate-700">₹{(b.mrp || 0).toFixed(2)}</td>
-                          <td className="px-5 py-3 text-slate-600 text-xs">
+                          <td className="px-4 py-3 text-slate-700 whitespace-nowrap">₹{(b.salePrice || 0).toFixed(2)}</td>
+                          <td className="px-4 py-3 text-slate-700 whitespace-nowrap">₹{(b.mrp || 0).toFixed(2)}</td>
+                          <td className="px-4 py-3 text-slate-600 text-xs whitespace-nowrap">
                             {b.manufacturingDate ? new Date(b.manufacturingDate).toLocaleDateString('en-IN') : '—'}
                           </td>
-                          <td className="px-5 py-3 text-xs">
+                          <td className="px-4 py-3 text-xs whitespace-nowrap">
                             {b.expiryDate ? (
                               <span className={`font-medium ${isExpired ? 'text-red-600' : 'text-slate-600'}`}>
                                 {new Date(b.expiryDate).toLocaleDateString('en-IN')}
@@ -321,10 +399,10 @@ export default function BatchNumbersPage() {
                               </span>
                             ) : '—'}
                           </td>
-                          <td className="px-5 py-3 text-slate-500 text-xs">
+                          <td className="px-4 py-3 text-slate-500 text-xs whitespace-nowrap">
                             {new Date(b.createdAt).toLocaleDateString('en-IN')}
                           </td>
-                          <td className="px-5 py-3">
+                          <td className="px-4 py-3 whitespace-nowrap">
                             <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
                               <button
                                 onClick={() => openEdit(b)}
@@ -462,8 +540,42 @@ export default function BatchNumbersPage() {
                 </div>
               </div>
               
-              {/* Box and Location */}
-              <div className="grid grid-cols-2 gap-4">
+              {/* Shade / Dye Lot No., Design No., Colour / Shade Code */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Shade / Dye Lot</label>
+                  <input
+                    type="text"
+                    value={editForm.shadeNo}
+                    onChange={e => setEditForm({ ...editForm, shadeNo: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-900 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition"
+                    placeholder="e.g. Lot-A1"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Design No. (D.No.)</label>
+                  <input
+                    type="text"
+                    value={editForm.designNo}
+                    onChange={e => setEditForm({ ...editForm, designNo: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-900 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition"
+                    placeholder="e.g. D-1045"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Colour / Shade Code</label>
+                  <input
+                    type="text"
+                    value={editForm.shadeCode}
+                    onChange={e => setEditForm({ ...editForm, shadeCode: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-900 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition"
+                    placeholder="e.g. Beige - 402"
+                  />
+                </div>
+              </div>
+
+              {/* Box, Rack and Location */}
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Box</label>
                   <input
@@ -475,13 +587,23 @@ export default function BatchNumbersPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Location/Godown</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Rack</label>
+                  <input
+                    type="text"
+                    value={editForm.rack}
+                    onChange={e => setEditForm({ ...editForm, rack: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-900 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition"
+                    placeholder="e.g. Rack 12"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Location</label>
                   <input
                     type="text"
                     value={editForm.location}
                     onChange={e => setEditForm({ ...editForm, location: e.target.value })}
                     className="w-full px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-900 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition"
-                    placeholder="e.g. Rack 12"
+                    placeholder="e.g. Godown 1"
                   />
                 </div>
               </div>

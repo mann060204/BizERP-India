@@ -11,6 +11,9 @@ interface BatchInfo {
   salePrice2?: number;
   salePrice3?: number;
   shadeNo?: string;
+  designNo?: string;
+  shadeCode?: string;
+  rack?: string;
   location?: string;
   currentStock: number; // In stock unit
   manufacturingDate?: string;
@@ -131,7 +134,7 @@ export default function ManualBatchSelectModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-3xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-5xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="flex justify-between items-center p-4 border-b border-slate-200 bg-slate-50">
           <h2 className="text-lg font-bold text-slate-800">Select Batches for {productName}</h2>
@@ -166,6 +169,10 @@ export default function ManualBatchSelectModal({
               <thead>
                 <tr className="bg-slate-100 text-xs uppercase text-slate-600">
                   <th className="p-2 border border-slate-200">Batch / Lot No</th>
+                  <th className="p-2 border border-slate-200">Shade / Dye Lot</th>
+                  <th className="p-2 border border-slate-200">Design No.</th>
+                  <th className="p-2 border border-slate-200">Colour / Shade</th>
+                  <th className="p-2 border border-slate-200">Rack / Location</th>
                   <th className="p-2 border border-slate-200 text-center">In Stock ({unit})</th>
                   <th className="p-2 border border-slate-200 text-center">Mfg / Expiry</th>
                   <th className="p-2 border border-slate-200 text-right">M.R.P.</th>
@@ -179,15 +186,18 @@ export default function ManualBatchSelectModal({
                   const maxStockInSelectedUnit = getAvailableStockInSelectedUnit(b);
                   const isOver = entered > maxStockInSelectedUnit;
                   const activeTier = tierSelections[b.batchNo] || defaultPriceTier;
+                  const bDesignNo = b.designNo || item?.designNo || '-';
+                  const bShadeCode = b.shadeCode || item?.shadeCode || '-';
+                  const bLoc = b.location || item?.location || '-';
                   return (
                     <tr key={b.batchNo} className="text-sm hover:bg-slate-50">
-                      <td className="p-2 border border-slate-200 font-medium">
-                        <div>{b.batchNo}</div>
-                        {(b.shadeNo || b.location) && (
-                          <div className="text-[10px] text-slate-500 font-normal">
-                            {[b.shadeNo, b.location].filter(Boolean).join(' • ')}
-                          </div>
-                        )}
+                      <td className="p-2 border border-slate-200 font-medium">{b.batchNo}</td>
+                      <td className="p-2 border border-slate-200 text-xs text-slate-700">{b.shadeNo || '-'}</td>
+                      <td className="p-2 border border-slate-200 text-xs text-slate-700">{bDesignNo}</td>
+                      <td className="p-2 border border-slate-200 text-xs text-slate-700">{bShadeCode}</td>
+                      <td className="p-2 border border-slate-200 text-xs text-slate-700">
+                        <div>{b.rack || '-'}</div>
+                        <div className="text-[10px] text-slate-500">{bLoc}</div>
                       </td>
                       <td className="p-2 border border-slate-200 text-center font-bold text-slate-700">{maxStockInSelectedUnit}</td>
                       <td className="p-2 border border-slate-200 text-center text-xs text-slate-500">

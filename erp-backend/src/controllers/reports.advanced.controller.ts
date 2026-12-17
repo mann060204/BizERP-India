@@ -443,30 +443,71 @@ export const getInventoryValuation = async (req: AuthRequest, res: Response) => 
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
     
-    // We import Product dynamically to avoid circular dependencies if any, or just rely on global models.
     const Product = mongoose.models.Product || mongoose.model('Product');
+    const Batch = mongoose.models.Batch || mongoose.model('Batch');
 
-    const products = await Product.find({ businessId, type: 'product', isActive: true }).lean();
+    const [products, batches] = await Promise.all([
+      Product.find({ businessId, type: 'product', isActive: true }).lean(),
+      Batch.find({ businessId, isActive: true, currentStock: { $gt: 0 } }).lean(),
+    ]);
+
+    const batchesByProduct = new Map<string, any[]>();
+    for (const b of batches as any[]) {
+      const pid = String(b.productId);
+      const list = batchesByProduct.get(pid) || [];
+      list.push(b);
+      batchesByProduct.set(pid, list);
+    }
 
     let totalInventoryQuantity = 0;
     let totalInventoryValue = 0;
+    const data: any[] = [];
 
-    const data = products.map((p: any) => {
-      const quantity = p.currentStock || 0;
-      const unitCost = p.purchasePrice || p.sellingPrice || 0;
-      const totalValue = quantity * unitCost;
-
-      totalInventoryQuantity += quantity;
-      totalInventoryValue += totalValue;
-
-      return {
-        itemCode: p.sku || p._id.toString().slice(-6).toUpperCase(),
-        itemName: p.name,
-        quantity,
-        unitCost,
-        totalValue
-      };
-    }).sort((a, b) => b.totalValue - a.totalValue);
+    for (const p of products as any[]) {
+      const pBatches = batchesByProduct.get(String(p._id)) || [];
+      if (pBatches.length > 0) {
+        for (const b of pBatches) {
+          const quantity = b.currentStock || 0;
+          const unitCost = (b.purchaseRate && b.purchaseRate > 0 ? b.purchaseRate : p.purchasePrice) || p.sellingPrice || 0;
+          const totalValue = quantity * unitCost;
+          totalInventoryQuantity += quantity;
+          totalInventoryValue += totalValue;
+          data.push({
+            itemCode: p.sku || p._id.toString().slice(-6).toUpperCase(),
+            itemName: p.name,
+            batchNo: b.batchNo || '-',
+            shadeNo: b.shadeNo || '-',
+            designNo: b.designNo || p.designNo || '-',
+            shadeCode: b.shadeCode || p.shadeCode || '-',
+            rack: b.rack || '-',
+            location: b.location || p.location || '-',
+            quantity,
+            unitCost,
+            totalValue,
+          });
+        }
+      } else {
+        const quantity = p.currentStock || 0;
+        const unitCost = p.purchasePrice || p.sellingPrice || 0;
+        const totalValue = quantity * unitCost;
+        totalInventoryQuantity += quantity;
+        totalInventoryValue += totalValue;
+        data.push({
+          itemCode: p.sku || p._id.toString().slice(-6).toUpperCase(),
+          itemName: p.name,
+          batchNo: p.batchNo || '-',
+          shadeNo: '-',
+          designNo: p.designNo || '-',
+          shadeCode: p.shadeCode || '-',
+          rack: '-',
+          location: p.location || '-',
+          quantity,
+          unitCost,
+          totalValue,
+        });
+      }
+    }
+    data.sort((a, b) => b.totalValue - a.totalValue);
 
     res.status(200).json({
       success: true,
@@ -475,7 +516,7 @@ export const getInventoryValuation = async (req: AuthRequest, res: Response) => 
           totalInventoryQuantity,
           totalInventoryValue,
           averageCost: totalInventoryQuantity > 0 ? totalInventoryValue / totalInventoryQuantity : 0,
-          totalSKUs: data.length
+          totalSKUs: products.length
         },
         data
       }
@@ -486,35 +527,64 @@ export const getInventoryValuation = async (req: AuthRequest, res: Response) => 
 export const getStockMovement = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
+    const Product = mongoose.models.Product || mongoose.model('Product');
+    const Batch = mongoose.models.Batch || mongoose.model('Batch');
     
-    // Simulating Stock Movement using Invoices (Out) and Purchases (In)
-    // In a real scenario, an InventoryLedger collection would be queried.
-    const invoices = await Invoice.find({ businessId, status: { $nin: ['cancelled', 'draft'] } }).lean();
-    const purchases = await PurchaseBill.find({ businessId, status: { $nin: ['cancelled', 'draft'] } }).lean();
+    const [invoices, purchases, products, batches] = await Promise.all([
+      Invoice.find({ businessId, status: { $nin: ['cancelled', 'draft'] } }).lean(),
+      PurchaseBill.find({ businessId, status: { $nin: ['cancelled', 'draft'] } }).lean(),
+      Product.find({ businessId }).select('designNo shadeCode location batchNo').lean(),
+      Batch.find({ businessId }).select('productId batchNo shadeNo designNo shadeCode rack location').lean(),
+    ]);
+
+    const productMap = new Map<string, any>();
+    (products as any[]).forEach((p) => productMap.set(String(p._id), p));
+    const batchMap = new Map<string, any>();
+    (batches as any[]).forEach((b) => batchMap.set(`${String(b.productId)}__${String(b.batchNo || '').trim()}`, b));
 
     const movements: any[] = [];
     
     invoices.forEach(inv => {
-      inv.lineItems?.forEach(item => {
+      inv.lineItems?.forEach((item: any) => {
         if (item.productId) {
+          const pid = String(item.productId);
+          const prod = productMap.get(pid);
+          const bNo = item.batchNo || item.batches?.[0]?.batchNo || '';
+          const bMeta = bNo ? batchMap.get(`${pid}__${String(bNo).trim()}`) : null;
           movements.push({
             date: inv.invoiceDate,
             item: item.productName,
+            batchNo: bNo || prod?.batchNo || '-',
+            shadeNo: bMeta?.shadeNo || '-',
+            designNo: bMeta?.designNo || prod?.designNo || '-',
+            shadeCode: bMeta?.shadeCode || prod?.shadeCode || '-',
+            rack: bMeta?.rack || '-',
+            location: bMeta?.location || prod?.location || '-',
             transactionType: 'Sale / Stock Out',
             quantityIn: 0,
             quantityOut: item.quantity,
-            runningStock: 0 // Will compute later if grouped by product
+            runningStock: 0
           });
         }
       });
     });
 
     purchases.forEach(bill => {
-      bill.lineItems?.forEach(item => {
+      bill.lineItems?.forEach((item: any) => {
         if (item.productId) {
+          const pid = String(item.productId);
+          const prod = productMap.get(pid);
+          const bNo = item.batchNo || '';
+          const bMeta = bNo ? batchMap.get(`${pid}__${String(bNo).trim()}`) : null;
           movements.push({
             date: bill.billDate,
             item: item.productName,
+            batchNo: bNo || prod?.batchNo || '-',
+            shadeNo: bMeta?.shadeNo || '-',
+            designNo: bMeta?.designNo || prod?.designNo || '-',
+            shadeCode: bMeta?.shadeCode || prod?.shadeCode || '-',
+            rack: bMeta?.rack || '-',
+            location: bMeta?.location || prod?.location || '-',
             transactionType: 'Purchase / Stock In',
             quantityIn: item.quantity,
             quantityOut: 0,
@@ -552,30 +622,73 @@ export const getWarehouseWiseStock = async (req: AuthRequest, res: Response) => 
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
     const Product = mongoose.models.Product || mongoose.model('Product');
+    const Batch = mongoose.models.Batch || mongoose.model('Batch');
 
-    const products = await Product.find({ businessId, type: 'product', isActive: true }).lean();
+    const [products, batches] = await Promise.all([
+      Product.find({ businessId, type: 'product', isActive: true }).lean(),
+      Batch.find({ businessId, isActive: true, currentStock: { $gt: 0 } }).lean(),
+    ]);
+
+    const batchesByProduct = new Map<string, any[]>();
+    for (const b of batches as any[]) {
+      const pid = String(b.productId);
+      const list = batchesByProduct.get(pid) || [];
+      list.push(b);
+      batchesByProduct.set(pid, list);
+    }
 
     const warehouses = new Map<string, any>();
+    const data: any[] = [];
 
-    products.forEach((p: any) => {
-      const loc = p.location || 'Main Warehouse';
+    const addWarehouseEntry = (loc: string, item: string, qty: number, value: number, meta: any) => {
       if (!warehouses.has(loc)) {
         warehouses.set(loc, { warehouse: loc, items: 0, totalQty: 0, value: 0 });
       }
       const w = warehouses.get(loc);
       w.items++;
-      w.totalQty += p.currentStock || 0;
-      w.value += (p.currentStock || 0) * (p.purchasePrice || 0);
-    });
+      w.totalQty += qty;
+      w.value += value;
+      data.push({
+        warehouse: loc,
+        location: loc,
+        item,
+        ...meta,
+        quantity: qty,
+        reserved: 0,
+        available: qty,
+        value,
+      });
+    };
 
-    const data = products.map((p: any) => ({
-      warehouse: p.location || 'Main Warehouse',
-      item: p.name,
-      quantity: p.currentStock || 0,
-      reserved: 0,
-      available: p.currentStock || 0,
-      value: (p.currentStock || 0) * (p.purchasePrice || 0)
-    })).sort((a, b) => a.warehouse.localeCompare(b.warehouse));
+    for (const p of products as any[]) {
+      const pBatches = batchesByProduct.get(String(p._id)) || [];
+      if (pBatches.length > 0) {
+        for (const b of pBatches) {
+          const loc = b.location || p.location || 'Main Warehouse';
+          const qty = b.currentStock || 0;
+          const rate = b.purchaseRate && b.purchaseRate > 0 ? b.purchaseRate : (p.purchasePrice || 0);
+          addWarehouseEntry(loc, p.name, qty, qty * rate, {
+            batchNo: b.batchNo || '-',
+            shadeNo: b.shadeNo || '-',
+            designNo: b.designNo || p.designNo || '-',
+            shadeCode: b.shadeCode || p.shadeCode || '-',
+            rack: b.rack || '-',
+          });
+        }
+      } else {
+        const loc = p.location || 'Main Warehouse';
+        const qty = p.currentStock || 0;
+        addWarehouseEntry(loc, p.name, qty, qty * (p.purchasePrice || 0), {
+          batchNo: p.batchNo || '-',
+          shadeNo: '-',
+          designNo: p.designNo || '-',
+          shadeCode: p.shadeCode || '-',
+          rack: '-',
+        });
+      }
+    }
+
+    data.sort((a, b) => a.warehouse.localeCompare(b.warehouse));
 
     let totalInventory = 0;
     Array.from(warehouses.values()).forEach(w => totalInventory += w.totalQty);
@@ -602,7 +715,7 @@ export const getExpiryItems = async (req: AuthRequest, res: Response) => {
     // We check the Batch model for expirations
     const Batch = mongoose.models.Batch || mongoose.model('Batch');
     const batches = await Batch.find({ businessId, currentStock: { $gt: 0 } })
-      .populate('productId', 'name')
+      .populate('productId', 'name designNo shadeCode location')
       .lean();
 
     let expiredItems = 0;
@@ -623,7 +736,13 @@ export const getExpiryItems = async (req: AuthRequest, res: Response) => {
 
       return {
         item: b.productId?.name || 'Unknown',
-        batchNumber: b.batchNumber,
+        batchNumber: b.batchNo || b.batchNumber || '-',
+        batchNo: b.batchNo || b.batchNumber || '-',
+        shadeNo: b.shadeNo || '-',
+        designNo: b.designNo || b.productId?.designNo || '-',
+        shadeCode: b.shadeCode || b.productId?.shadeCode || '-',
+        rack: b.rack || '-',
+        location: b.location || b.productId?.location || '-',
         expiryDate: b.expiryDate,
         quantity: b.currentStock,
         daysRemaining: diff

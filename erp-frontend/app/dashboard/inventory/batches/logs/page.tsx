@@ -28,9 +28,17 @@ export default function BatchAuditTrailPage() {
   };
 
   const filteredLogs = logs.filter(log => {
-    const matchesSearch = log.batchNo?.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                          log.documentNumber?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          log.productId?.name?.toLowerCase().includes(searchTerm.toLowerCase());
+    const q = searchTerm.toLowerCase();
+    const matchesSearch = !q ||
+      log.batchNo?.toLowerCase().includes(q) ||
+      log.batchId?.batchNo?.toLowerCase().includes(q) ||
+      log.batchId?.shadeNo?.toLowerCase().includes(q) ||
+      log.batchId?.designNo?.toLowerCase().includes(q) ||
+      log.batchId?.shadeCode?.toLowerCase().includes(q) ||
+      log.batchId?.rack?.toLowerCase().includes(q) ||
+      log.batchId?.location?.toLowerCase().includes(q) ||
+      log.documentNumber?.toLowerCase().includes(q) ||
+      log.productId?.name?.toLowerCase().includes(q);
     const matchesType = filterType === 'ALL' || log.action === filterType;
     return matchesSearch && matchesType;
   });
@@ -82,6 +90,8 @@ export default function BatchAuditTrailPage() {
                   <th className="p-4">Action</th>
                   <th className="p-4">Product</th>
                   <th className="p-4">Batch No.</th>
+                  <th className="p-4">Shade / Design / Colour</th>
+                  <th className="p-4">Rack / Location</th>
                   <th className="p-4">Quantity</th>
                   <th className="p-4">Document</th>
                   <th className="p-4">User</th>
@@ -90,13 +100,13 @@ export default function BatchAuditTrailPage() {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={7} className="p-12 text-center">
+                    <td colSpan={9} className="p-12 text-center">
                       <Loader2 className="w-8 h-8 animate-spin text-slate-700 mx-auto" />
                     </td>
                   </tr>
                 ) : filteredLogs.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="p-12 text-center text-slate-500">
+                    <td colSpan={9} className="p-12 text-center text-slate-500">
                       No logs found matching your criteria.
                     </td>
                   </tr>
@@ -118,7 +128,20 @@ export default function BatchAuditTrailPage() {
                         {log.productId?.name || 'Unknown Product'}
                       </td>
                       <td className="p-4 font-mono text-slate-700">
-                        {log.batchNo}
+                        {log.batchId?.batchNo || log.batchNo || '—'}
+                      </td>
+                      <td className="p-4 text-xs text-slate-600">
+                        {[
+                          log.batchId?.shadeNo && `Shade: ${log.batchId.shadeNo}`,
+                          (log.batchId?.designNo || log.productId?.designNo) && `D.No: ${log.batchId?.designNo || log.productId?.designNo}`,
+                          (log.batchId?.shadeCode || log.productId?.shadeCode) && `Colour: ${log.batchId?.shadeCode || log.productId?.shadeCode}`,
+                        ].filter(Boolean).join(' • ') || '—'}
+                      </td>
+                      <td className="p-4 text-xs text-slate-600">
+                        {[
+                          log.batchId?.rack && `Rack: ${log.batchId.rack}`,
+                          (log.batchId?.location || log.productId?.location) && `Loc: ${log.batchId?.location || log.productId?.location}`,
+                        ].filter(Boolean).join(' • ') || '—'}
                       </td>
                       <td className={`p-4 font-bold ${
                           log.action === 'STOCK_IN' ? 'text-emerald-600' : 'text-red-600'

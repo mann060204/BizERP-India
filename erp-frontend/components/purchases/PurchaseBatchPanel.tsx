@@ -9,6 +9,8 @@ export interface PurchaseBatchRow {
   unit?: string;
   batchNo: string;
   shadeNo?: string;
+  designNo?: string;
+  shadeCode?: string;
   manufacturingDate?: string;
   expiryDate?: string;
   supplierName?: string;
@@ -20,6 +22,7 @@ export interface PurchaseBatchRow {
   salePrice3?: number;
   minSalePrice?: number;
   mrp: number;
+  rack?: string;
   location?: string;
 }
 
@@ -125,6 +128,8 @@ export default function PurchaseBatchPanel({
       unit: item?.unit || prod?.unit || 'Nos',
       batchNo: item?.batchNo || '',
       shadeNo: '',
+      designNo: prod?.designNo || '',
+      shadeCode: prod?.shadeCode || '',
       manufacturingDate: billDate || new Date().toISOString().split('T')[0],
       expiryDate: '',
       supplierName: supplierName || '',
@@ -136,6 +141,7 @@ export default function PurchaseBatchPanel({
       salePrice3: prod?.sellingPrice3 || 0,
       minSalePrice: prod?.minSalePrice || 0,
       mrp: item?.mrp ?? prod?.mrp ?? 0,
+      rack: '',
       location: prod?.location || '',
     };
   };
@@ -159,6 +165,8 @@ export default function PurchaseBatchPanel({
           unit: 'Nos',
           batchNo: '',
           shadeNo: '',
+          designNo: '',
+          shadeCode: '',
           manufacturingDate: billDate || new Date().toISOString().split('T')[0],
           expiryDate: '',
           supplierName: supplierName || '',
@@ -170,6 +178,7 @@ export default function PurchaseBatchPanel({
           salePrice3: 0,
           minSalePrice: 0,
           mrp: 0,
+          rack: '',
           location: '',
         },
       ]);
@@ -232,6 +241,8 @@ export default function PurchaseBatchPanel({
       salePrice3: prod?.sellingPrice3 || 0,
       minSalePrice: prod?.minSalePrice || 0,
       mrp: item?.mrp ?? prod?.mrp ?? 0,
+      designNo: prod?.designNo || '',
+      shadeCode: prod?.shadeCode || '',
       location: prod?.location || '',
       supplierName: supplierName || batches[idx]?.supplierName || '',
       manufacturingDate: batches[idx]?.manufacturingDate || billDate || new Date().toISOString().split('T')[0],
@@ -302,15 +313,17 @@ export default function PurchaseBatchPanel({
         <>
           {/* Spreadsheet Table */}
           <div className="overflow-x-auto bg-white">
-            <table className="w-full text-left border-collapse min-w-[1440px]">
+            <table className="w-full text-left border-collapse min-w-[1720px]">
               <thead>
                 <tr className="bg-slate-100 border-b border-slate-200 text-[11px] font-bold text-slate-700">
                   <th className="p-2 border-r border-slate-200 min-w-[160px]">Item Name</th>
                   <th className="p-2 border-r border-slate-200 min-w-[165px]">Batch/Lot No</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[135px]">Shade / Dye Lot No</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[130px]">Shade / Dye Lot No.</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[120px]">Design No. (D.No.)</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[130px]">Colour / Shade Code</th>
                   <th className="p-2 border-r border-slate-200 min-w-[125px]">Mfg / Purchase Date</th>
                   {trackExpiry && <th className="p-2 border-r border-slate-200 min-w-[125px]">Expiry / Warranty Date</th>}
-                  <th className="p-2 border-r border-slate-200 min-w-[140px]">Supplier Name/Code</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[135px]">Supplier Name/Code</th>
                   <th className="p-2 border-r border-slate-200 min-w-[142px]">Original Qty</th>
                   <th className="p-2 border-r border-slate-200 min-w-[142px]">Current Qty</th>
                   <th className="p-2 border-r border-slate-200 min-w-[115px]">Purchase Rate</th>
@@ -318,14 +331,15 @@ export default function PurchaseBatchPanel({
                   <th className="p-2 border-r border-slate-200 min-w-[105px]">Price 2</th>
                   <th className="p-2 border-r border-slate-200 min-w-[105px]">Price 3</th>
                   <th className="p-2 border-r border-slate-200 min-w-[105px]">MRP</th>
-                  {trackLocation && <th className="p-2 border-r border-slate-200 min-w-[115px]">Rack / Location</th>}
+                  {trackLocation && <th className="p-2 border-r border-slate-200 min-w-[110px]">Rack</th>}
+                  {trackLocation && <th className="p-2 border-r border-slate-200 min-w-[120px]">Location</th>}
                   <th className="p-2 text-center w-10"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {batches.length === 0 ? (
                   <tr>
-                    <td colSpan={15} className="p-8 text-center text-slate-400 text-xs">
+                    <td colSpan={18} className="p-8 text-center text-slate-400 text-xs">
                       No batch rows added yet. Click <strong>+ Add New Row</strong> or <strong>Auto-Fill Remaining Items</strong> to start adding batches.
                     </td>
                   </tr>
@@ -387,7 +401,29 @@ export default function PurchaseBatchPanel({
                             type="text"
                             value={b.shadeNo || ''}
                             onChange={(e) => updateRow(idx, { shadeNo: e.target.value })}
-                            placeholder="L04 (Beige-Gold)"
+                            placeholder="Lot-A1"
+                            className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-slate-800 text-xs focus:outline-none focus:border-blue-500"
+                          />
+                        </td>
+
+                        {/* Design No. (D.No.) */}
+                        <td className="p-1.5 border-r border-slate-200">
+                          <input
+                            type="text"
+                            value={b.designNo ?? prod?.designNo ?? ''}
+                            onChange={(e) => updateRow(idx, { designNo: e.target.value })}
+                            placeholder="D-1045"
+                            className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-slate-800 text-xs focus:outline-none focus:border-blue-500"
+                          />
+                        </td>
+
+                        {/* Colour / Shade Code */}
+                        <td className="p-1.5 border-r border-slate-200">
+                          <input
+                            type="text"
+                            value={b.shadeCode ?? prod?.shadeCode ?? ''}
+                            onChange={(e) => updateRow(idx, { shadeCode: e.target.value })}
+                            placeholder="Beige - 402"
                             className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-slate-800 text-xs focus:outline-none focus:border-blue-500"
                           />
                         </td>
@@ -538,17 +574,28 @@ export default function PurchaseBatchPanel({
                           </div>
                         </td>
 
-                        {/* Rack / Location */}
+                        {/* Rack & Location */}
                         {trackLocation && (
-                          <td className="p-1.5 border-r border-slate-200">
-                            <input
-                              type="text"
-                              value={b.location || ''}
-                              onChange={(e) => updateRow(idx, { location: e.target.value })}
-                              placeholder="Rack A-03"
-                              className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-slate-800 text-xs focus:outline-none focus:border-blue-500"
-                            />
-                          </td>
+                          <>
+                            <td className="p-1.5 border-r border-slate-200">
+                              <input
+                                type="text"
+                                value={b.rack || ''}
+                                onChange={(e) => updateRow(idx, { rack: e.target.value })}
+                                placeholder="Rack A-03"
+                                className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-slate-800 text-xs focus:outline-none focus:border-blue-500"
+                              />
+                            </td>
+                            <td className="p-1.5 border-r border-slate-200">
+                              <input
+                                type="text"
+                                value={b.location || ''}
+                                onChange={(e) => updateRow(idx, { location: e.target.value })}
+                                placeholder="Godown 1"
+                                className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-slate-800 text-xs focus:outline-none focus:border-blue-500"
+                              />
+                            </td>
+                          </>
                         )}
 
                         {/* Delete */}

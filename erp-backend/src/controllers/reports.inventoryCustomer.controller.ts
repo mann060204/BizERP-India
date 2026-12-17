@@ -38,7 +38,18 @@ function inRange(dateVal: Date | string | undefined, from: Date | null, to: Date
 export const getItemReportByCustomer = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
-    const { productId, fromDate, toDate, search } = req.query as Record<string, string>;
+    const {
+      productId,
+      fromDate,
+      toDate,
+      search,
+      batchNo: filterBatchNo,
+      shadeNo: filterShadeNo,
+      designNo: filterDesignNo,
+      shadeCode: filterShadeCode,
+      rack: filterRack,
+      location: filterLocation,
+    } = req.query as Record<string, string>;
     const { from, to } = parseDateBounds(fromDate, toDate);
 
     const invMatch: any = { businessId, status: { $nin: ['cancelled', 'draft'] } };
@@ -130,7 +141,18 @@ export const getItemReportByCustomer = async (req: AuthRequest, res: Response): 
 export const getStockItemDetailReport = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
-    const { productId, fromDate, toDate, search } = req.query as Record<string, string>;
+    const {
+      productId,
+      fromDate,
+      toDate,
+      search,
+      batchNo: filterBatchNo,
+      shadeNo: filterShadeNo,
+      designNo: filterDesignNo,
+      shadeCode: filterShadeCode,
+      rack: filterRack,
+      location: filterLocation,
+    } = req.query as Record<string, string>;
     const { from, to } = parseDateBounds(fromDate, toDate);
 
     const productQuery: any = { businessId, type: 'product', isActive: true };
@@ -174,13 +196,16 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
       productId: string;
       itemName: string;
       designNo: string;
+      shadeCode: string;
       materialType: string;
       fabricWidth: string;
       supplierMillName: string;
       unit: string;
       batchNo: string;
+      shadeNo: string;
       shade: string;
       rack: string;
+      location: string;
       currentStock: number;
       costRate: number;
       inPeriod: number;
@@ -198,17 +223,25 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
       const key = `${pid}__${bNo}`;
       if (!buckets.has(key)) {
         const bMeta = batchMetaMap.get(key);
+        const shadeNoVal = bMeta?.shadeNo || '-';
+        const designNoVal = bMeta?.designNo || prod.designNo || '-';
+        const shadeCodeVal = bMeta?.shadeCode || prod.shadeCode || '-';
+        const rackVal = bMeta?.rack || '-';
+        const locationVal = bMeta?.location || prod.location || '-';
         buckets.set(key, {
           productId: pid,
           itemName: prod.name,
-          designNo: prod.designNo || '-',
+          designNo: designNoVal,
+          shadeCode: shadeCodeVal,
           materialType: prod.materialType || '-',
           fabricWidth: prod.fabricWidth || '-',
           supplierMillName: prod.supplierMillName || '-',
           unit: prod.unit || 'Nos',
           batchNo: bNo || (prod.batchNo || '-'),
+          shadeNo: shadeNoVal,
           shade: bMeta?.shadeNo || prod.shadeCode || '-',
-          rack: bMeta?.location || prod.location || '-',
+          rack: rackVal,
+          location: locationVal,
           currentStock: bMeta ? Number(bMeta.currentStock || 0) : Number(prod.currentStock || 0),
           costRate:
             bMeta && Number(bMeta.purchaseRate || 0) > 0
@@ -289,8 +322,12 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
             productId: pid,
             itemName: item.productName || prod.name,
             batchNo: bNo || bMeta?.batchNo || '-',
-            shade: bMeta?.shadeNo || '-',
-            rack: bMeta?.location || prod.location || '-',
+            shadeNo: bMeta?.shadeNo || '-',
+            designNo: bMeta?.designNo || prod.designNo || '-',
+            shadeCode: bMeta?.shadeCode || prod.shadeCode || '-',
+            shade: bMeta?.shadeNo || prod.shadeCode || '-',
+            rack: bMeta?.rack || '-',
+            location: bMeta?.location || prod.location || '-',
             inQty: round2(qty),
             outQty: 0,
             unit: item.unit || prod.unit || 'Nos',
@@ -328,8 +365,12 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
                 productId: pid,
                 itemName: item.productName || prod.name,
                 batchNo: bEntry.batchNo || '-',
-                shade: bMeta?.shadeNo || '-',
-                rack: bMeta?.location || prod.location || '-',
+                shadeNo: bMeta?.shadeNo || '-',
+                designNo: bMeta?.designNo || prod.designNo || '-',
+                shadeCode: bMeta?.shadeCode || prod.shadeCode || '-',
+                shade: bMeta?.shadeNo || prod.shadeCode || '-',
+                rack: bMeta?.rack || '-',
+                location: bMeta?.location || prod.location || '-',
                 inQty: 0,
                 outQty: round2(bQty),
                 unit: item.unit || prod.unit || 'Nos',
@@ -356,8 +397,12 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
               productId: pid,
               itemName: item.productName || prod.name,
               batchNo: bNo || '-',
-              shade: bMeta?.shadeNo || '-',
-              rack: bMeta?.location || prod.location || '-',
+              shadeNo: bMeta?.shadeNo || '-',
+              designNo: bMeta?.designNo || prod.designNo || '-',
+              shadeCode: bMeta?.shadeCode || prod.shadeCode || '-',
+              shade: bMeta?.shadeNo || prod.shadeCode || '-',
+              rack: bMeta?.rack || '-',
+              location: bMeta?.location || prod.location || '-',
               inQty: 0,
               outQty: round2(qty),
               unit: item.unit || prod.unit || 'Nos',
@@ -393,8 +438,12 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
             productId: pid,
             itemName: item.productName || prod.name,
             batchNo: bNo || '-',
-            shade: bMeta?.shadeNo || '-',
-            rack: bMeta?.location || prod.location || '-',
+            shadeNo: bMeta?.shadeNo || '-',
+            designNo: bMeta?.designNo || prod.designNo || '-',
+            shadeCode: bMeta?.shadeCode || prod.shadeCode || '-',
+            shade: bMeta?.shadeNo || prod.shadeCode || '-',
+            rack: bMeta?.rack || '-',
+            location: bMeta?.location || prod.location || '-',
             inQty: round2(qty),
             outQty: 0,
             unit: item.unit || prod.unit || 'Nos',
@@ -429,8 +478,12 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
             productId: pid,
             itemName: item.productName || prod.name,
             batchNo: bNo || '-',
-            shade: bMeta?.shadeNo || '-',
-            rack: bMeta?.location || prod.location || '-',
+            shadeNo: bMeta?.shadeNo || '-',
+            designNo: bMeta?.designNo || prod.designNo || '-',
+            shadeCode: bMeta?.shadeCode || prod.shadeCode || '-',
+            shade: bMeta?.shadeNo || prod.shadeCode || '-',
+            rack: bMeta?.rack || '-',
+            location: bMeta?.location || prod.location || '-',
             inQty: 0,
             outQty: round2(qty),
             unit: item.unit || prod.unit || 'Nos',
@@ -461,8 +514,12 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
           productId: pid,
           itemName: prod.name,
           batchNo: adj.batchNo || '-',
-          shade: bMeta?.shadeNo || '-',
-          rack: bMeta?.location || prod.location || '-',
+          shadeNo: bMeta?.shadeNo || '-',
+          designNo: bMeta?.designNo || prod.designNo || '-',
+          shadeCode: bMeta?.shadeCode || prod.shadeCode || '-',
+          shade: bMeta?.shadeNo || prod.shadeCode || '-',
+          rack: bMeta?.rack || '-',
+          location: bMeta?.location || prod.location || '-',
           inQty: dir === 'in' ? round2(qty) : 0,
           outQty: dir === 'out' ? round2(qty) : 0,
           unit: prod.unit || 'Nos',
@@ -473,6 +530,16 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
     }
 
     const q = (search || '').trim().toLowerCase();
+    const matchField = (val: any, filterVal?: string) =>
+      !filterVal?.trim() || String(val || '').toLowerCase().includes(filterVal.trim().toLowerCase());
+
+    const matchesBatchMeta = (row: any) =>
+      matchField(row.batchNo, filterBatchNo) &&
+      matchField(row.shadeNo, filterShadeNo) &&
+      matchField(row.designNo, filterDesignNo) &&
+      matchField(row.shadeCode, filterShadeCode) &&
+      matchField(row.rack, filterRack) &&
+      matchField(row.location, filterLocation);
 
     const batchStockRows = Array.from(buckets.values())
       .map((b) => {
@@ -485,13 +552,16 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
           productId: b.productId,
           itemName: b.itemName,
           designNo: b.designNo,
+          shadeCode: b.shadeCode,
           materialType: b.materialType,
           fabricWidth: b.fabricWidth,
           supplierMillName: b.supplierMillName,
           unit: b.unit,
           batchNo: b.batchNo,
+          shadeNo: b.shadeNo,
           shade: b.shade,
           rack: b.rack,
+          location: b.location,
           openingQty,
           inQty,
           outQty,
@@ -502,19 +572,21 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
       })
       .filter(
         (r) =>
-          !q ||
-          `${r.itemName} ${r.designNo} ${r.materialType} ${r.supplierMillName} ${r.batchNo} ${r.shade} ${r.rack}`
-            .toLowerCase()
-            .includes(q)
+          matchesBatchMeta(r) &&
+          (!q ||
+            `${r.itemName} ${r.designNo} ${r.shadeCode} ${r.materialType} ${r.supplierMillName} ${r.batchNo} ${r.shadeNo} ${r.shade} ${r.rack} ${r.location}`
+              .toLowerCase()
+              .includes(q))
       );
 
     const filteredMovements = movements
       .filter(
         (m) =>
-          !q ||
-          `${m.itemName} ${m.batchNo} ${m.shade} ${m.rack} ${m.partyName} ${m.voucherNo} ${m.type}`
-            .toLowerCase()
-            .includes(q)
+          matchesBatchMeta(m) &&
+          (!q ||
+            `${m.itemName} ${m.batchNo} ${m.shadeNo} ${m.designNo} ${m.shadeCode} ${m.rack} ${m.location} ${m.partyName} ${m.voucherNo} ${m.type}`
+              .toLowerCase()
+              .includes(q))
       )
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 

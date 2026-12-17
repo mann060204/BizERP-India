@@ -44,6 +44,10 @@ async function syncPurchaseBatches(params: {
       purchaseRate,
     };
     if (batch.shadeNo !== undefined) setFields.shadeNo = String(batch.shadeNo).trim();
+    if (batch.designNo !== undefined) setFields.designNo = String(batch.designNo).trim();
+    const resolvedShadeCode = batch.shadeCode !== undefined ? batch.shadeCode : batch.colourShadeCode;
+    if (resolvedShadeCode !== undefined) setFields.shadeCode = String(resolvedShadeCode).trim();
+    if (batch.rack !== undefined) setFields.rack = String(batch.rack).trim();
     if (batch.location !== undefined) setFields.location = String(batch.location).trim();
     if (batch.supplierName || supplierName) setFields.supplierName = (batch.supplierName || supplierName || '').trim();
     if (supplierId) setFields.supplierId = supplierId;

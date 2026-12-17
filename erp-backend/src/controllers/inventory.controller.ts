@@ -14,20 +14,67 @@ export const getInventoryLevels = async (req: AuthRequest, res: Response): Promi
     const businessId = req.user!.businessId;
     const query: any = { businessId, type: 'product', isActive: true };
     if (search) {
+      const escaped = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const matchingBatches = await Batch.find({
+        businessId,
+        isActive: true,
+        $or: [
+          { batchNo: { $regex: escaped, $options: 'i' } },
+          { shadeNo: { $regex: escaped, $options: 'i' } },
+          { designNo: { $regex: escaped, $options: 'i' } },
+          { shadeCode: { $regex: escaped, $options: 'i' } },
+          { rack: { $regex: escaped, $options: 'i' } },
+          { location: { $regex: escaped, $options: 'i' } },
+        ],
+      })
+        .select('productId')
+        .lean();
+      const matchedProductIds = matchingBatches.map((b: any) => b.productId);
+
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { category: { $regex: search, $options: 'i' } },
-        { brand: { $regex: search, $options: 'i' } },
-        { sku: { $regex: search, $options: 'i' } }
+        { name: { $regex: escaped, $options: 'i' } },
+        { category: { $regex: escaped, $options: 'i' } },
+        { brand: { $regex: escaped, $options: 'i' } },
+        { sku: { $regex: escaped, $options: 'i' } },
+        { batchNo: { $regex: escaped, $options: 'i' } },
+        { designNo: { $regex: escaped, $options: 'i' } },
+        { shadeCode: { $regex: escaped, $options: 'i' } },
+        { location: { $regex: escaped, $options: 'i' } },
+        ...(matchedProductIds.length > 0 ? [{ _id: { $in: matchedProductIds } }] : []),
       ];
     }
     if (lowStock === 'true') query.$expr = { $lte: ['$currentStock', '$reorderLevel'] };
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
-    const [inventory, total] = await Promise.all([
-      Product.find(query).sort({ name: 1 }).skip(skip).limit(parseInt(limit)),
+    const [rawInventory, total] = await Promise.all([
+      Product.find(query).sort({ name: 1 }).skip(skip).limit(parseInt(limit)).lean(),
       Product.countDocuments(query),
     ]);
+
+    const productIds = rawInventory.map((p: any) => p._id);
+    const activeBatches = productIds.length
+      ? await Batch.find({
+          businessId,
+          productId: { $in: productIds },
+          isActive: true,
+          currentStock: { $gt: 0 },
+        })
+          .sort({ createdAt: 1 })
+          .lean()
+      : [];
+
+    const batchesByProduct = new Map<string, any[]>();
+    for (const b of activeBatches as any[]) {
+      const pid = String(b.productId);
+      const list = batchesByProduct.get(pid) || [];
+      list.push(b);
+      batchesByProduct.set(pid, list);
+    }
+
+    const inventory = rawInventory.map((p: any) => ({
+      ...p,
+      availableBatches: batchesByProduct.get(String(p._id)) || [],
+    }));
 
     // Calculate total stock value
     const allProducts = await Product.find({ businessId, type: 'product', isActive: true }, 'currentStock purchasePrice reorderLevel');
@@ -41,7 +88,7 @@ export const getInventoryLevels = async (req: AuthRequest, res: Response): Promi
 // POST /api/v1/inventory/adjust
 export const adjustInventory = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { productId, type, quantity, reason, notes, batchNo, location } = req.body;
+    const { productId, type, quantity, reason, notes, batchNo, location, rack, shadeNo, designNo, shadeCode } = req.body;
     if (!productId || !type || !quantity || !reason) {
       res.status(400).json({ message: 'Missing required fields' });
       return;
@@ -68,11 +115,25 @@ export const adjustInventory = async (req: AuthRequest, res: Response): Promise<
 
     // If batchNo is provided, also adjust batch-level stock
     if (batchNo && batchNo.trim()) {
-      const batchUpdate: any = { $inc: { currentStock: incValue } };
-      if (location) {
-        batchUpdate.$set = { location: location.trim() };
+      const batchSet: any = {};
+      if (location) batchSet.location = String(location).trim();
+      if (rack) batchSet.rack = String(rack).trim();
+      if (shadeNo) batchSet.shadeNo = String(shadeNo).trim();
+      if (designNo) batchSet.designNo = String(designNo).trim();
+      if (shadeCode) batchSet.shadeCode = String(shadeCode).trim();
+
+      const batchUpdate: any = {
+        $inc: { currentStock: incValue },
+        $setOnInsert: {
+          mrp: product.mrp ?? product.sellingPrice ?? 0,
+          salePrice: product.sellingPrice ?? 0,
+          isActive: true,
+        },
+      };
+      if (Object.keys(batchSet).length > 0) {
+        batchUpdate.$set = batchSet;
       }
-      
+
       const updatedBatch = await Batch.findOneAndUpdate(
         { businessId, productId, batchNo: batchNo.trim() },
         batchUpdate,
@@ -164,6 +225,9 @@ export const autoSequenceBatches = async (req: AuthRequest, res: Response): Prom
           salePrice2: batch.salePrice2 || 0,
           salePrice3: batch.salePrice3 || 0,
           shadeNo: batch.shadeNo || '',
+          designNo: batch.designNo || '',
+          shadeCode: batch.shadeCode || '',
+          rack: batch.rack || '',
           location: batch.location || '',
           qualityStatus: batch.qualityStatus
         });
@@ -196,14 +260,14 @@ export const getBatchAlerts = async (req: AuthRequest, res: Response): Promise<v
       isActive: true,
       currentStock: { $gt: 0 },
       expiryDate: { $lte: thirtyDaysFromNow }
-    }).populate('productId', 'name sku').sort({ expiryDate: 1 });
+    }).populate('productId', 'name sku designNo shadeCode location').sort({ expiryDate: 1 });
 
     // 2. Low stock (<= 5)
     const lowStockBatches = await Batch.find({
       businessId,
       isActive: true,
       currentStock: { $gt: 0, $lte: 5 }
-    }).populate('productId', 'name sku').sort({ currentStock: 1 });
+    }).populate('productId', 'name sku designNo shadeCode location').sort({ currentStock: 1 });
 
     // 3. Failed quality
     const failedBatches = await Batch.find({
@@ -211,7 +275,7 @@ export const getBatchAlerts = async (req: AuthRequest, res: Response): Promise<v
       isActive: true,
       currentStock: { $gt: 0 },
       qualityStatus: 'Failed'
-    }).populate('productId', 'name sku');
+    }).populate('productId', 'name sku designNo shadeCode location');
 
     res.json({
       expiringBatches,
@@ -232,7 +296,8 @@ export const getBatchLogs = async (req: AuthRequest, res: Response): Promise<voi
     if (documentType) query.documentType = documentType;
 
     const logs = await BatchLog.find(query)
-      .populate('productId', 'name unit')
+      .populate('productId', 'name unit designNo shadeCode location')
+      .populate('batchId', 'batchNo shadeNo designNo shadeCode rack location')
       .populate('userId', 'name')
       .sort({ createdAt: -1 })
       .limit(500);
@@ -253,17 +318,26 @@ export const listBatches = async (req: AuthRequest, res: Response): Promise<void
     if (productId) query.productId = productId;
 
     const batches = await Batch.find(query)
-      .populate('productId', 'name sku unit')
+      .populate('productId', 'name sku unit designNo shadeCode location')
       .sort({ createdAt: -1 })
       .limit(500)
       .lean();
 
-    // If search is provided, filter by product name or batch number
+    // If search is provided, filter by product name, batch number, shade, design, colour, rack, location
     let filtered = batches;
     if (search) {
       const regex = new RegExp(search, 'i');
       filtered = batches.filter((b: any) =>
-        regex.test(b.batchNo) || regex.test(b.productId?.name || '')
+        regex.test(b.batchNo || '') ||
+        regex.test(b.shadeNo || '') ||
+        regex.test(b.designNo || '') ||
+        regex.test(b.shadeCode || '') ||
+        regex.test(b.rack || '') ||
+        regex.test(b.location || '') ||
+        regex.test(b.productId?.name || '') ||
+        regex.test(b.productId?.sku || '') ||
+        regex.test(b.productId?.designNo || '') ||
+        regex.test(b.productId?.shadeCode || '')
       );
     }
 
@@ -276,7 +350,24 @@ export const listBatches = async (req: AuthRequest, res: Response): Promise<void
 // POST /api/v1/inventory/batches
 export const saveBatch = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { productId, batchNo, quantity, salePrice, manufacturingDate, expiryDate, mrp } = req.body;
+    const {
+      productId,
+      batchNo,
+      quantity,
+      salePrice,
+      salePrice2,
+      salePrice3,
+      manufacturingDate,
+      expiryDate,
+      mrp,
+      box,
+      rack,
+      location,
+      shadeNo,
+      designNo,
+      shadeCode,
+      colourShadeCode,
+    } = req.body;
     const businessId = req.user!.businessId;
 
     if (!productId || !batchNo) {
@@ -292,6 +383,7 @@ export const saveBatch = async (req: AuthRequest, res: Response): Promise<void> 
     }
 
     const qty = Number(quantity) || 0;
+    const resolvedShadeCode = shadeCode !== undefined ? shadeCode : colourShadeCode;
 
     const updateDoc: any = {
       $set: {
@@ -301,6 +393,14 @@ export const saveBatch = async (req: AuthRequest, res: Response): Promise<void> 
       }
     };
 
+    if (salePrice2 !== undefined) updateDoc.$set.salePrice2 = Number(salePrice2) || 0;
+    if (salePrice3 !== undefined) updateDoc.$set.salePrice3 = Number(salePrice3) || 0;
+    if (box !== undefined) updateDoc.$set.box = String(box).trim();
+    if (rack !== undefined) updateDoc.$set.rack = String(rack).trim();
+    if (location !== undefined) updateDoc.$set.location = String(location).trim();
+    if (shadeNo !== undefined) updateDoc.$set.shadeNo = String(shadeNo).trim();
+    if (designNo !== undefined) updateDoc.$set.designNo = String(designNo).trim();
+    if (resolvedShadeCode !== undefined) updateDoc.$set.shadeCode = String(resolvedShadeCode).trim();
     if (manufacturingDate) updateDoc.$set.manufacturingDate = new Date(manufacturingDate);
     if (expiryDate) updateDoc.$set.expiryDate = new Date(expiryDate);
 
@@ -345,10 +445,14 @@ export const saveBatch = async (req: AuthRequest, res: Response): Promise<void> 
         batchNo: batchNo.trim(),
         mrp: Number(mrp) || Number(salePrice) || 0,
         salePrice: Number(salePrice) || 0,
-        salePrice2: Number(req.body.salePrice2) || 0,
-        salePrice3: Number(req.body.salePrice3) || 0,
-        box: req.body.box?.trim() || '',
-        location: req.body.location?.trim() || '',
+        salePrice2: Number(salePrice2) || 0,
+        salePrice3: Number(salePrice3) || 0,
+        box: box !== undefined ? String(box).trim() : '',
+        rack: rack !== undefined ? String(rack).trim() : '',
+        location: location !== undefined ? String(location).trim() : (product.location || ''),
+        shadeNo: shadeNo !== undefined ? String(shadeNo).trim() : '',
+        designNo: designNo !== undefined ? String(designNo).trim() : (product.designNo || ''),
+        shadeCode: resolvedShadeCode !== undefined ? String(resolvedShadeCode).trim() : (product.shadeCode || ''),
         currentStock: qty,
         manufacturingDate: manufacturingDate ? new Date(manufacturingDate) : undefined,
         expiryDate: expiryDate ? new Date(expiryDate) : undefined,
@@ -387,10 +491,27 @@ export const updateBatch = async (req: AuthRequest, res: Response): Promise<void
   try {
     const { id } = req.params;
     const businessId = req.user!.businessId;
-    const { batchNo, salePrice, salePrice2, salePrice3, mrp, box, location, manufacturingDate, expiryDate } = req.body;
+    const {
+      batchNo,
+      salePrice,
+      salePrice2,
+      salePrice3,
+      mrp,
+      box,
+      rack,
+      location,
+      shadeNo,
+      designNo,
+      shadeCode,
+      colourShadeCode,
+      manufacturingDate,
+      expiryDate,
+    } = req.body;
 
     const batch = await Batch.findOne({ _id: id, businessId });
     if (!batch) { res.status(404).json({ message: 'Batch not found' }); return; }
+
+    const resolvedShadeCode = shadeCode !== undefined ? shadeCode : colourShadeCode;
 
     const updateFields: any = {};
     if (batchNo !== undefined) updateFields.batchNo = batchNo.trim();
@@ -398,13 +519,17 @@ export const updateBatch = async (req: AuthRequest, res: Response): Promise<void
     if (salePrice2 !== undefined) updateFields.salePrice2 = Number(salePrice2) || 0;
     if (salePrice3 !== undefined) updateFields.salePrice3 = Number(salePrice3) || 0;
     if (mrp !== undefined) updateFields.mrp = Number(mrp) || 0;
-    if (box !== undefined) updateFields.box = box.trim();
-    if (location !== undefined) updateFields.location = location.trim();
+    if (box !== undefined) updateFields.box = String(box).trim();
+    if (rack !== undefined) updateFields.rack = String(rack).trim();
+    if (location !== undefined) updateFields.location = String(location).trim();
+    if (shadeNo !== undefined) updateFields.shadeNo = String(shadeNo).trim();
+    if (designNo !== undefined) updateFields.designNo = String(designNo).trim();
+    if (resolvedShadeCode !== undefined) updateFields.shadeCode = String(resolvedShadeCode).trim();
     if (manufacturingDate !== undefined) updateFields.manufacturingDate = manufacturingDate ? new Date(manufacturingDate) : null;
     if (expiryDate !== undefined) updateFields.expiryDate = expiryDate ? new Date(expiryDate) : null;
 
     const updated = await Batch.findByIdAndUpdate(id, { $set: updateFields }, { new: true })
-      .populate('productId', 'name sku unit');
+      .populate('productId', 'name sku unit designNo shadeCode location');
 
     res.json({ message: 'Batch updated successfully', batch: updated });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
@@ -515,10 +640,21 @@ export const bulkImportInventory = async (req: AuthRequest, res: Response): Prom
 
         // --- Handle batch ---
         if (hasValidBatch) {
+          const bShadeNo = (row['Shade / Dye Lot No'] || row['Shade / Dye Lot No.'] || row.shadeNo || '').trim();
+          const bDesignNo = (row['Design No'] || row['Design No.'] || row['Design No. (D.No.)'] || row.designNo || '').trim();
+          const bShadeCode = (row['Colour / Shade Code'] || row['Shade Code'] || row.shadeCode || '').trim();
+          const bRack = (row['Rack'] || row.rack || '').trim();
+          const bLocation = (row['Batch Location'] || row['Location'] || row.location || '').trim();
+
           const batchUpdate: any = {
             $set: {
               salePrice: parseFloat(row['Batch Sale Price'] || row['Selling Price'] || row.sellingPrice || '0') || 0,
               mrp: parseFloat(row['Batch MRP'] || row['MRP'] || row.mrp || '0') || 0,
+              ...(bShadeNo ? { shadeNo: bShadeNo } : {}),
+              ...(bDesignNo ? { designNo: bDesignNo } : {}),
+              ...(bShadeCode ? { shadeCode: bShadeCode } : {}),
+              ...(bRack ? { rack: bRack } : {}),
+              ...(bLocation ? { location: bLocation } : {}),
               isActive: true,
             }
           };
@@ -544,6 +680,11 @@ export const bulkImportInventory = async (req: AuthRequest, res: Response): Prom
               currentStock: batchStock,
               salePrice: parseFloat(row['Batch Sale Price'] || row['Selling Price'] || row.sellingPrice || '0') || 0,
               mrp: parseFloat(row['Batch MRP'] || row['MRP'] || row.mrp || '0') || 0,
+              shadeNo: bShadeNo,
+              designNo: bDesignNo || product.designNo || '',
+              shadeCode: bShadeCode || product.shadeCode || '',
+              rack: bRack,
+              location: bLocation || product.location || '',
               manufacturingDate: mfgDate ? new Date(mfgDate) : undefined,
               expiryDate: expDate ? new Date(expDate) : undefined,
               isActive: true,

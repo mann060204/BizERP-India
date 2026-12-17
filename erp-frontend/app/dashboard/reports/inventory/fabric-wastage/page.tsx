@@ -700,7 +700,12 @@ export default function FabricWastageReportPage() {
                     <option value="">-- Select Batch --</option>
                     {availableBatchesForProduct.map((b: any) => (
                       <option key={b._id || b.batchNo} value={b.batchNo}>
-                        {b.batchNo} (Avail: {b.currentStock} {selectedProduct?.unit || 'Mtr'})
+                        {b.batchNo} (Avail: {b.currentStock} {selectedProduct?.unit || 'Mtr'}
+                        {b.shadeNo ? ` • Shade:${b.shadeNo}` : ''}
+                        {b.designNo ? ` • D:${b.designNo}` : ''}
+                        {b.shadeCode ? ` • ${b.shadeCode}` : ''}
+                        {b.rack ? ` • Rack:${b.rack}` : ''}
+                        {b.location ? ` • ${b.location}` : ''})
                       </option>
                     ))}
                   </select>

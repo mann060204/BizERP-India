@@ -47,6 +47,11 @@ export interface IManufacturingOrder extends Document {
   totalEstimatedCost: number;
   totalActualCost: number; // Final COGS
   batchNoGenerated?: string; // If a batch was generated for the finished good
+  batchShadeNo?: string;
+  batchDesignNo?: string;
+  batchShadeCode?: string;
+  batchRack?: string;
+  batchLocation?: string;
   notes?: string;
   createdBy: mongoose.Types.ObjectId;
   createdAt: Date;
@@ -101,6 +106,11 @@ const ManufacturingOrderSchema = new Schema<IManufacturingOrder>(
     totalEstimatedCost: { type: Number, default: 0 },
     totalActualCost: { type: Number, default: 0 },
     batchNoGenerated: { type: String },
+    batchShadeNo: { type: String, trim: true },
+    batchDesignNo: { type: String, trim: true },
+    batchShadeCode: { type: String, trim: true },
+    batchRack: { type: String, trim: true },
+    batchLocation: { type: String, trim: true },
     notes: String,
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   },

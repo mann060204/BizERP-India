@@ -8,7 +8,7 @@ interface InlineBatchSelectProps {
   selectedBatchNo?: string;
   selectedBatches?: { batchNo: string; quantity: number }[];
   unit?: string;
-  item?: { unit?: string; secondaryUnit?: string; conversionRate?: number; sellingPrice2?: number } | null;
+  item?: { unit?: string; secondaryUnit?: string; conversionRate?: number; sellingPrice2?: number; designNo?: string; shadeCode?: string; location?: string } | null;
   isWholesale?: boolean;
   extraAllowedMap?: Record<string, number>;
   autoOpenTrigger?: number;
@@ -76,11 +76,17 @@ export default function InlineBatchSelect({
     const bNo = String(b.batchNo);
     const maxAvail = getBatchMaxStockInUnit(b, item, activeUnit, extraAllowedMap[bNo] || 0);
     const price = isWholesale && b.salePrice2 > 0 ? b.salePrice2 : (b.salePrice || 0);
+    const designNo = b.designNo || item?.designNo;
+    const shadeCode = b.shadeCode || item?.shadeCode;
+    const loc = b.location || item?.location;
     const meta: string[] = [];
     meta.push(`Qty: ${maxAvail}${activeUnit ? ` ${activeUnit}` : ''}`);
     if (price > 0) meta.push(`₹${price}`);
     if (b.shadeNo) meta.push(`Shade: ${b.shadeNo}`);
-    if (b.location) meta.push(`Loc: ${b.location}`);
+    if (designNo) meta.push(`D.No: ${designNo}`);
+    if (shadeCode) meta.push(`Colour: ${shadeCode}`);
+    if (b.rack) meta.push(`Rack: ${b.rack}`);
+    if (loc) meta.push(`Loc: ${loc}`);
     return `${bNo} (${meta.join(' • ')})`;
   };
 
@@ -236,11 +242,21 @@ export default function InlineBatchSelect({
               >
                 <div className="min-w-0 truncate">
                   <span className="font-semibold">{bNo}</span>
-                  {(b.shadeNo || b.location) && (
-                    <span className="text-[10px] text-slate-500 ml-1.5">
-                      {[b.shadeNo && `Shade: ${b.shadeNo}`, b.location && `Loc: ${b.location}`].filter(Boolean).join(', ')}
-                    </span>
-                  )}
+                  {(() => {
+                    const designNo = b.designNo || item?.designNo;
+                    const shadeCode = b.shadeCode || item?.shadeCode;
+                    const loc = b.location || item?.location;
+                    const details = [
+                      b.shadeNo && `Shade: ${b.shadeNo}`,
+                      designNo && `D.No: ${designNo}`,
+                      shadeCode && `Colour: ${shadeCode}`,
+                      b.rack && `Rack: ${b.rack}`,
+                      loc && `Loc: ${loc}`,
+                    ].filter(Boolean);
+                    return details.length > 0 ? (
+                      <span className="text-[10px] text-slate-500 ml-1.5">{details.join(' • ')}</span>
+                    ) : null;
+                  })()}
                 </div>
                 <div className="flex items-center gap-2 shrink-0 text-[10px]">
                   {price > 0 && <span className="text-slate-600 font-medium">₹{price}</span>}

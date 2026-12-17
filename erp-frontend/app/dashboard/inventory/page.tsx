@@ -7,8 +7,8 @@ import toast from 'react-hot-toast';
 import ExportDropdown from '../../../components/shared/ExportDropdown';
 import QuickAddItemModal from '../../../components/modals/QuickAddItemModal';
 
-interface Product { _id: string; name: string; printName?: string; sku?: string; category?: string; group?: string; brand?: string; location?: string; unit: string; secondaryUnit?: string; conversionRate?: number; currentStock: number; reorderLevel: number; lowLevelLimit?: number; purchasePrice: number; sellingPrice?: number; mrp?: number; saleDiscount?: number; saleDiscountType?: string; gstRate?: number; hsnCode?: string; availableBatches?: BatchInfo[]; }
-interface BatchInfo { batchNo: string; currentStock: number; mrp?: number; salePrice?: number; manufacturingDate?: string; expiryDate?: string; }
+interface Product { _id: string; name: string; printName?: string; sku?: string; category?: string; group?: string; brand?: string; designNo?: string; shadeCode?: string; batchNo?: string; location?: string; unit: string; secondaryUnit?: string; conversionRate?: number; currentStock: number; reorderLevel: number; lowLevelLimit?: number; purchasePrice: number; sellingPrice?: number; mrp?: number; saleDiscount?: number; saleDiscountType?: string; gstRate?: number; hsnCode?: string; availableBatches?: BatchInfo[]; }
+interface BatchInfo { batchNo: string; shadeNo?: string; designNo?: string; shadeCode?: string; rack?: string; location?: string; currentStock: number; mrp?: number; salePrice?: number; manufacturingDate?: string; expiryDate?: string; }
 
 export default function InventoryPage() {
   const [inventory, setInventory] = useState<Product[]>([]);
@@ -20,7 +20,7 @@ export default function InventoryPage() {
   const [showModal, setShowModal] = useState(false);
   const [adjusting, setAdjusting] = useState<Product | null>(null);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ type: 'add', quantity: 0, reason: 'Physical Count', notes: '', batchNo: '', location: '' });
+  const [form, setForm] = useState({ type: 'add', quantity: 0, reason: 'Physical Count', notes: '', batchNo: '', shadeNo: '', designNo: '', shadeCode: '', rack: '', location: '' });
   const [batches, setBatches] = useState<BatchInfo[]>([]);
   const [loadingBatches, setLoadingBatches] = useState(false);
 
@@ -45,7 +45,18 @@ export default function InventoryPage() {
 
   const openAdjust = async (p: Product) => {
     setAdjusting(p);
-    setForm({ type: 'add', quantity: 0, reason: 'Physical Count', notes: '', batchNo: '', location: '' });
+    setForm({
+      type: 'add',
+      quantity: 0,
+      reason: 'Physical Count',
+      notes: '',
+      batchNo: '',
+      shadeNo: '',
+      designNo: p.designNo || '',
+      shadeCode: p.shadeCode || '',
+      rack: '',
+      location: p.location || '',
+    });
     setBatches([]);
     setShowModal(true);
     // Fetch batches for this product
@@ -117,7 +128,7 @@ export default function InventoryPage() {
         'Product Description',
         'Print Description', 'One Click Sale', 'Enable Tracking', 'Print Batch No', 'Print Expiry Date', 'Not For Sale',
         // Batch detail columns
-        'Batch No (Detail)', 'Batch Stock', 'Batch Sale Price', 'Batch MRP', 'Mfg Date', 'Expiry Date',
+        'Batch No (Detail)', 'Shade / Dye Lot No.', 'Batch Design No.', 'Batch Colour / Shade Code', 'Rack', 'Batch Location', 'Batch Stock', 'Batch Sale Price', 'Batch MRP', 'Mfg Date', 'Expiry Date',
       ];
 
       for (const p of products) {
@@ -175,6 +186,11 @@ export default function InventoryPage() {
             rows.push([
               ...baseValues,
               escape(b.batchNo || ''),
+              escape(b.shadeNo || ''),
+              escape(b.designNo || p.designNo || ''),
+              escape(b.shadeCode || p.shadeCode || ''),
+              escape(b.rack || ''),
+              escape(b.location || p.location || ''),
               escape(b.currentStock || 0),
               escape(b.salePrice || ''),
               escape(b.mrp || ''),
@@ -185,7 +201,7 @@ export default function InventoryPage() {
         } else {
           rows.push([
             ...baseValues,
-            escape(''), escape(''), escape(''), escape(''), escape(''), escape(''),
+            escape(''), escape(''), escape(''), escape(''), escape(''), escape(''), escape(''), escape(''), escape(''), escape(''), escape(''),
           ].join(','));
         }
       }
@@ -234,9 +250,9 @@ export default function InventoryPage() {
 
         {/* Filters */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="relative max-w-sm flex-1">
+          <div className="relative max-w-md flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-600" />
-            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search products..."
+            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search item, batch, shade, design, colour, rack, location..."
               className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-900 placeholder-[#475569] focus:outline-none focus:border-[#D4D4D4] transition text-sm" />
           </div>
           <div className="flex rounded-xl overflow-hidden border border-slate-200">
@@ -267,6 +283,12 @@ export default function InventoryPage() {
                 { header: 'Discount Type', key: 'saleDiscountType' },
                 { header: 'GST %', key: 'gstRate' },
                 { header: 'HSN Code', key: 'hsnCode' },
+                { header: 'Batch Number', render: (p) => p.availableBatches?.length ? p.availableBatches.map((b: any) => b.batchNo).join(', ') : (p.batchNo || '-') },
+                { header: 'Shade / Dye Lot No.', render: (p) => p.availableBatches?.length ? p.availableBatches.map((b: any) => b.shadeNo || '-').join(', ') : '-' },
+                { header: 'Design No.', render: (p) => p.availableBatches?.length ? p.availableBatches.map((b: any) => b.designNo || p.designNo || '-').join(', ') : (p.designNo || '-') },
+                { header: 'Colour / Shade Code', render: (p) => p.availableBatches?.length ? p.availableBatches.map((b: any) => b.shadeCode || p.shadeCode || '-').join(', ') : (p.shadeCode || '-') },
+                { header: 'Rack', render: (p) => p.availableBatches?.length ? p.availableBatches.map((b: any) => b.rack || '-').join(', ') : '-' },
+                { header: 'Location', render: (p) => p.availableBatches?.length ? p.availableBatches.map((b: any) => b.location || p.location || '-').join(', ') : (p.location || '-') },
                 { header: 'Stock', render: (p) => p.currentStock || 0 }
               ]}
             />
@@ -303,35 +325,96 @@ export default function InventoryPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-slate-200">
-                    {['Product', 'SKU', 'Category', 'Location', 'Current Stock', 'Stock Value', 'Status', 'Actions'].map(h => (
-                      <th key={h} className="text-left px-5 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider">{h}</th>
+                    {['Product', 'SKU', 'Category', 'Batch Number', 'Shade / Dye Lot', 'Design No.', 'Colour / Shade Code', 'Rack', 'Location', 'Current Stock', 'Stock Value', 'Status', 'Actions'].map(h => (
+                      <th key={h} className="text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap">{h}</th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#1A1A1A]">
+                <tbody className="divide-y divide-slate-100">
                   {inventory.map((p) => {
                     const isLow = p.currentStock <= p.reorderLevel;
+                    const itemBatches = p.availableBatches && p.availableBatches.length > 0 ? p.availableBatches : [];
+                    if (itemBatches.length > 0) {
+                      return itemBatches.map((b, bIdx) => (
+                        <tr key={`${p._id}-${b.batchNo}-${bIdx}`} className="hover:bg-[#F1F5F9] transition-colors group">
+                          <td className="px-4 py-3.5 text-slate-900 font-medium whitespace-nowrap">
+                            <div>{p.name}</div>
+                            {itemBatches.length > 1 && bIdx === 0 && (
+                              <span className="text-[10px] text-slate-500 font-normal">
+                                Total: {parseFloat((p.currentStock || 0).toFixed(2))} {p.unit} ({itemBatches.length} batches)
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 text-slate-600 font-mono text-xs whitespace-nowrap">{p.sku || '—'}</td>
+                          <td className="px-4 py-3.5 text-slate-600 whitespace-nowrap">{p.category || '—'}</td>
+                          <td className="px-4 py-3.5 whitespace-nowrap">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-xs font-semibold border border-blue-200 font-mono">
+                              {b.batchNo}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5 text-slate-700 text-xs whitespace-nowrap">{b.shadeNo || '—'}</td>
+                          <td className="px-4 py-3.5 text-slate-700 text-xs whitespace-nowrap">{b.designNo || p.designNo || '—'}</td>
+                          <td className="px-4 py-3.5 text-slate-700 text-xs whitespace-nowrap">{b.shadeCode || p.shadeCode || '—'}</td>
+                          <td className="px-4 py-3.5 text-slate-700 text-xs whitespace-nowrap">{b.rack || '—'}</td>
+                          <td className="px-4 py-3.5 text-slate-600 text-xs whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              <MapPin className="w-3 h-3 text-slate-400 flex-shrink-0" />
+                              <span>{b.location || p.location || '—'}</span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5 font-bold text-slate-900 whitespace-nowrap">
+                            {parseFloat((b.currentStock || 0).toFixed(2))} {p.unit}
+                          </td>
+                          <td className={`px-4 py-3.5 font-semibold whitespace-nowrap ${isLow ? 'text-red-500' : 'text-emerald-600'}`}>
+                            ₹{((b.currentStock || 0) * (p.purchasePrice || 0)).toFixed(2)}
+                          </td>
+                          <td className="px-4 py-3.5 whitespace-nowrap">
+                            {isLow ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium text-red-700 bg-red-50 border border-red-200"><AlertCircle className="w-3 h-3" /> Low Stock</span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200">In Stock</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 whitespace-nowrap">
+                            <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                              <button onClick={() => openAdjust(p)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-[#D4D4D4] transition text-xs font-medium">
+                                <Settings2 className="w-3.5 h-3.5" /> Adjust
+                              </button>
+                              <button onClick={() => openLocationTransfer(p)} title="Transfer location / godown" className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-200 text-violet-600 hover:bg-violet-50 hover:border-violet-400 transition text-xs font-medium">
+                                <ArrowRightLeft className="w-3.5 h-3.5" /> Transfer
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ));
+                    }
+
                     return (
                       <tr key={p._id} className="hover:bg-[#F1F5F9] transition-colors group">
-                        <td className="px-5 py-4 text-slate-900 font-medium">{p.name}</td>
-                        <td className="px-5 py-4 text-slate-600 font-mono text-xs">{p.sku || '—'}</td>
-                        <td className="px-5 py-4 text-slate-600">{p.category || '—'}</td>
-                        <td className="px-5 py-4 text-slate-600">
+                        <td className="px-4 py-3.5 text-slate-900 font-medium whitespace-nowrap">{p.name}</td>
+                        <td className="px-4 py-3.5 text-slate-600 font-mono text-xs whitespace-nowrap">{p.sku || '—'}</td>
+                        <td className="px-4 py-3.5 text-slate-600 whitespace-nowrap">{p.category || '—'}</td>
+                        <td className="px-4 py-3.5 text-slate-500 font-mono text-xs whitespace-nowrap">{p.batchNo || '—'}</td>
+                        <td className="px-4 py-3.5 text-slate-500 text-xs whitespace-nowrap">—</td>
+                        <td className="px-4 py-3.5 text-slate-600 text-xs whitespace-nowrap">{p.designNo || '—'}</td>
+                        <td className="px-4 py-3.5 text-slate-600 text-xs whitespace-nowrap">{p.shadeCode || '—'}</td>
+                        <td className="px-4 py-3.5 text-slate-500 text-xs whitespace-nowrap">—</td>
+                        <td className="px-4 py-3.5 text-slate-600 text-xs whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
                             <MapPin className="w-3 h-3 text-slate-400 flex-shrink-0" />
                             <span>{p.location || '—'}</span>
                           </div>
                         </td>
-                        <td className="px-5 py-4 font-bold text-slate-900">{parseFloat((p.currentStock || 0).toFixed(2))} {p.unit}</td>
-                        <td className={`px-5 py-4 font-semibold ${isLow ? 'text-red-500' : 'text-emerald-400'}`}>₹{(p.currentStock * p.purchasePrice).toFixed(2)}</td>
-                        <td className="px-5 py-4">
+                        <td className="px-4 py-3.5 font-bold text-slate-900 whitespace-nowrap">{parseFloat((p.currentStock || 0).toFixed(2))} {p.unit}</td>
+                        <td className={`px-4 py-3.5 font-semibold whitespace-nowrap ${isLow ? 'text-red-500' : 'text-emerald-600'}`}>₹{(p.currentStock * p.purchasePrice).toFixed(2)}</td>
+                        <td className="px-4 py-3.5 whitespace-nowrap">
                           {isLow ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium text-red-700 bg-red-50 border border-red-200"><AlertCircle className="w-3 h-3" /> Low Stock</span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200">In Stock</span>
                           )}
                         </td>
-                        <td className="px-5 py-4">
+                        <td className="px-4 py-3.5 whitespace-nowrap">
                           <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
                             <button onClick={() => openAdjust(p)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-[#D4D4D4] transition text-xs font-medium">
                               <Settings2 className="w-3.5 h-3.5" /> Adjust
@@ -389,11 +472,30 @@ export default function InventoryPage() {
                 {loadingBatches ? (
                   <div className="flex items-center gap-2 text-xs text-slate-500 py-2"><Loader2 className="w-3 h-3 animate-spin" /> Loading batches...</div>
                 ) : batches.length > 0 ? (
-                  <select value={form.batchNo} onChange={e => setForm({ ...form, batchNo: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-lg bg-[#F1F5F9] border border-slate-200 text-slate-900 focus:outline-none focus:border-[#D4D4D4] text-sm transition">
+                  <select
+                    value={form.batchNo}
+                    onChange={e => {
+                      const bObj = batches.find(b => b.batchNo === e.target.value);
+                      setForm({
+                        ...form,
+                        batchNo: e.target.value,
+                        shadeNo: bObj?.shadeNo || '',
+                        designNo: bObj?.designNo || adjusting?.designNo || '',
+                        shadeCode: bObj?.shadeCode || adjusting?.shadeCode || '',
+                        rack: bObj?.rack || '',
+                        location: bObj?.location || adjusting?.location || '',
+                      });
+                    }}
+                    className="w-full px-3 py-2.5 rounded-lg bg-[#F1F5F9] border border-slate-200 text-slate-900 focus:outline-none focus:border-[#D4D4D4] text-sm transition"
+                  >
                     <option value="">— No Batch —</option>
                     {batches.map(b => (
-                      <option key={b.batchNo} value={b.batchNo}>{b.batchNo} (Stock: {parseFloat((b.currentStock || 0).toFixed(2))})</option>
+                      <option key={b.batchNo} value={b.batchNo}>
+                        {b.batchNo} (Stock: {parseFloat((b.currentStock || 0).toFixed(2))}
+                        {b.shadeNo ? ` • Shade: ${b.shadeNo}` : ''}
+                        {b.rack ? ` • Rack: ${b.rack}` : ''}
+                        {b.location ? ` • Loc: ${b.location}` : ''})
+                      </option>
                     ))}
                   </select>
                 ) : (
@@ -403,11 +505,19 @@ export default function InventoryPage() {
                 )}
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1.5">Location / Godown <span className="text-slate-400">(Optional)</span></label>
-                <input value={form.location} onChange={e => setForm({ ...form, location: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#F1F5F9] border border-slate-200 text-slate-900 focus:outline-none focus:border-[#D4D4D4] text-sm transition"
-                  placeholder="e.g. Rack A1" />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1.5">Rack <span className="text-slate-400">(Optional)</span></label>
+                  <input value={form.rack} onChange={e => setForm({ ...form, rack: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg bg-[#F1F5F9] border border-slate-200 text-slate-900 focus:outline-none focus:border-[#D4D4D4] text-sm transition"
+                    placeholder="e.g. Rack A1" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1.5">Location / Godown <span className="text-slate-400">(Optional)</span></label>
+                  <input value={form.location} onChange={e => setForm({ ...form, location: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg bg-[#F1F5F9] border border-slate-200 text-slate-900 focus:outline-none focus:border-[#D4D4D4] text-sm transition"
+                    placeholder="e.g. Godown 1" />
+                </div>
               </div>
 
               <div>
