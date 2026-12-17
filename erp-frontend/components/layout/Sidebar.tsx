@@ -26,7 +26,7 @@ import { useAppDispatch, useAppSelector } from '../../hooks/useRedux';
 import { logout } from '../../store/slices/authSlice';
 import { useEstimationDrawer } from '../estimation/EstimationContext';
 
-const VERSION = 'v 3.0.1';
+const VERSION = 'v 3.5.1';
 
 const NAV_ITEMS = [
   { label: 'Dashboard',   href: '/dashboard',           icon: LayoutDashboard },

@@ -10,7 +10,23 @@ export const getSuppliers = async (req: AuthRequest, res: Response): Promise<voi
     const { search, page = '1', limit = '50' } = req.query as any;
     const businessId = req.user!.businessId;
     const query: any = { businessId, isActive: true };
-    if (search) query.name = { $regex: search, $options: 'i' };
+    if (search) {
+      const escaped = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      query.$or = [
+        { name: { $regex: escaped, $options: 'i' } },
+        { mobile: { $regex: escaped, $options: 'i' } },
+        { email: { $regex: escaped, $options: 'i' } },
+        { gstin: { $regex: escaped, $options: 'i' } },
+        { tradeName: { $regex: escaped, $options: 'i' } },
+        { partyCode: { $regex: escaped, $options: 'i' } },
+        { category: { $regex: escaped, $options: 'i' } },
+        { udyamNo: { $regex: escaped, $options: 'i' } },
+        { 'address.city': { $regex: escaped, $options: 'i' } },
+        { 'address.state': { $regex: escaped, $options: 'i' } },
+        { 'address.street': { $regex: escaped, $options: 'i' } },
+        { 'address.pinCode': { $regex: escaped, $options: 'i' } },
+      ];
+    }
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const [suppliers, total] = await Promise.all([
@@ -94,10 +110,19 @@ export const bulkCreateSuppliers = async (req: AuthRequest, res: Response): Prom
           note: s.note || '',
           priceCategory: s.priceCategory || 'Retail',
           creditLimit: Number(s.creditLimit) || 0,
+          creditDays: s.creditDays !== undefined ? Number(s.creditDays) : 30,
           creditAllowed: s.creditAllowed !== false,
           openingBalance: Number(s.openingBalance) || 0,
           currentBalance: Number(s.openingBalance) || 0,
           balanceType: s.balanceType || 'Credit',
+          partyCode: s.partyCode || '',
+          category: s.category || 'Fabric & Upholstery',
+          stateCode: s.stateCode || '',
+          udyamNo: s.udyamNo || '',
+          msmeRegistered: Boolean(s.msmeRegistered),
+          msmeCategory: s.msmeCategory || 'Micro',
+          tdsApplicable: Boolean(s.tdsApplicable),
+          tdsSection: s.tdsSection || '194Q',
           address: {
             street: s.address?.street || s.street || '',
             city: s.address?.city || s.city || '',
@@ -106,9 +131,12 @@ export const bulkCreateSuppliers = async (req: AuthRequest, res: Response): Prom
             country: s.address?.country || s.country || 'India',
           },
           bankDetails: {
+            accountHolderName: s.bankDetails?.accountHolderName || s.accountHolderName || '',
             bankName: s.bankDetails?.bankName || s.bankName || '',
             accountNumber: s.bankDetails?.accountNumber || s.accountNumber || '',
             ifsc: s.bankDetails?.ifsc || s.ifsc || '',
+            branchName: s.bankDetails?.branchName || s.branchName || '',
+            upiId: s.bankDetails?.upiId || s.upiId || '',
           },
           documentType: s.documentType || '',
           documentNo: s.documentNo || '',

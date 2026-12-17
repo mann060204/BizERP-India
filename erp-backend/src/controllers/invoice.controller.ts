@@ -14,6 +14,149 @@ import { convertToMainUnit, getEffectiveConversionRate, validateDualUnitSetup } 
 import DiscountUsage from '../models/DiscountUsage.model';
 import DiscountAuditLog from '../models/DiscountAuditLog.model';
 
+const MIN_POSITIVE_STOCK = 0.0001;
+const normalizeStockQty = (val: number) => {
+  const rounded = Math.round((Number(val) || 0) * 10000) / 10000;
+  return Math.abs(rounded) < MIN_POSITIVE_STOCK ? 0 : rounded;
+};
+
+/**
+ * Applies or reverses Product and Batch stock changes for an invoice line item,
+ * converting secondary units consistently and normalizing near-zero float residue to 0.
+ */
+async function applyInvoiceLineStockChange(params: {
+  businessId: any;
+  userId: any;
+  invoiceNumber: string;
+  documentType?: 'PurchaseBill' | 'Invoice' | 'SalesReturn' | 'PurchaseReturn' | 'Adjustment' | 'Manual';
+  item: any;
+  direction: 'deduct' | 'restore';
+  attachAudit?: boolean;
+}) {
+  const {
+    businessId,
+    userId,
+    invoiceNumber,
+    documentType = 'Invoice',
+    item,
+    direction,
+    attachAudit = false,
+  } = params;
+
+  if (!item?.productId) return;
+  const product = await Product.findById(item.productId).lean();
+  if (!product) return;
+
+  const enteredUnit = item.enteredUnit || item.unit || product.unit;
+  const usesSecondaryUnit = enteredUnit !== product.unit && Boolean(product.secondaryUnit);
+  const sign = direction === 'deduct' ? -1 : 1;
+
+  // Compute batch allocations first so Product and Batch stay consistent
+  const batchUpdates: { batchNo: string; qtyMain: number }[] = [];
+  if (Array.isArray(item.batches) && item.batches.length > 0) {
+    for (const b of item.batches) {
+      const cleanBatchNo = String(b?.batchNo || '').trim();
+      const rawQty = Number(b?.quantity || 0);
+      if (!cleanBatchNo || rawQty <= 0) continue;
+      const bDoc = await Batch.findOne({ businessId, productId: item.productId, batchNo: cleanBatchNo }).lean();
+      const qtyMain = usesSecondaryUnit
+        ? convertToMainUnit(rawQty, enteredUnit, product, bDoc)
+        : rawQty;
+      if (qtyMain > 0) batchUpdates.push({ batchNo: cleanBatchNo, qtyMain });
+    }
+  } else if (item.batchNo) {
+    const cleanBatchNo = String(item.batchNo).trim();
+    const bDoc = await Batch.findOne({
+      businessId,
+      productId: item.productId,
+      ...(item.batchId ? { _id: item.batchId } : { batchNo: cleanBatchNo }),
+    }).lean();
+    const rawQty = (item.actualQty !== undefined && item.actualQty !== null && Number(item.actualQty) > 0)
+      ? Number(item.actualQty)
+      : Number(item.quantity || 0);
+    const qtyMain = usesSecondaryUnit
+      ? convertToMainUnit(rawQty, enteredUnit, product, bDoc)
+      : rawQty;
+    if (cleanBatchNo && qtyMain > 0) {
+      batchUpdates.push({ batchNo: cleanBatchNo, qtyMain });
+    }
+  }
+
+  let batchDoc: any = null;
+  if (product.enableTracking && (item.batchId || item.batchNo)) {
+    batchDoc = await Batch.findOne({
+      businessId,
+      productId: item.productId,
+      ...(item.batchId ? { _id: item.batchId } : { batchNo: String(item.batchNo).trim() }),
+    }).lean();
+  }
+
+  let qtyMainForProduct: number;
+  let conversionRateUsed: number | undefined;
+  if (usesSecondaryUnit) {
+    validateDualUnitSetup(product);
+    const qtyBase = (item.actualQty !== undefined && item.actualQty !== null && Number(item.actualQty) > 0)
+      ? Number(item.actualQty)
+      : Number(item.quantity || 0);
+    qtyMainForProduct = batchUpdates.length > 0
+      ? batchUpdates.reduce((s, b) => s + b.qtyMain, 0)
+      : convertToMainUnit(qtyBase, enteredUnit, product, batchDoc);
+    conversionRateUsed = getEffectiveConversionRate(product, batchDoc) ?? undefined;
+  } else {
+    const explicitActual = (item.actualQty !== undefined && item.actualQty !== null) ? Number(item.actualQty) : null;
+    qtyMainForProduct = batchUpdates.length > 0
+      ? batchUpdates.reduce((s, b) => s + b.qtyMain, 0)
+      : (explicitActual !== null ? explicitActual : Number(item.quantity || 0));
+  }
+
+  if (attachAudit) {
+    item.enteredUnit = enteredUnit;
+    item.convertedQty = qtyMainForProduct;
+    item.conversionRateUsed = conversionRateUsed;
+    if (batchDoc) item.batchId = batchDoc._id;
+  }
+
+  if (qtyMainForProduct > 0) {
+    const updatedProduct = await Product.findByIdAndUpdate(
+      item.productId,
+      { $inc: { currentStock: sign * qtyMainForProduct } },
+      { new: true }
+    );
+    if (updatedProduct) {
+      const cleanProdStock = normalizeStockQty(updatedProduct.currentStock);
+      if (cleanProdStock !== updatedProduct.currentStock) {
+        await Product.updateOne({ _id: updatedProduct._id }, { $set: { currentStock: cleanProdStock } });
+      }
+    }
+  }
+
+  for (const bu of batchUpdates) {
+    const updatedBatch = await Batch.findOneAndUpdate(
+      { businessId, productId: item.productId, batchNo: bu.batchNo },
+      { $inc: { currentStock: sign * bu.qtyMain } },
+      { new: true }
+    );
+    if (updatedBatch) {
+      const cleanBatchStock = normalizeStockQty(updatedBatch.currentStock);
+      if (cleanBatchStock !== updatedBatch.currentStock) {
+        await Batch.updateOne({ _id: updatedBatch._id }, { $set: { currentStock: cleanBatchStock } });
+        updatedBatch.currentStock = cleanBatchStock;
+      }
+      await BatchLog.create({
+        businessId,
+        batchId: updatedBatch._id,
+        productId: item.productId,
+        action: direction === 'deduct' ? 'STOCK_OUT' : 'STOCK_IN',
+        quantityChanged: sign * bu.qtyMain,
+        currentStock: updatedBatch.currentStock,
+        documentType,
+        documentNumber: invoiceNumber,
+        userId,
+      });
+    }
+  }
+}
+
 /**
  * Validates that explicitly selected batch quantities on an invoice do not exceed
  * available Batch.currentStock (accounting for previously saved qty when editing).
@@ -316,105 +459,20 @@ export const createInvoice = async (req: AuthRequest, res: Response): Promise<vo
 
     // Deduct stock for product items (with dual-unit conversion)
     for (const item of lineItems) {
-      if (item.productId && item.quantity > 0) {
+      const hasStockQty =
+        Number(item.quantity) > 0 ||
+        Number(item.actualQty) > 0 ||
+        (Array.isArray(item.batches) && item.batches.some((b: any) => Number(b?.quantity) > 0));
+      if (item.productId && hasStockQty) {
         try {
-          // Fetch the product to get unit configuration
-          const product = await Product.findById(item.productId).lean();
-          if (!product) continue;
-
-          // Determine which unit was entered (fall back to item.unit if not set)
-          const enteredUnit = item.enteredUnit || item.unit || product.unit;
-
-          // Resolve the batch if the item uses batch-level conversion rate
-          let batchDoc: any = null;
-          if (product.enableTracking && (item.batchId || item.batchNo)) {
-            batchDoc = await Batch.findOne({
-              businessId,
-              productId: item.productId,
-              ...(item.batchId ? { _id: item.batchId } : { batchNo: item.batchNo }),
-            }).lean();
-          }
-
-          // Convert entered qty → main unit qty for stock deduction
-          let qtyToDeduct: number;
-          let conversionRateUsed: number | undefined;
-
-          if (enteredUnit !== product.unit && product.secondaryUnit) {
-            // Second unit path — apply conversion (prefer actualQty when explicitly specified)
-            validateDualUnitSetup(product);
-            const qtyBase = item.actualQty !== undefined && item.actualQty !== null && item.actualQty > 0
-              ? Number(item.actualQty)
-              : Number(item.quantity);
-            qtyToDeduct = convertToMainUnit(qtyBase, enteredUnit, product, batchDoc);
-            conversionRateUsed = getEffectiveConversionRate(product, batchDoc) ?? undefined;
-          } else {
-            // Main unit path — use actualQty (batch difference) or billed qty
-            qtyToDeduct = item.actualQty !== undefined && item.actualQty !== null
-              ? item.actualQty
-              : item.quantity;
-          }
-
-          // Attach audit fields back onto the line item for storage
-          item.enteredUnit = enteredUnit;
-          item.convertedQty = qtyToDeduct;
-          item.conversionRateUsed = conversionRateUsed;
-          if (batchDoc) item.batchId = batchDoc._id;
-
-          // Deduct from product stock
-          await Product.findByIdAndUpdate(item.productId, {
-            $inc: { currentStock: -qtyToDeduct },
+          await applyInvoiceLineStockChange({
+            businessId,
+            userId: req.user!.userId,
+            invoiceNumber,
+            item,
+            direction: 'deduct',
+            attachAudit: true,
           });
-
-          // Deduct from batch stock if applicable
-          if (item.batches && item.batches.length > 0) {
-            for (const b of item.batches) {
-              // For multi-batch lines, each b.quantity is in the entered unit
-              const bDoc = await Batch.findOne({ businessId, productId: item.productId, batchNo: b.batchNo }).lean();
-              const bQtyMainUnit = (enteredUnit !== product.unit && product.secondaryUnit)
-                ? convertToMainUnit(b.quantity, enteredUnit, product, bDoc)
-                : b.quantity;
-
-              const updatedBatch = await Batch.findOneAndUpdate(
-                { businessId, productId: item.productId, batchNo: b.batchNo },
-                { $inc: { currentStock: -bQtyMainUnit } },
-                { new: true }
-              );
-
-              if (updatedBatch) {
-                await BatchLog.create({
-                  businessId,
-                  batchId: updatedBatch._id,
-                  productId: item.productId,
-                  action: 'STOCK_OUT',
-                  quantityChanged: -bQtyMainUnit,
-                  currentStock: updatedBatch.currentStock,
-                  documentType: 'Invoice',
-                  documentNumber: invoiceNumber,
-                  userId: req.user!.userId,
-                });
-              }
-            }
-          } else if (item.batchNo) {
-            const updatedBatch = await Batch.findOneAndUpdate(
-              { businessId, productId: item.productId, batchNo: item.batchNo },
-              { $inc: { currentStock: -qtyToDeduct } },
-              { new: true }
-            );
-
-            if (updatedBatch) {
-              await BatchLog.create({
-                businessId,
-                batchId: updatedBatch._id,
-                productId: item.productId,
-                action: 'STOCK_OUT',
-                quantityChanged: -qtyToDeduct,
-                currentStock: updatedBatch.currentStock,
-                documentType: 'Invoice',
-                documentNumber: invoiceNumber,
-                userId: req.user!.userId,
-              });
-            }
-          }
         } catch (stockErr: any) {
           console.error(`Failed to deduct stock for product ${item.productId}:`, stockErr);
           // Propagate dual-unit validation errors as 400
@@ -573,24 +631,14 @@ export const updateInvoice = async (req: AuthRequest, res: Response): Promise<vo
     // Reverse old stock deductions
     for (const oldItem of existingInvoice.lineItems) {
       if (oldItem.productId) {
-        const qtyToReverse = oldItem.actualQty !== undefined && oldItem.actualQty !== null ? oldItem.actualQty : oldItem.quantity;
-        await Product.findByIdAndUpdate(oldItem.productId, {
-          $inc: { currentStock: qtyToReverse },
+        await applyInvoiceLineStockChange({
+          businessId,
+          userId: req.user!.userId,
+          invoiceNumber: existingInvoice.invoiceNumber,
+          documentType: 'Invoice',
+          item: oldItem,
+          direction: 'restore',
         });
-
-        if (oldItem.batches && oldItem.batches.length > 0) {
-          for (const b of oldItem.batches) {
-            await Batch.findOneAndUpdate(
-              { businessId, productId: oldItem.productId, batchNo: b.batchNo },
-              { $inc: { currentStock: b.quantity } }
-            );
-          }
-        } else if (oldItem.batchNo) {
-          await Batch.findOneAndUpdate(
-            { businessId, productId: oldItem.productId, batchNo: oldItem.batchNo },
-            { $inc: { currentStock: qtyToReverse } }
-          );
-        }
       }
     }
 
@@ -605,24 +653,15 @@ export const updateInvoice = async (req: AuthRequest, res: Response): Promise<vo
     // Apply new stock deductions
     for (const item of lineItems) {
       if (item.productId) {
-        const qtyToDeduct = item.actualQty !== undefined && item.actualQty !== null ? item.actualQty : item.quantity;
-        await Product.findByIdAndUpdate(item.productId, {
-          $inc: { currentStock: -qtyToDeduct },
+        await applyInvoiceLineStockChange({
+          businessId,
+          userId: req.user!.userId,
+          invoiceNumber: req.body.invoiceNumber || existingInvoice.invoiceNumber,
+          documentType: 'Invoice',
+          item,
+          direction: 'deduct',
+          attachAudit: true,
         });
-
-        if (item.batches && item.batches.length > 0) {
-          for (const b of item.batches) {
-            await Batch.findOneAndUpdate(
-              { businessId, productId: item.productId, batchNo: b.batchNo },
-              { $inc: { currentStock: -b.quantity } }
-            );
-          }
-        } else if (item.batchNo) {
-          await Batch.findOneAndUpdate(
-            { businessId, productId: item.productId, batchNo: item.batchNo },
-            { $inc: { currentStock: -qtyToDeduct } }
-          );
-        }
       }
     }
 
@@ -852,24 +891,14 @@ export const cancelInvoice = async (req: AuthRequest, res: Response): Promise<vo
     for (const item of invoice.lineItems) {
       if (item.productId) {
         try {
-          const qtyToReverse = item.actualQty !== undefined && item.actualQty !== null ? item.actualQty : item.quantity;
-          await Product.findByIdAndUpdate(item.productId, {
-            $inc: { currentStock: qtyToReverse },
+          await applyInvoiceLineStockChange({
+            businessId,
+            userId: req.user!.userId,
+            invoiceNumber: invoice.invoiceNumber,
+            documentType: 'Invoice',
+            item,
+            direction: 'restore',
           });
-          
-          if (item.batches && item.batches.length > 0) {
-            for (const b of item.batches) {
-              await Batch.findOneAndUpdate(
-                { businessId, productId: item.productId, batchNo: b.batchNo },
-                { $inc: { currentStock: b.quantity } }
-              );
-            }
-          } else if (item.batchNo) {
-            await Batch.findOneAndUpdate(
-              { businessId, productId: item.productId, batchNo: item.batchNo },
-              { $inc: { currentStock: qtyToReverse } }
-            );
-          }
         } catch (stockErr) {
           console.error(`Failed to reverse stock for product ${item.productId}:`, stockErr);
         }

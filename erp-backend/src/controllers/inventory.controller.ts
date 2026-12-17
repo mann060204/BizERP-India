@@ -350,9 +350,12 @@ export const getBatchLogs = async (req: AuthRequest, res: Response): Promise<voi
 export const listBatches = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const businessId = req.user!.businessId;
-    const { search, productId } = req.query as any;
+    const { search, productId, includeEmpty } = req.query as any;
 
     const query: any = { businessId, isActive: true };
+    if (includeEmpty !== 'true') {
+      query.currentStock = { $gt: MIN_POSITIVE_STOCK };
+    }
     if (productId) query.productId = productId;
 
     const batches = await Batch.find(query)

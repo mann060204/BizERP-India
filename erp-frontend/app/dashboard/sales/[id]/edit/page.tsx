@@ -550,6 +550,7 @@ export default function EditInvoicePage() {
       primaryRate: firstBatch?.salePrice || baseData.primaryRate,
       sellingPrice2: firstBatch?.salePrice2 || baseData.sellingPrice2,
       sellingPrice3: firstBatch?.salePrice3 || baseData.sellingPrice3,
+      batchNo: selectedBatches.length === 1 ? selectedBatches[0].batchNo : '',
       actualQty: totalQty,
       batches: selectedBatches
     });
@@ -664,6 +665,8 @@ export default function EditInvoicePage() {
             ...item,
             batchNo: alloc.batchNo,
             quantity: alloc.allocatedQuantity,
+            actualQty: alloc.allocatedQuantity,
+            batches: [{ batchNo: alloc.batchNo, quantity: alloc.allocatedQuantity }],
             rate: alloc.salePrice || item.rate, // Optionally use batch salePrice
             mrp: alloc.mrp || item.mrp
           });
