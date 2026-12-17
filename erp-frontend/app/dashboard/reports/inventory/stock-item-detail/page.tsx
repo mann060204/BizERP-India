@@ -1,9 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import DetailedReportShell from '../../../../../components/reports/DetailedReportShell';
-import TableScrollBar from '../../../../../components/shared/TableScrollBar';
 import { reportsApi } from '../../../../../lib/erp-api';
 import {
   exportReportExcel,
@@ -35,8 +34,6 @@ export default function StockDetailAndBatchReportPage() {
   const [products, setProducts] = useState<any[]>([]);
   const [summary, setSummary] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const batchTableScrollRef = useRef<HTMLDivElement>(null);
-  const movementTableScrollRef = useRef<HTMLDivElement>(null);
 
   const fetchReport = useCallback(async () => {
     setLoading(true);
@@ -424,97 +421,91 @@ export default function StockDetailAndBatchReportPage() {
                   No stock batches match the selected filters.
                 </div>
               ) : (
-                <div>
-                  <TableScrollBar
-                    scrollRef={batchTableScrollRef}
-                    frozenHint="Item Name & Batch/Lot frozen"
-                  />
-                  <div ref={batchTableScrollRef} className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead>
-                        <tr className="bg-[#f8fafc] border-b border-slate-200 text-slate-800 font-bold">
-                          <th className="w-[210px] min-w-[210px] px-3 py-2.5 border-r border-slate-200 whitespace-nowrap md:sticky md:left-0 z-30 bg-[#f8fafc]">Item Name</th>
-                          <th className="w-[155px] min-w-[155px] px-3 py-2.5 border-r border-slate-200 whitespace-nowrap md:sticky md:left-[210px] z-30 bg-[#f8fafc] md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">Batch/Lot No</th>
-                          <th className="px-3 py-2.5 border-r border-slate-200 whitespace-nowrap">Shade / Dye Lot</th>
-                          <th className="px-3 py-2.5 border-r border-slate-200 whitespace-nowrap">Design No.</th>
-                          <th className="px-3 py-2.5 border-r border-slate-200 whitespace-nowrap">Colour / Shade Code</th>
-                          <th className="px-3 py-2.5 border-r border-slate-200 whitespace-nowrap">Rack / Location</th>
-                          <th className="px-3 py-2.5 border-r border-slate-200 text-right whitespace-nowrap">Opening Qty</th>
-                          <th className="px-3 py-2.5 border-r border-slate-200 text-right whitespace-nowrap">In Qty</th>
-                          <th className="px-3 py-2.5 border-r border-slate-200 text-right whitespace-nowrap">Out Qty</th>
-                          <th className="px-3 py-2.5 border-r border-slate-200 text-right whitespace-nowrap">Closing Qty</th>
-                          <th className="px-3 py-2.5 text-right whitespace-nowrap">Stock Value</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200">
-                        {batchRows.map((row, idx) => (
-                          <tr
-                            key={`${row.productId}-${row.batchNo}-${idx}`}
-                            onClick={() => setProductId(row.productId)}
-                            className="group hover:bg-purple-50 cursor-pointer transition-colors"
-                            title="Click to filter movement history for this item"
-                          >
-                            <td className="w-[210px] min-w-[210px] px-3 py-2.5 border-r border-slate-200 font-medium text-slate-900 md:sticky md:left-0 z-20 bg-white group-hover:bg-purple-50">
-                              <div>{row.itemName}</div>
-                              {(row.materialType !== '-' || row.fabricWidth !== '-') && (
-                                <div className="text-[10px] text-slate-500 mt-0.5">
-                                  {[row.materialType !== '-' && row.materialType, row.fabricWidth !== '-' && row.fabricWidth].filter(Boolean).join(' • ')}
-                                </div>
-                              )}
-                            </td>
-                            <td className="w-[155px] min-w-[155px] px-3 py-2.5 border-r border-slate-200 font-mono text-[11px] text-slate-700 whitespace-nowrap md:sticky md:left-[210px] z-20 bg-white group-hover:bg-purple-50 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">
-                              {row.batchNo || '-'}
-                            </td>
-                            <td className="px-3 py-2.5 border-r border-slate-200 text-slate-700 whitespace-nowrap">
-                              {row.shadeNo || '-'}
-                            </td>
-                            <td className="px-3 py-2.5 border-r border-slate-200 text-slate-700 whitespace-nowrap">
-                              {row.designNo || '-'}
-                            </td>
-                            <td className="px-3 py-2.5 border-r border-slate-200 text-slate-700 whitespace-nowrap">
-                              {row.shadeCode || '-'}
-                            </td>
-                            <td className="px-3 py-2.5 border-r border-slate-200 text-slate-700 whitespace-nowrap">
-                              {row.rack || row.location ? (
-                                <div className="leading-tight">
-                                  {row.rack && <div className="font-medium text-slate-800">{row.rack}</div>}
-                                  {row.location && <div className="text-[11px] text-slate-500">{row.location}</div>}
-                                </div>
-                              ) : (
-                                '-'
-                              )}
-                            </td>
-                            <td className="px-3 py-2.5 border-r border-slate-200 text-right text-slate-800 whitespace-nowrap">
-                              {formatQty(row.openingQty, row.unit)}
-                            </td>
-                            <td className="px-3 py-2.5 border-r border-slate-200 text-right text-emerald-700 font-medium whitespace-nowrap">
-                              {formatQty(row.inQty, row.unit, true)}
-                            </td>
-                            <td className="px-3 py-2.5 border-r border-slate-200 text-right text-rose-700 font-medium whitespace-nowrap">
-                              {formatQty(row.outQty, row.unit, true)}
-                            </td>
-                            <td className="px-3 py-2.5 border-r border-slate-200 text-right font-semibold text-slate-900 whitespace-nowrap">
-                              {formatQty(row.closingQty, row.unit)}
-                            </td>
-                            <td className="px-3 py-2.5 text-right font-semibold text-slate-900 whitespace-nowrap">
-                              {fmtINR(row.stockValue)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                      <tfoot>
-                        <tr className="bg-slate-100 border-t-2 border-slate-300 font-bold text-slate-900">
-                          <td colSpan={2} className="px-3 py-2.5 text-left border-r border-slate-200 md:sticky md:left-0 z-20 bg-slate-100 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">
-                            Total Closing Stock Value
+                <div className="erp-table-scroll overflow-auto max-h-[65vh] relative">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[#f8fafc] border-b border-slate-200 text-slate-800 font-bold">
+                        <th className="w-[210px] min-w-[210px] px-3 py-2.5 border-r border-slate-200 whitespace-nowrap sticky top-0 md:left-0 z-30 bg-[#f8fafc]">Item Name</th>
+                        <th className="w-[155px] min-w-[155px] px-3 py-2.5 border-r border-slate-200 whitespace-nowrap sticky top-0 md:left-[210px] z-30 bg-[#f8fafc] md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">Batch/Lot No</th>
+                        <th className="px-3 py-2.5 border-r border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Shade / Dye Lot</th>
+                        <th className="px-3 py-2.5 border-r border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Design No.</th>
+                        <th className="px-3 py-2.5 border-r border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Colour / Shade Code</th>
+                        <th className="px-3 py-2.5 border-r border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Rack / Location</th>
+                        <th className="px-3 py-2.5 border-r border-slate-200 text-right whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Opening Qty</th>
+                        <th className="px-3 py-2.5 border-r border-slate-200 text-right whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">In Qty</th>
+                        <th className="px-3 py-2.5 border-r border-slate-200 text-right whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Out Qty</th>
+                        <th className="px-3 py-2.5 border-r border-slate-200 text-right whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Closing Qty</th>
+                        <th className="px-3 py-2.5 text-right whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Stock Value</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {batchRows.map((row, idx) => (
+                        <tr
+                          key={`${row.productId}-${row.batchNo}-${idx}`}
+                          onClick={() => setProductId(row.productId)}
+                          className="group hover:bg-purple-50 cursor-pointer transition-colors"
+                          title="Click to filter movement history for this item"
+                        >
+                          <td className="w-[210px] min-w-[210px] px-3 py-2.5 border-r border-slate-200 font-medium text-slate-900 md:sticky md:left-0 z-10 bg-white group-hover:bg-purple-50">
+                            <div>{row.itemName}</div>
+                            {(row.materialType !== '-' || row.fabricWidth !== '-') && (
+                              <div className="text-[10px] text-slate-500 mt-0.5">
+                                {[row.materialType !== '-' && row.materialType, row.fabricWidth !== '-' && row.fabricWidth].filter(Boolean).join(' • ')}
+                              </div>
+                            )}
                           </td>
-                          <td colSpan={8} className="px-3 py-2.5 border-r border-slate-200" />
-                          <td className="px-3 py-2.5 text-right text-sm font-extrabold text-slate-900">
-                            {fmtINR(summary?.totalClosingStockValue || 0)}
+                          <td className="w-[155px] min-w-[155px] px-3 py-2.5 border-r border-slate-200 font-mono text-[11px] text-slate-700 whitespace-nowrap md:sticky md:left-[210px] z-10 bg-white group-hover:bg-purple-50 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">
+                            {row.batchNo || '-'}
+                          </td>
+                          <td className="px-3 py-2.5 border-r border-slate-200 text-slate-700 whitespace-nowrap">
+                            {row.shadeNo || '-'}
+                          </td>
+                          <td className="px-3 py-2.5 border-r border-slate-200 text-slate-700 whitespace-nowrap">
+                            {row.designNo || '-'}
+                          </td>
+                          <td className="px-3 py-2.5 border-r border-slate-200 text-slate-700 whitespace-nowrap">
+                            {row.shadeCode || '-'}
+                          </td>
+                          <td className="px-3 py-2.5 border-r border-slate-200 text-slate-700 whitespace-nowrap">
+                            {row.rack || row.location ? (
+                              <div className="leading-tight">
+                                {row.rack && <div className="font-medium text-slate-800">{row.rack}</div>}
+                                {row.location && <div className="text-[11px] text-slate-500">{row.location}</div>}
+                              </div>
+                            ) : (
+                              '-'
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5 border-r border-slate-200 text-right text-slate-800 whitespace-nowrap">
+                            {formatQty(row.openingQty, row.unit)}
+                          </td>
+                          <td className="px-3 py-2.5 border-r border-slate-200 text-right text-emerald-700 font-medium whitespace-nowrap">
+                            {formatQty(row.inQty, row.unit, true)}
+                          </td>
+                          <td className="px-3 py-2.5 border-r border-slate-200 text-right text-rose-700 font-medium whitespace-nowrap">
+                            {formatQty(row.outQty, row.unit, true)}
+                          </td>
+                          <td className="px-3 py-2.5 border-r border-slate-200 text-right font-semibold text-slate-900 whitespace-nowrap">
+                            {formatQty(row.closingQty, row.unit)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-semibold text-slate-900 whitespace-nowrap">
+                            {fmtINR(row.stockValue)}
                           </td>
                         </tr>
-                      </tfoot>
-                    </table>
-                  </div>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-slate-100 border-t-2 border-slate-300 font-bold text-slate-900">
+                        <td colSpan={2} className="px-3 py-2.5 text-left border-r border-slate-200 md:sticky md:left-0 z-10 bg-slate-100 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">
+                          Total Closing Stock Value
+                        </td>
+                        <td colSpan={8} className="px-3 py-2.5 border-r border-slate-200" />
+                        <td className="px-3 py-2.5 text-right text-sm font-extrabold text-slate-900">
+                          {fmtINR(summary?.totalClosingStockValue || 0)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
                 </div>
               )}
             </div>
@@ -534,38 +525,33 @@ export default function StockDetailAndBatchReportPage() {
                   No purchase, sale, return, or adjustment transactions in this date range.
                 </div>
               ) : (
-                <div>
-                  <TableScrollBar
-                    scrollRef={movementTableScrollRef}
-                    frozenHint="Date & Type frozen"
-                  />
-                  <div ref={movementTableScrollRef} className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead>
-                        <tr className="bg-[#f8fafc] border-b border-slate-200 text-slate-700 font-bold">
-                          <th className="w-[100px] min-w-[100px] px-3 py-2 border-r border-slate-200 whitespace-nowrap md:sticky md:left-0 z-30 bg-[#f8fafc]">Date</th>
-                          <th className="w-[105px] min-w-[105px] px-3 py-2 border-r border-slate-200 whitespace-nowrap md:sticky md:left-[100px] z-30 bg-[#f8fafc] md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">Type</th>
-                          <th className="px-3 py-2 border-r border-slate-200 whitespace-nowrap">Voucher / Bill No</th>
-                          <th className="px-3 py-2 border-r border-slate-200 whitespace-nowrap">Customer / Supplier</th>
-                          <th className="px-3 py-2 border-r border-slate-200 whitespace-nowrap">Item Name</th>
-                          <th className="px-3 py-2 border-r border-slate-200 whitespace-nowrap">Batch/Lot No</th>
-                          <th className="px-3 py-2 border-r border-slate-200 whitespace-nowrap">Shade / Dye Lot</th>
-                          <th className="px-3 py-2 border-r border-slate-200 whitespace-nowrap">Design No.</th>
-                          <th className="px-3 py-2 border-r border-slate-200 whitespace-nowrap">Colour / Shade</th>
-                          <th className="px-3 py-2 border-r border-slate-200 whitespace-nowrap">Rack / Location</th>
-                          <th className="px-3 py-2 border-r border-slate-200 text-right whitespace-nowrap">In Qty</th>
-                          <th className="px-3 py-2 border-r border-slate-200 text-right whitespace-nowrap">Out Qty</th>
-                          <th className="px-3 py-2 border-r border-slate-200 text-right whitespace-nowrap">Rate</th>
-                          <th className="px-3 py-2 text-right whitespace-nowrap">Amount</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200">
-                        {movements.map((m, idx) => (
-                          <tr key={`${m.voucherNo}-${m.productId}-${idx}`} className="group hover:bg-slate-50">
-                            <td className="w-[100px] min-w-[100px] px-3 py-2 border-r border-slate-200 whitespace-nowrap text-slate-600 md:sticky md:left-0 z-20 bg-white group-hover:bg-slate-50">
-                              {fmtDate(m.date)}
-                            </td>
-                            <td className="w-[105px] min-w-[105px] px-3 py-2 border-r border-slate-200 whitespace-nowrap md:sticky md:left-[100px] z-20 bg-white group-hover:bg-slate-50 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">
+                <div className="erp-table-scroll overflow-auto max-h-[65vh] relative">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[#f8fafc] border-b border-slate-200 text-slate-700 font-bold">
+                        <th className="w-[100px] min-w-[100px] px-3 py-2 border-r border-slate-200 whitespace-nowrap sticky top-0 md:left-0 z-30 bg-[#f8fafc]">Date</th>
+                        <th className="w-[105px] min-w-[105px] px-3 py-2 border-r border-slate-200 whitespace-nowrap sticky top-0 md:left-[100px] z-30 bg-[#f8fafc] md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">Type</th>
+                        <th className="px-3 py-2 border-r border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Voucher / Bill No</th>
+                        <th className="px-3 py-2 border-r border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Customer / Supplier</th>
+                        <th className="px-3 py-2 border-r border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Item Name</th>
+                        <th className="px-3 py-2 border-r border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Batch/Lot No</th>
+                        <th className="px-3 py-2 border-r border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Shade / Dye Lot</th>
+                        <th className="px-3 py-2 border-r border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Design No.</th>
+                        <th className="px-3 py-2 border-r border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Colour / Shade</th>
+                        <th className="px-3 py-2 border-r border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Rack / Location</th>
+                        <th className="px-3 py-2 border-r border-slate-200 text-right whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">In Qty</th>
+                        <th className="px-3 py-2 border-r border-slate-200 text-right whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Out Qty</th>
+                        <th className="px-3 py-2 border-r border-slate-200 text-right whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Rate</th>
+                        <th className="px-3 py-2 text-right whitespace-nowrap sticky top-0 z-20 bg-[#f8fafc]">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {movements.map((m, idx) => (
+                        <tr key={`${m.voucherNo}-${m.productId}-${idx}`} className="group hover:bg-slate-50">
+                          <td className="w-[100px] min-w-[100px] px-3 py-2 border-r border-slate-200 whitespace-nowrap text-slate-600 md:sticky md:left-0 z-10 bg-white group-hover:bg-slate-50">
+                            {fmtDate(m.date)}
+                          </td>
+                          <td className="w-[105px] min-w-[105px] px-3 py-2 border-r border-slate-200 whitespace-nowrap md:sticky md:left-[100px] z-10 bg-white group-hover:bg-slate-50 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">
                             <span
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                 m.inQty > 0
@@ -663,7 +649,6 @@ export default function StockDetailAndBatchReportPage() {
                       ))}
                     </tbody>
                   </table>
-                  </div>
                 </div>
               )}
             </div>

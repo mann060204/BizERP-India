@@ -1,8 +1,7 @@
 'use client';
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import { Plus, Trash2, Sparkles, ChevronDown, ChevronRight } from 'lucide-react';
 import toast from 'react-hot-toast';
-import TableScrollBar from '../shared/TableScrollBar';
 
 export interface PurchaseBatchRow {
   productId: string;
@@ -85,7 +84,6 @@ export default function PurchaseBatchPanel({
   const [collapsed, setCollapsed] = useState(false);
   const [trackExpiry, setTrackExpiry] = useState(true);
   const [trackLocation, setTrackLocation] = useState(true);
-  const tableScrollRef = useRef<HTMLDivElement>(null);
 
   const uniqueProductItems = Array.from(
     new Map(
@@ -313,32 +311,28 @@ export default function PurchaseBatchPanel({
 
       {!collapsed && (
         <>
-          <TableScrollBar
-            scrollRef={tableScrollRef}
-            frozenHint="Item Name & Batch/Lot frozen"
-          />
           {/* Spreadsheet Table */}
-          <div ref={tableScrollRef} className="overflow-x-auto bg-white">
+          <div className="erp-table-scroll overflow-auto max-h-[55vh] relative bg-white">
             <table className="w-full text-left border-collapse min-w-[1640px]">
               <thead>
                 <tr className="bg-slate-100 border-b border-slate-200 text-[11px] font-bold text-slate-700">
-                  <th className="p-2 border-r border-slate-200 w-[175px] min-w-[175px] md:sticky md:left-0 z-30 bg-slate-100">Item Name</th>
-                  <th className="p-2 border-r border-slate-200 w-[180px] min-w-[180px] md:sticky md:left-[175px] z-30 bg-slate-100 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">Batch/Lot No</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[130px]">Shade / Dye Lot No.</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[120px]">Design No. (D.No.)</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[130px]">Colour / Shade Code</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[125px]">Mfg / Purchase Date</th>
-                  {trackExpiry && <th className="p-2 border-r border-slate-200 min-w-[125px]">Expiry / Warranty Date</th>}
-                  <th className="p-2 border-r border-slate-200 min-w-[135px]">Supplier Name/Code</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[142px]">Original Qty</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[142px]">Current Qty</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[115px]">Purchase Rate</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[110px]">Price 1 (Sale)</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[105px]">Price 2</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[105px]">Price 3</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[105px]">MRP</th>
-                  {trackLocation && <th className="p-2 border-r border-slate-200 min-w-[205px]">Rack / Location</th>}
-                  <th className="p-2 text-center w-10 md:sticky md:right-0 z-30 bg-slate-100 border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]"></th>
+                  <th className="p-2 border-r border-slate-200 w-[175px] min-w-[175px] sticky top-0 md:left-0 z-30 bg-slate-100">Item Name</th>
+                  <th className="p-2 border-r border-slate-200 w-[180px] min-w-[180px] sticky top-0 md:left-[175px] z-30 bg-slate-100 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">Batch/Lot No</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[130px] sticky top-0 z-20 bg-slate-100">Shade / Dye Lot No.</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[120px] sticky top-0 z-20 bg-slate-100">Design No. (D.No.)</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[130px] sticky top-0 z-20 bg-slate-100">Colour / Shade Code</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[125px] sticky top-0 z-20 bg-slate-100">Mfg / Purchase Date</th>
+                  {trackExpiry && <th className="p-2 border-r border-slate-200 min-w-[125px] sticky top-0 z-20 bg-slate-100">Expiry / Warranty Date</th>}
+                  <th className="p-2 border-r border-slate-200 min-w-[135px] sticky top-0 z-20 bg-slate-100">Supplier Name/Code</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[142px] sticky top-0 z-20 bg-slate-100">Original Qty</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[142px] sticky top-0 z-20 bg-slate-100">Current Qty</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[115px] sticky top-0 z-20 bg-slate-100">Purchase Rate</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[110px] sticky top-0 z-20 bg-slate-100">Price 1 (Sale)</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[105px] sticky top-0 z-20 bg-slate-100">Price 2</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[105px] sticky top-0 z-20 bg-slate-100">Price 3</th>
+                  <th className="p-2 border-r border-slate-200 min-w-[105px] sticky top-0 z-20 bg-slate-100">MRP</th>
+                  {trackLocation && <th className="p-2 border-r border-slate-200 min-w-[205px] sticky top-0 z-20 bg-slate-100">Rack / Location</th>}
+                  <th className="p-2 text-center w-10 sticky top-0 md:right-0 z-30 bg-slate-100 border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">

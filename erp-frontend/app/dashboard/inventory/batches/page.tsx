@@ -1,7 +1,6 @@
 'use client';
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Topbar from '../../../../components/layout/Topbar';
-import TableScrollBar from '../../../../components/shared/TableScrollBar';
 import { inventoryApi, productsApi } from '../../../../lib/erp-api';
 import { Search, Loader2, Package, Calendar, Hash, DollarSign, Edit2, X, Save, Tag, Trash2, AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -60,7 +59,6 @@ export default function BatchNumbersPage() {
   const [batches, setBatches] = useState<BatchItem[]>([]);
   const [loadingBatches, setLoadingBatches] = useState(true);
   const [batchSearch, setBatchSearch] = useState('');
-  const tableScrollRef = useRef<HTMLDivElement>(null);
 
   // ─── Edit Modal ─────────────────────────────────────────────────
   const [showEditModal, setShowEditModal] = useState(false);
@@ -359,91 +357,85 @@ export default function BatchNumbersPage() {
                 <p className="text-sm font-medium">No batches added yet</p>
               </div>
             ) : (
-              <div>
-                <TableScrollBar
-                  scrollRef={tableScrollRef}
-                  frozenHint="Item & Batch frozen • Actions pinned right"
-                />
-                <div ref={tableScrollRef} className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50">
-                        <th className="w-[48px] min-w-[48px] text-left px-3 py-3 text-slate-500 font-medium text-xs uppercase tracking-wider whitespace-nowrap md:sticky md:left-0 z-30 bg-slate-50">#</th>
-                        <th className="w-[190px] min-w-[190px] text-left px-4 py-3 text-slate-500 font-medium text-xs uppercase tracking-wider whitespace-nowrap md:sticky md:left-[48px] z-30 bg-slate-50">Item Name</th>
-                        <th className="w-[155px] min-w-[155px] text-left px-4 py-3 text-slate-500 font-medium text-xs uppercase tracking-wider whitespace-nowrap md:sticky md:left-[238px] z-30 bg-slate-50 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">Batch No.</th>
-                        {['Shade / Dye Lot No.', 'Design No.', 'Colour / Shade Code', 'Rack / Location', 'Stock', 'Sale Price', 'MRP', 'Mfg Date', 'Expiry Date', 'Added On'].map(h => (
-                          <th key={h} className="text-left px-4 py-3 text-slate-500 font-medium text-xs uppercase tracking-wider whitespace-nowrap">{h}</th>
-                        ))}
-                        <th className="text-left px-4 py-3 text-slate-500 font-medium text-xs uppercase tracking-wider whitespace-nowrap md:sticky md:right-0 z-30 bg-slate-50 border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {batches.map((b, i) => {
-                        const isExpired = b.expiryDate && new Date(b.expiryDate) < new Date();
-                        const locVal = b.location || b.productId?.location || '';
-                        return (
-                          <tr key={b._id} className="hover:bg-blue-50 transition-colors group">
-                            <td className="w-[48px] min-w-[48px] px-3 py-3 text-slate-400 text-xs md:sticky md:left-0 z-20 bg-white group-hover:bg-blue-50">{i + 1}</td>
-                            <td className="w-[190px] min-w-[190px] px-4 py-3 text-slate-900 font-medium whitespace-nowrap md:sticky md:left-[48px] z-20 bg-white group-hover:bg-blue-50">{b.productId?.name || '—'}</td>
-                            <td className="w-[155px] min-w-[155px] px-4 py-3 whitespace-nowrap md:sticky md:left-[238px] z-20 bg-white group-hover:bg-blue-50 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-xs font-semibold border border-blue-200">
-                                {b.batchNo}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3 text-slate-700 text-xs whitespace-nowrap">{b.shadeNo || '—'}</td>
-                            <td className="px-4 py-3 text-slate-700 text-xs whitespace-nowrap">{b.designNo || b.productId?.designNo || '—'}</td>
-                            <td className="px-4 py-3 text-slate-700 text-xs whitespace-nowrap">{b.shadeCode || b.productId?.shadeCode || '—'}</td>
-                            <td className="px-4 py-3 text-slate-700 text-xs whitespace-nowrap">
-                              {b.rack || locVal ? (
-                                <div className="leading-tight">
-                                  {b.rack && <div className="font-medium text-slate-800">{b.rack}</div>}
-                                  {locVal && <div className="text-[11px] text-slate-500">{locVal}</div>}
-                                </div>
-                              ) : '—'}
-                            </td>
-                            <td className={`px-4 py-3 font-semibold whitespace-nowrap ${b.currentStock <= 0 ? 'text-red-500' : 'text-slate-900'}`}>
-                              {parseFloat((b.currentStock || 0).toFixed(2))} {b.productId?.unit || ''}
-                            </td>
-                            <td className="px-4 py-3 text-slate-700 whitespace-nowrap">₹{(b.salePrice || 0).toFixed(2)}</td>
-                            <td className="px-4 py-3 text-slate-700 whitespace-nowrap">₹{(b.mrp || 0).toFixed(2)}</td>
-                            <td className="px-4 py-3 text-slate-600 text-xs whitespace-nowrap">
-                              {b.manufacturingDate ? new Date(b.manufacturingDate).toLocaleDateString('en-IN') : '—'}
-                            </td>
-                            <td className="px-4 py-3 text-xs whitespace-nowrap">
-                              {b.expiryDate ? (
-                                <span className={`font-medium ${isExpired ? 'text-red-600' : 'text-slate-600'}`}>
-                                  {new Date(b.expiryDate).toLocaleDateString('en-IN')}
-                                  {isExpired && <span className="ml-1 px-1 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-bold">Expired</span>}
-                                </span>
-                              ) : '—'}
-                            </td>
-                            <td className="px-4 py-3 text-slate-500 text-xs whitespace-nowrap">
-                              {new Date(b.createdAt).toLocaleDateString('en-IN')}
-                            </td>
-                            <td className="px-4 py-3 whitespace-nowrap md:sticky md:right-0 z-20 bg-white group-hover:bg-blue-50 border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">
-                              <div className="flex items-center gap-2 opacity-80 group-hover:opacity-100 transition-opacity">
-                                <button
-                                  onClick={() => openEdit(b)}
-                                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 text-blue-600 hover:bg-blue-50 hover:border-blue-400 transition text-xs font-semibold"
-                                  title="Edit batch details"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5" /> Edit
-                                </button>
-                                <button
-                                  onClick={() => { setDeletingBatch(b); setShowDeleteConfirm(true); }}
-                                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 hover:border-red-400 transition text-xs font-semibold"
-                                  title="Delete batch"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" /> Delete
-                                </button>
+              <div className="erp-table-scroll overflow-auto max-h-[68vh] relative">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50">
+                      <th className="w-[48px] min-w-[48px] text-left px-3 py-3 text-slate-500 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 md:left-0 z-30 bg-slate-50">#</th>
+                      <th className="w-[190px] min-w-[190px] text-left px-4 py-3 text-slate-500 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 md:left-[48px] z-30 bg-slate-50">Item Name</th>
+                      <th className="w-[155px] min-w-[155px] text-left px-4 py-3 text-slate-500 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 md:left-[238px] z-30 bg-slate-50 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">Batch No.</th>
+                      {['Shade / Dye Lot No.', 'Design No.', 'Colour / Shade Code', 'Rack / Location', 'Stock', 'Sale Price', 'MRP', 'Mfg Date', 'Expiry Date', 'Added On'].map(h => (
+                        <th key={h} className="text-left px-4 py-3 text-slate-500 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 z-20 bg-slate-50">{h}</th>
+                      ))}
+                      <th className="text-left px-4 py-3 text-slate-500 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 md:right-0 z-30 bg-slate-50 border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {batches.map((b, i) => {
+                      const isExpired = b.expiryDate && new Date(b.expiryDate) < new Date();
+                      const locVal = b.location || b.productId?.location || '';
+                      return (
+                        <tr key={b._id} className="hover:bg-blue-50 transition-colors group">
+                          <td className="w-[48px] min-w-[48px] px-3 py-3 text-slate-400 text-xs md:sticky md:left-0 z-10 bg-white group-hover:bg-blue-50">{i + 1}</td>
+                          <td className="w-[190px] min-w-[190px] px-4 py-3 text-slate-900 font-medium whitespace-nowrap md:sticky md:left-[48px] z-10 bg-white group-hover:bg-blue-50">{b.productId?.name || '—'}</td>
+                          <td className="w-[155px] min-w-[155px] px-4 py-3 whitespace-nowrap md:sticky md:left-[238px] z-10 bg-white group-hover:bg-blue-50 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-xs font-semibold border border-blue-200">
+                              {b.batchNo}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-slate-700 text-xs whitespace-nowrap">{b.shadeNo || '—'}</td>
+                          <td className="px-4 py-3 text-slate-700 text-xs whitespace-nowrap">{b.designNo || b.productId?.designNo || '—'}</td>
+                          <td className="px-4 py-3 text-slate-700 text-xs whitespace-nowrap">{b.shadeCode || b.productId?.shadeCode || '—'}</td>
+                          <td className="px-4 py-3 text-slate-700 text-xs whitespace-nowrap">
+                            {b.rack || locVal ? (
+                              <div className="leading-tight">
+                                {b.rack && <div className="font-medium text-slate-800">{b.rack}</div>}
+                                {locVal && <div className="text-[11px] text-slate-500">{locVal}</div>}
                               </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                            ) : '—'}
+                          </td>
+                          <td className={`px-4 py-3 font-semibold whitespace-nowrap ${b.currentStock <= 0 ? 'text-red-500' : 'text-slate-900'}`}>
+                            {parseFloat((b.currentStock || 0).toFixed(2))} {b.productId?.unit || ''}
+                          </td>
+                          <td className="px-4 py-3 text-slate-700 whitespace-nowrap">₹{(b.salePrice || 0).toFixed(2)}</td>
+                          <td className="px-4 py-3 text-slate-700 whitespace-nowrap">₹{(b.mrp || 0).toFixed(2)}</td>
+                          <td className="px-4 py-3 text-slate-600 text-xs whitespace-nowrap">
+                            {b.manufacturingDate ? new Date(b.manufacturingDate).toLocaleDateString('en-IN') : '—'}
+                          </td>
+                          <td className="px-4 py-3 text-xs whitespace-nowrap">
+                            {b.expiryDate ? (
+                              <span className={`font-medium ${isExpired ? 'text-red-600' : 'text-slate-600'}`}>
+                                {new Date(b.expiryDate).toLocaleDateString('en-IN')}
+                                {isExpired && <span className="ml-1 px-1 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-bold">Expired</span>}
+                              </span>
+                            ) : '—'}
+                          </td>
+                          <td className="px-4 py-3 text-slate-500 text-xs whitespace-nowrap">
+                            {new Date(b.createdAt).toLocaleDateString('en-IN')}
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap md:sticky md:right-0 z-10 bg-white group-hover:bg-blue-50 border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                            <div className="flex items-center gap-2 opacity-80 group-hover:opacity-100 transition-opacity">
+                              <button
+                                onClick={() => openEdit(b)}
+                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 text-blue-600 hover:bg-blue-50 hover:border-blue-400 transition text-xs font-semibold"
+                                title="Edit batch details"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" /> Edit
+                              </button>
+                              <button
+                                onClick={() => { setDeletingBatch(b); setShowDeleteConfirm(true); }}
+                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 hover:border-red-400 transition text-xs font-semibold"
+                                title="Delete batch"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" /> Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>

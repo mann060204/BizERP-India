@@ -1,9 +1,8 @@
 // @ts-nocheck
 'use client';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import Topbar from '../../../../../../components/layout/Topbar';
-import TableScrollBar from '../../../../../../components/shared/TableScrollBar';
 import { suppliersApi, productsApi, purchaseOrdersApi, purchasesApi, businessApi } from '../../../../../../lib/erp-api';
 import { ChevronDown, Loader2, Plus, ArrowRight, X, Edit, Trash2, Search, Save, Printer, RotateCcw, Calculator, Bell, Truck, Barcode, Pencil } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -65,7 +64,6 @@ export default function EditPurchaseOrderPage() {
 
   const [activeTab, setActiveTab] = useState<'bill' | 'batches'>('bill');
   const [batches, setBatches] = useState<BatchConfig[]>([]);
-  const batchTableScrollRef = useRef<HTMLDivElement>(null);
   const [batchInput, setBatchInput] = useState<BatchConfig>({ ...emptyBatchInput });
 
   // Header State
@@ -820,30 +818,28 @@ export default function EditPurchaseOrderPage() {
                     <span className="text-sm">No batches added yet</span>
                  </div>
                ) : (
-                 <div className="w-full border border-slate-200 rounded bg-white shadow-sm overflow-hidden">
-                 <TableScrollBar scrollRef={batchTableScrollRef} frozenHint="Item & Batch frozen" />
-                 <div ref={batchTableScrollRef} className="overflow-x-auto w-full">
+                 <div className="erp-table-scroll overflow-auto max-h-[45vh] relative w-full border border-slate-200 rounded bg-white shadow-sm">
                  <table className="w-full text-left border-collapse bg-white">
                    <thead>
                      <tr className="bg-[#F1F5F9] text-slate-700 text-[10px] uppercase">
-                       <th className="p-2 border border-slate-200 w-[160px] min-w-[160px] md:sticky md:left-0 z-30 bg-[#F1F5F9]">Item Name</th>
-                       <th className="p-2 border border-slate-200 w-[130px] min-w-[130px] md:sticky md:left-[160px] z-30 bg-[#F1F5F9] md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">Batch No</th>
-                       <th className="p-2 border border-slate-200 whitespace-nowrap">Shade / Dye Lot</th>
-                       <th className="p-2 border border-slate-200 whitespace-nowrap">Design No.</th>
-                       <th className="p-2 border border-slate-200 whitespace-nowrap">Colour / Shade</th>
-                       <th className="p-2 border border-slate-200 whitespace-nowrap">Rack / Location</th>
-                       <th className="p-2 border border-slate-200 whitespace-nowrap">M.R.P.</th>
-                       <th className="p-2 border border-slate-200 whitespace-nowrap">Sale Price</th>
-                       <th className="p-2 border border-slate-200 whitespace-nowrap">Min. Sale Price</th>
-                       <th className="p-2 border border-slate-200 whitespace-nowrap">Expiry</th>
-                       <th className="p-2 border border-slate-200 w-10 md:sticky md:right-0 z-30 bg-[#F1F5F9] md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]"></th>
+                       <th className="p-2 border border-slate-200 w-[160px] min-w-[160px] sticky top-0 md:left-0 z-30 bg-[#F1F5F9]">Item Name</th>
+                       <th className="p-2 border border-slate-200 w-[130px] min-w-[130px] sticky top-0 md:left-[160px] z-30 bg-[#F1F5F9] md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">Batch No</th>
+                       <th className="p-2 border border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#F1F5F9]">Shade / Dye Lot</th>
+                       <th className="p-2 border border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#F1F5F9]">Design No.</th>
+                       <th className="p-2 border border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#F1F5F9]">Colour / Shade</th>
+                       <th className="p-2 border border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#F1F5F9]">Rack / Location</th>
+                       <th className="p-2 border border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#F1F5F9]">M.R.P.</th>
+                       <th className="p-2 border border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#F1F5F9]">Sale Price</th>
+                       <th className="p-2 border border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#F1F5F9]">Min. Sale Price</th>
+                       <th className="p-2 border border-slate-200 whitespace-nowrap sticky top-0 z-20 bg-[#F1F5F9]">Expiry</th>
+                       <th className="p-2 border border-slate-200 w-10 sticky top-0 md:right-0 z-30 bg-[#F1F5F9] md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]"></th>
                      </tr>
                    </thead>
                    <tbody>
                      {batches.map((b, i) => (
                        <tr key={i} className="group text-xs hover:bg-slate-50">
-                         <td className="p-2 border border-slate-200 text-slate-800 w-[160px] min-w-[160px] md:sticky md:left-0 z-20 bg-white group-hover:bg-slate-50">{b.productName}</td>
-                         <td className="p-2 border border-slate-200 font-medium text-slate-900 w-[130px] min-w-[130px] md:sticky md:left-[160px] z-20 bg-white group-hover:bg-slate-50 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">{b.batchNo}</td>
+                         <td className="p-2 border border-slate-200 text-slate-800 w-[160px] min-w-[160px] md:sticky md:left-0 z-10 bg-white group-hover:bg-slate-50">{b.productName}</td>
+                         <td className="p-2 border border-slate-200 font-medium text-slate-900 w-[130px] min-w-[130px] md:sticky md:left-[160px] z-10 bg-white group-hover:bg-slate-50 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">{b.batchNo}</td>
                          <td className="p-2 border border-slate-200 text-slate-700 whitespace-nowrap">{b.shadeNo || '-'}</td>
                          <td className="p-2 border border-slate-200 text-slate-700 whitespace-nowrap">{b.designNo || '-'}</td>
                          <td className="p-2 border border-slate-200 text-slate-700 whitespace-nowrap">{b.shadeCode || '-'}</td>
@@ -854,14 +850,13 @@ export default function EditPurchaseOrderPage() {
                          <td className="p-2 border border-slate-200 whitespace-nowrap">₹{(b.salePrice || 0).toFixed(2)}</td>
                          <td className="p-2 border border-slate-200 whitespace-nowrap">₹{(b.minSalePrice || 0).toFixed(2)}</td>
                          <td className="p-2 border border-slate-200 text-slate-600 whitespace-nowrap">{b.expiryDate || '-'}</td>
-                         <td className="p-2 border border-slate-200 text-center md:sticky md:right-0 z-20 bg-white group-hover:bg-slate-50 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                         <td className="p-2 border border-slate-200 text-center md:sticky md:right-0 z-10 bg-white group-hover:bg-slate-50 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">
                             <button onClick={() => setBatches(batches.filter((_, idx) => idx !== i))} className="text-red-500 hover:text-red-700 p-1 bg-red-50 rounded"><Trash2 className="w-3.5 h-3.5" /></button>
                          </td>
                        </tr>
                      ))}
                    </tbody>
                  </table>
-                 </div>
                  </div>
                )}
             </div>

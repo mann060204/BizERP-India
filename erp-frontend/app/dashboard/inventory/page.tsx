@@ -1,11 +1,10 @@
 'use client';
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Topbar from '../../../components/layout/Topbar';
 import { inventoryApi, productsApi } from '../../../lib/erp-api';
 import { Search, Database, AlertCircle, TrendingDown, TrendingUp, Settings2, Loader2, X, FileDown, MapPin, ArrowRightLeft, Warehouse, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ExportDropdown from '../../../components/shared/ExportDropdown';
-import TableScrollBar from '../../../components/shared/TableScrollBar';
 import QuickAddItemModal from '../../../components/modals/QuickAddItemModal';
 
 interface Product { _id: string; name: string; printName?: string; sku?: string; category?: string; group?: string; brand?: string; designNo?: string; shadeCode?: string; batchNo?: string; location?: string; unit: string; secondaryUnit?: string; conversionRate?: number; currentStock: number; reorderLevel: number; lowLevelLimit?: number; purchasePrice: number; sellingPrice?: number; mrp?: number; saleDiscount?: number; saleDiscountType?: string; gstRate?: number; hsnCode?: string; availableBatches?: BatchInfo[]; }
@@ -31,7 +30,6 @@ export default function InventoryPage() {
   const [newLocation, setNewLocation] = useState('');
   const [locationSaving, setLocationSaving] = useState(false);
   const [showAddItemModal, setShowAddItemModal] = useState(false);
-  const tableScrollRef = useRef<HTMLDivElement>(null);
 
   const fetchInventory = useCallback(async () => {
     setLoading(true);
@@ -331,19 +329,15 @@ export default function InventoryPage() {
           </div>
         ) : (
           <div className="glass rounded-2xl overflow-hidden">
-            <TableScrollBar
-              scrollRef={tableScrollRef}
-              frozenHint="Product frozen • Actions pinned right"
-            />
-            <div ref={tableScrollRef} className="overflow-x-auto">
+            <div className="erp-table-scroll overflow-auto max-h-[68vh] relative">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50">
-                    <th className="w-[220px] min-w-[220px] text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap md:sticky md:left-0 z-30 bg-slate-50 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">Product</th>
+                    <th className="w-[200px] min-w-[200px] text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 md:left-0 z-30 bg-slate-50 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">Product</th>
                     {['SKU', 'Category', 'Batch Number', 'Shade / Dye Lot', 'Design No.', 'Colour / Shade Code', 'Rack / Location', 'Current Stock', 'Stock Value', 'Status'].map(h => (
-                      <th key={h} className="text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap">{h}</th>
+                      <th key={h} className="text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 z-20 bg-slate-50">{h}</th>
                     ))}
-                    <th className="text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap md:sticky md:right-0 z-30 bg-slate-50 border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">Actions</th>
+                    <th className="text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 md:right-0 z-30 bg-slate-50 border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -355,8 +349,8 @@ export default function InventoryPage() {
                         const locVal = b.location || p.location || '';
                         return (
                         <tr key={`${p._id}-${b.batchNo}-${bIdx}`} className="hover:bg-[#F1F5F9] transition-colors group">
-                          <td className="w-[220px] min-w-[220px] px-4 py-3.5 text-slate-900 font-medium whitespace-nowrap md:sticky md:left-0 z-20 bg-white group-hover:bg-[#F1F5F9] md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">
-                            <div className="truncate max-w-[195px]" title={p.name}>{p.name}</div>
+                          <td className="w-[200px] min-w-[200px] px-4 py-3.5 text-slate-900 font-medium whitespace-nowrap md:sticky md:left-0 z-10 bg-white group-hover:bg-[#F1F5F9] md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">
+                            <div className="truncate max-w-[175px]" title={p.name}>{p.name}</div>
                             {itemBatches.length > 1 && bIdx === 0 && (
                               <span className="text-[10px] text-slate-500 font-normal">
                                 Total: {parseFloat((p.currentStock || 0).toFixed(2))} {p.unit} ({itemBatches.length} batches)
@@ -397,7 +391,7 @@ export default function InventoryPage() {
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200">In Stock</span>
                             )}
                           </td>
-                          <td className="px-4 py-3.5 whitespace-nowrap md:sticky md:right-0 z-20 bg-white group-hover:bg-[#F1F5F9] border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                          <td className="px-4 py-3.5 whitespace-nowrap md:sticky md:right-0 z-10 bg-white group-hover:bg-[#F1F5F9] border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">
                             <div className="flex items-center gap-2 opacity-80 group-hover:opacity-100 transition-opacity">
                               <button onClick={() => openAdjust(p)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-[#D4D4D4] transition text-xs font-medium">
                                 <Settings2 className="w-3.5 h-3.5" /> Adjust
@@ -414,8 +408,8 @@ export default function InventoryPage() {
 
                     return (
                       <tr key={p._id} className="hover:bg-[#F1F5F9] transition-colors group">
-                        <td className="w-[220px] min-w-[220px] px-4 py-3.5 text-slate-900 font-medium whitespace-nowrap md:sticky md:left-0 z-20 bg-white group-hover:bg-[#F1F5F9] md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">
-                          <div className="truncate max-w-[195px]" title={p.name}>{p.name}</div>
+                        <td className="w-[200px] min-w-[200px] px-4 py-3.5 text-slate-900 font-medium whitespace-nowrap md:sticky md:left-0 z-10 bg-white group-hover:bg-[#F1F5F9] md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">
+                          <div className="truncate max-w-[175px]" title={p.name}>{p.name}</div>
                         </td>
                         <td className="px-4 py-3.5 text-slate-600 font-mono text-xs whitespace-nowrap">{p.sku || '—'}</td>
                         <td className="px-4 py-3.5 text-slate-600 whitespace-nowrap">{p.category || '—'}</td>
@@ -438,7 +432,7 @@ export default function InventoryPage() {
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200">In Stock</span>
                           )}
                         </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap md:sticky md:right-0 z-20 bg-white group-hover:bg-[#F1F5F9] border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                        <td className="px-4 py-3.5 whitespace-nowrap md:sticky md:right-0 z-10 bg-white group-hover:bg-[#F1F5F9] border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">
                           <div className="flex items-center gap-2 opacity-80 group-hover:opacity-100 transition-opacity">
                             <button onClick={() => openAdjust(p)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-[#D4D4D4] transition text-xs font-medium">
                               <Settings2 className="w-3.5 h-3.5" /> Adjust

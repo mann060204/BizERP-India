@@ -119,6 +119,28 @@
   ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; }
   ::-webkit-scrollbar-thumb:hover { background: var(--text-subtle); }
+
+  /* Visible horizontal & vertical scrollbar slider for wide ERP data tables */
+  .erp-table-scroll {
+    scrollbar-width: auto;
+    scrollbar-color: #94a3b8 #f1f5f9;
+  }
+  .erp-table-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 11px;
+  }
+  .erp-table-scroll::-webkit-scrollbar-track {
+    background: #f1f5f9;
+    border-top: 1px solid #e2e8f0;
+  }
+  .erp-table-scroll::-webkit-scrollbar-thumb {
+    background: #94a3b8;
+    border-radius: 9999px;
+    border: 2px solid #f1f5f9;
+  }
+  .erp-table-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--primary);
+  }
 }
 
 /* ─────────────────────────────────────────────
