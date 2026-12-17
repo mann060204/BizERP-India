@@ -98,8 +98,15 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
   const navRef = useRef<HTMLElement>(null);
   const [focusedIdx, setFocusedIdx] = useState(-1);
 
-  // Auto-expand the active parent menu on load
+  const expandPanel = useCallback(() => {
+    if (!isCollapsed) return;
+    if (setCollapsed) setCollapsed(false);
+    else setInternalCollapsed(false);
+  }, [isCollapsed, setCollapsed]);
+
+  // Auto-expand the active parent menu and close mobile drawer after route change
   useEffect(() => {
+    setMobileOpen(false);
     NAV_ITEMS.forEach(item => {
       if (item.subItems?.some(sub => pathname.startsWith(sub.href))) {
         setExpandedMenus(prev => ({ ...prev, [item.label]: true }));
@@ -125,14 +132,14 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
 
   const toggleSubmenu = (label: string, e?: React.MouseEvent | React.KeyboardEvent) => {
     e?.preventDefault();
-    if (isCollapsed) toggleCollapsed();
+    if (isCollapsed) expandPanel();
     setExpandedMenus(prev => ({ ...prev, [label]: !prev[label] }));
   };
 
   const expandSubmenu = useCallback((label: string) => {
-    if (isCollapsed) toggleCollapsed();
+    expandPanel();
     setExpandedMenus(prev => ({ ...prev, [label]: true }));
-  }, [isCollapsed]);
+  }, [expandPanel]);
 
   const collapseSubmenu = useCallback((label: string) => {
     setExpandedMenus(prev => ({ ...prev, [label]: false }));
@@ -144,7 +151,7 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
     const navEl = navRef.current;
     if (!navEl) return;
 
-    // Get all top-level nav link elements
+    // Get all top-level nav link/button elements
     const topLinks = Array.from(
       navEl.querySelectorAll<HTMLElement>('[data-nav-toplevel]')
     );
@@ -179,8 +186,12 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
             subLinks[0]?.focus();
           }, 60);
         } else if (e.key === 'Enter') {
-          router.push(item.href);
-          setMobileOpen(false);
+          if (item.href === '#estimation-book') {
+            openEstimationBook();
+            setMobileOpen(false);
+          } else {
+            router.push(item.href);
+          }
         }
         break;
 
@@ -204,7 +215,7 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
         topLinks[NAV_ITEMS.length - 1]?.focus();
         break;
     }
-  }, [expandedMenus, expandSubmenu, collapseSubmenu, router]);
+  }, [expandedMenus, expandSubmenu, collapseSubmenu, openEstimationBook, router]);
 
   // ─── Keyboard handler for sub-items ───────────────────────────────────────
   const handleSubKeyDown = useCallback((
@@ -249,7 +260,7 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
     }
   }, [collapseSubmenu]);
 
-  const SidebarContent = () => (
+  const renderSidebarContent = () => (
     <div className="flex flex-col h-full">
       {/* Logo Area */}
       <div className={`sidebar-logo-area flex items-center gap-3 px-4 py-4 ${isCollapsed ? 'justify-center' : ''}`}>
@@ -278,48 +289,73 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
           const isEstItem = href === '#estimation-book';
           const active = isEstItem ? estimationBookOpen : (isActive(href) || (!!isParentActive && !subItems));
           const expanded = expandedMenus[label];
+          const topClassName = `sidebar-nav-link w-full text-left flex items-center justify-between px-3 py-2.5 rounded-xl group cursor-pointer ${
+            (active && !subItems) || isParentActive ? 'active' : ''
+          }`;
+
+          const topInner = (
+            <>
+              <div className="flex items-center gap-3">
+                <Icon className="w-4.5 h-4.5 flex-shrink-0" style={{ width: '18px', height: '18px', opacity: (active && !subItems) || isParentActive ? 1 : 0.7 }} />
+                {!isCollapsed && (
+                  <span className="text-[13px] font-medium">{label}</span>
+                )}
+              </div>
+              {href === '/dashboard/reminders' && (
+                <SidebarReminderBadge collapsed={isCollapsed} />
+              )}
+              {!isCollapsed && subItems && (
+                <ChevronDown
+                  style={{ width: '14px', height: '14px', opacity: 0.6 }}
+                  className={`transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+                />
+              )}
+            </>
+          );
 
           return (
             <div key={label} data-nav-parent={label}>
-              <Link
-                href={subItems || isEstItem ? '#' : href}
-                prefetch={false}
-                role="menuitem"
-                aria-haspopup={!!subItems}
-                aria-expanded={subItems ? expanded : undefined}
-                tabIndex={focusedIdx === itemIdx ? 0 : focusedIdx === -1 && itemIdx === 0 ? 0 : -1}
-                data-nav-toplevel
-                onClick={(e) => {
-                  if (isEstItem) {
-                    e.preventDefault();
-                    openEstimationBook();
-                    setMobileOpen(false);
-                  } else if (subItems) {
-                    toggleSubmenu(label, e);
-                  } else {
-                    setMobileOpen(false);
-                  }
-                }}
-                onKeyDown={(e) => handleNavKeyDown(e, itemIdx)}
-                className={`sidebar-nav-link flex items-center justify-between px-3 py-2.5 rounded-xl group
-                  ${(active && !subItems) || isParentActive ? 'active' : ''}`}
-              >
-                <div className="flex items-center gap-3">
-                  <Icon className="w-4.5 h-4.5 flex-shrink-0" style={{ width: '18px', height: '18px', opacity: (active && !subItems) || isParentActive ? 1 : 0.7 }} />
-                  {!isCollapsed && (
-                    <span className="text-[13px] font-medium">{label}</span>
-                  )}
-                </div>
-                {href === '/dashboard/reminders' && (
-                  <SidebarReminderBadge collapsed={isCollapsed} />
-                )}
-                {!isCollapsed && subItems && (
-                  <ChevronDown
-                    style={{ width: '14px', height: '14px', opacity: 0.6 }}
-                    className={`transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
-                  />
-                )}
-              </Link>
+              {subItems || isEstItem ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-haspopup={!!subItems}
+                  aria-expanded={subItems ? expanded : undefined}
+                  tabIndex={focusedIdx === itemIdx ? 0 : focusedIdx === -1 && itemIdx === 0 ? 0 : -1}
+                  data-nav-toplevel
+                  onClick={(e) => {
+                    if (isEstItem) {
+                      openEstimationBook();
+                      setMobileOpen(false);
+                    } else {
+                      toggleSubmenu(label, e);
+                    }
+                  }}
+                  onKeyDown={(e) => handleNavKeyDown(e, itemIdx)}
+                  className={topClassName}
+                >
+                  {topInner}
+                </button>
+              ) : (
+                <Link
+                  href={href}
+                  prefetch={false}
+                  role="menuitem"
+                  tabIndex={focusedIdx === itemIdx ? 0 : focusedIdx === -1 && itemIdx === 0 ? 0 : -1}
+                  data-nav-toplevel
+                  onClick={() => {
+                    if (pathname === href) {
+                      setMobileOpen(false);
+                    } else if (mobileOpen) {
+                      window.setTimeout(() => setMobileOpen(false), 120);
+                    }
+                  }}
+                  onKeyDown={(e) => handleNavKeyDown(e, itemIdx)}
+                  className={topClassName}
+                >
+                  {topInner}
+                </Link>
+              )}
 
               {/* Sub-menu */}
               {!isCollapsed && subItems && expanded && (
@@ -332,7 +368,13 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
                       role="menuitem"
                       tabIndex={0}
                       data-nav-sub={label}
-                      onClick={() => setMobileOpen(false)}
+                      onClick={() => {
+                        if (pathname === sub.href) {
+                          setMobileOpen(false);
+                        } else if (mobileOpen) {
+                          window.setTimeout(() => setMobileOpen(false), 120);
+                        }
+                      }}
                       onKeyDown={(e) => handleSubKeyDown(e, label, subIdx, subItems)}
                       className={`sidebar-sub-link block px-3 py-2 rounded-lg text-[12px] font-medium transition-all
                         ${pathname === sub.href ? 'active' : ''}`}
@@ -363,7 +405,7 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
           </div>
         ) : (
           <div className="text-center">
-            <span className="text-[9px] font-bold" style={{ color: 'var(--sidebar-text)', opacity: 0.6 }}>v2</span>
+            <span className="text-[9px] font-bold" style={{ color: 'var(--sidebar-text)', opacity: 0.6 }}>v3.5</span>
           </div>
         )}
       </div>
@@ -374,10 +416,10 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
     <>
       {/* Desktop Sidebar */}
       <aside
-        className={`sidebar-root hidden lg:flex flex-col fixed left-0 top-0 h-full transition-all duration-300 z-40
+        className={`sidebar-root hidden lg:flex flex-col fixed left-0 top-0 h-full transition-all duration-300 z-[45]
           ${isCollapsed ? 'w-[64px]' : 'w-[220px]'}`}
       >
-        <SidebarContent />
+        {renderSidebarContent()}
         {/* Collapse toggle */}
         <button
           onClick={toggleCollapsed}
@@ -396,14 +438,14 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
         <div className="lg:hidden fixed inset-0 z-50 flex">
           <div className="fixed inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setMobileOpen(false)} />
           <aside className="sidebar-root relative w-[220px] h-full shadow-2xl z-50">
-            <SidebarContent />
+            {renderSidebarContent()}
           </aside>
         </div>
       )}
 
       {/* Mobile menu button */}
       <button
-        className="lg:hidden fixed top-4 left-4 z-40 p-2 rounded-xl text-white shadow-lg"
+        className="lg:hidden fixed top-4 left-4 z-50 p-2 rounded-xl text-white shadow-lg"
         style={{ background: 'var(--sidebar-active-bg)' }}
         aria-label="Open navigation menu"
         onClick={() => setMobileOpen(true)}
