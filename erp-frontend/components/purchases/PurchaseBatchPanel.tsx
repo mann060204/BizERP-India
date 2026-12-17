@@ -1,7 +1,8 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { Plus, Trash2, Sparkles, ChevronDown, ChevronRight } from 'lucide-react';
 import toast from 'react-hot-toast';
+import TableScrollBar from '../shared/TableScrollBar';
 
 export interface PurchaseBatchRow {
   productId: string;
@@ -84,6 +85,7 @@ export default function PurchaseBatchPanel({
   const [collapsed, setCollapsed] = useState(false);
   const [trackExpiry, setTrackExpiry] = useState(true);
   const [trackLocation, setTrackLocation] = useState(true);
+  const tableScrollRef = useRef<HTMLDivElement>(null);
 
   const uniqueProductItems = Array.from(
     new Map(
@@ -311,13 +313,17 @@ export default function PurchaseBatchPanel({
 
       {!collapsed && (
         <>
+          <TableScrollBar
+            scrollRef={tableScrollRef}
+            frozenHint="Item Name & Batch/Lot frozen"
+          />
           {/* Spreadsheet Table */}
-          <div className="overflow-x-auto bg-white">
-            <table className="w-full text-left border-collapse min-w-[1720px]">
+          <div ref={tableScrollRef} className="overflow-x-auto bg-white">
+            <table className="w-full text-left border-collapse min-w-[1640px]">
               <thead>
                 <tr className="bg-slate-100 border-b border-slate-200 text-[11px] font-bold text-slate-700">
-                  <th className="p-2 border-r border-slate-200 min-w-[160px]">Item Name</th>
-                  <th className="p-2 border-r border-slate-200 min-w-[165px]">Batch/Lot No</th>
+                  <th className="p-2 border-r border-slate-200 w-[175px] min-w-[175px] md:sticky md:left-0 z-30 bg-slate-100">Item Name</th>
+                  <th className="p-2 border-r border-slate-200 w-[180px] min-w-[180px] md:sticky md:left-[175px] z-30 bg-slate-100 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">Batch/Lot No</th>
                   <th className="p-2 border-r border-slate-200 min-w-[130px]">Shade / Dye Lot No.</th>
                   <th className="p-2 border-r border-slate-200 min-w-[120px]">Design No. (D.No.)</th>
                   <th className="p-2 border-r border-slate-200 min-w-[130px]">Colour / Shade Code</th>
@@ -331,15 +337,14 @@ export default function PurchaseBatchPanel({
                   <th className="p-2 border-r border-slate-200 min-w-[105px]">Price 2</th>
                   <th className="p-2 border-r border-slate-200 min-w-[105px]">Price 3</th>
                   <th className="p-2 border-r border-slate-200 min-w-[105px]">MRP</th>
-                  {trackLocation && <th className="p-2 border-r border-slate-200 min-w-[110px]">Rack</th>}
-                  {trackLocation && <th className="p-2 border-r border-slate-200 min-w-[120px]">Location</th>}
-                  <th className="p-2 text-center w-10"></th>
+                  {trackLocation && <th className="p-2 border-r border-slate-200 min-w-[205px]">Rack / Location</th>}
+                  <th className="p-2 text-center w-10 md:sticky md:right-0 z-30 bg-slate-100 border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {batches.length === 0 ? (
                   <tr>
-                    <td colSpan={18} className="p-8 text-center text-slate-400 text-xs">
+                    <td colSpan={17} className="p-8 text-center text-slate-400 text-xs">
                       No batch rows added yet. Click <strong>+ Add New Row</strong> or <strong>Auto-Fill Remaining Items</strong> to start adding batches.
                     </td>
                   </tr>
@@ -353,9 +358,9 @@ export default function PurchaseBatchPanel({
                     const unitLabel = b.unit || prod?.unit || 'Nos';
 
                     return (
-                      <tr key={idx} className="hover:bg-amber-50/20 text-xs align-middle">
+                      <tr key={idx} className="group hover:bg-amber-50/40 text-xs align-middle">
                         {/* Item Name */}
-                        <td className="p-1.5 border-r border-slate-200">
+                        <td className="p-1.5 border-r border-slate-200 w-[175px] min-w-[175px] md:sticky md:left-0 z-20 bg-white group-hover:bg-amber-50">
                           <select
                             value={b.productId}
                             onChange={(e) => handleSelectProduct(idx, e.target.value)}
@@ -375,7 +380,7 @@ export default function PurchaseBatchPanel({
                         </td>
 
                         {/* Batch/Lot No + Smart Code */}
-                        <td className="p-1.5 border-r border-slate-200">
+                        <td className="p-1.5 border-r border-slate-200 w-[180px] min-w-[180px] md:sticky md:left-[175px] z-20 bg-white group-hover:bg-amber-50 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">
                           <div className="relative flex items-center gap-1">
                             <input
                               type="text"
@@ -574,32 +579,32 @@ export default function PurchaseBatchPanel({
                           </div>
                         </td>
 
-                        {/* Rack & Location */}
+                        {/* Rack / Location */}
                         {trackLocation && (
-                          <>
-                            <td className="p-1.5 border-r border-slate-200">
+                          <td className="p-1.5 border-r border-slate-200">
+                            <div className="grid grid-cols-2 gap-1">
                               <input
                                 type="text"
                                 value={b.rack || ''}
                                 onChange={(e) => updateRow(idx, { rack: e.target.value })}
                                 placeholder="Rack A-03"
-                                className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-slate-800 text-xs focus:outline-none focus:border-blue-500"
+                                title="Rack"
+                                className="w-full min-w-0 px-1.5 py-1.5 rounded border border-slate-300 bg-white text-slate-800 text-xs focus:outline-none focus:border-blue-500"
                               />
-                            </td>
-                            <td className="p-1.5 border-r border-slate-200">
                               <input
                                 type="text"
                                 value={b.location || ''}
                                 onChange={(e) => updateRow(idx, { location: e.target.value })}
                                 placeholder="Godown 1"
-                                className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-slate-800 text-xs focus:outline-none focus:border-blue-500"
+                                title="Location"
+                                className="w-full min-w-0 px-1.5 py-1.5 rounded border border-slate-300 bg-white text-slate-800 text-xs focus:outline-none focus:border-blue-500"
                               />
-                            </td>
-                          </>
+                            </div>
+                          </td>
                         )}
 
                         {/* Delete */}
-                        <td className="p-1.5 text-center">
+                        <td className="p-1.5 text-center md:sticky md:right-0 z-20 bg-white group-hover:bg-amber-50 border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">
                           <button
                             type="button"
                             onClick={() => setBatches((prev) => prev.filter((_, i) => i !== idx))}

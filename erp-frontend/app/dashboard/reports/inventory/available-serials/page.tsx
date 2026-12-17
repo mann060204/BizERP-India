@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import ReportLayout, { BATCH_REPORT_FILTERS } from '../../../../../components/reports/ReportLayout';
+import ReportLayout, { BATCH_REPORT_FILTERS, createRackLocationColumn } from '../../../../../components/reports/ReportLayout';
 import InventoryReportHeader from '../../../../../components/reports/InventoryReportHeader';
 import { reportsApi } from '../../../../../lib/erp-api';
 
@@ -13,8 +13,7 @@ export default function Page() {
     { key: 'shadeNo', label: 'Shade / Dye Lot' },
     { key: 'designNo', label: 'Design No.' },
     { key: 'shadeCode', label: 'Colour / Shade Code' },
-    { key: 'rack', label: 'Rack' },
-    { key: 'location', label: 'Location' },
+    createRackLocationColumn(),
     { key: 'currentStock', label: 'Stock', align: 'right', format: (v: any) => typeof v === 'number' ? Number(v.toFixed(3)) : v },
     { key: 'status', label: 'Status' },
     { key: 'purchaseDate', label: 'Added Date', format: (v: any) => v ? new Date(v).toLocaleDateString() : '-' },

@@ -1,14 +1,13 @@
 'use client';
 import { useState } from 'react';
-import ReportLayout, { BATCH_REPORT_FILTERS } from '../../../../../components/reports/ReportLayout';
+import ReportLayout, { BATCH_REPORT_FILTERS, createRackLocationColumn } from '../../../../../components/reports/ReportLayout';
 import ReportHeader from '../../../../../components/reports/ReportHeader';
 import { reportsApi } from '../../../../../lib/erp-api';
 
 export default function Page() {
   const [summary, setSummary] = useState<any>(null);
 
-  const columns: any[] = [{ key: 'warehouse', label: 'Location / Warehouse' },
-    { key: 'rack', label: 'Rack' },
+  const columns: any[] = [createRackLocationColumn('rack', 'warehouse', 'Rack / Location'),
     { key: 'item', label: 'Item' },
     { key: 'batchNo', label: 'Batch No.' },
     { key: 'shadeNo', label: 'Shade / Dye Lot' },

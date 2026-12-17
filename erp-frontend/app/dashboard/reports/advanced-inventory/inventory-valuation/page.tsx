@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import ReportLayout, { BATCH_REPORT_FILTERS } from '../../../../../components/reports/ReportLayout';
+import ReportLayout, { BATCH_REPORT_FILTERS, createRackLocationColumn } from '../../../../../components/reports/ReportLayout';
 import ReportHeader from '../../../../../components/reports/ReportHeader';
 import { reportsApi } from '../../../../../lib/erp-api';
 
@@ -13,8 +13,7 @@ export default function Page() {
     { key: 'shadeNo', label: 'Shade / Dye Lot' },
     { key: 'designNo', label: 'Design No.' },
     { key: 'shadeCode', label: 'Colour / Shade' },
-    { key: 'rack', label: 'Rack' },
-    { key: 'location', label: 'Location' },
+    createRackLocationColumn(),
     { key: 'quantity', label: 'Quantity', align: 'right' },
     { key: 'unitCost', label: 'Unit Cost', align: 'right', format: (v: any) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format((v || 0)) },
     { key: 'totalValue', label: 'Total Value', align: 'right', format: (v: any) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format((v || 0)) },];

@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import ReportLayout, { BATCH_REPORT_FILTERS } from '../../../../../components/reports/ReportLayout';
+import ReportLayout, { BATCH_REPORT_FILTERS, createRackLocationColumn } from '../../../../../components/reports/ReportLayout';
 import ReportHeader from '../../../../../components/reports/ReportHeader';
 import { reportsApi } from '../../../../../lib/erp-api';
 
@@ -13,8 +13,7 @@ export default function Page() {
     { key: 'shadeNo', label: 'Shade / Dye Lot' },
     { key: 'designNo', label: 'Design No.' },
     { key: 'shadeCode', label: 'Colour / Shade' },
-    { key: 'rack', label: 'Rack' },
-    { key: 'location', label: 'Location' },
+    createRackLocationColumn(),
     { key: 'transactionType', label: 'Transaction Type' },
     { key: 'quantityIn', label: 'Quantity In', align: 'right', format: (v: any) => v > 0 ? <span className="text-green-600 font-medium">+{v}</span> : '-' },
     { key: 'quantityOut', label: 'Quantity Out', align: 'right', format: (v: any) => v > 0 ? <span className="text-red-600 font-medium">-{v}</span> : '-' },];

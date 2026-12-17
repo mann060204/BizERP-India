@@ -6,6 +6,7 @@ import { Search, FileText, Loader2, BarChart2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import DetailedReportShell from './DetailedReportShell';
 import MinimalChartCard from './MinimalChartCard';
+import TableScrollBar from '../shared/TableScrollBar';
 import { getBillHref, getPartyHref } from '../../lib/report-utils';
 import { exportReportExcel, exportReportPDF, ExportColumn } from '../../lib/report-export';
 
@@ -44,6 +45,45 @@ export const BATCH_REPORT_FILTERS: ReportFilterField[] = [
   { key: 'rack', label: 'Rack', placeholder: 'Rack...' },
   { key: 'location', label: 'Location', placeholder: 'Location...' },
 ];
+
+export function createRackLocationColumn(
+  rackKey = 'rack',
+  locKey = 'location',
+  label = 'Rack / Location',
+) {
+  const formatRackLocation = (_val: any, row: any) => {
+    const rack = String(row?.[rackKey] ?? '').trim();
+    const loc = String(row?.[locKey] ?? '').trim();
+    const cleanRack = rack && rack !== '-' && rack !== '—' ? rack : '';
+    const cleanLoc = loc && loc !== '-' && loc !== '—' ? loc : '';
+    if (cleanRack && cleanLoc) return `${cleanRack} / ${cleanLoc}`;
+    return cleanRack || cleanLoc || '-';
+  };
+
+  return {
+    key: rackKey,
+    label,
+    format: formatRackLocation,
+    renderCell: (_val: any, row: any) => {
+      const rack = String(row?.[rackKey] ?? '').trim();
+      const loc = String(row?.[locKey] ?? '').trim();
+      const cleanRack = rack && rack !== '-' && rack !== '—' ? rack : '';
+      const cleanLoc = loc && loc !== '-' && loc !== '—' ? loc : '';
+      if (!cleanRack && !cleanLoc) {
+        return <span className="text-slate-400">—</span>;
+      }
+      if (cleanRack && cleanLoc) {
+        return (
+          <div className="leading-tight">
+            <div className="font-medium text-slate-800">{cleanRack}</div>
+            <div className="text-[11px] text-slate-500">{cleanLoc}</div>
+          </div>
+        );
+      }
+      return <span className="text-slate-800">{cleanRack || cleanLoc}</span>;
+    },
+  };
+}
 
 interface ReportLayoutProps {
   title: string;
@@ -115,6 +155,7 @@ export default function ReportLayout({
   const [fieldFilters, setFieldFilters] = useState<Record<string, string>>({});
   const [showChart, setShowChart] = useState(false);
 
+  const tableScrollRef = useRef<HTMLDivElement>(null);
   const fetchRef = useRef(fetchData);
   fetchRef.current = fetchData;
 
@@ -408,47 +449,27 @@ export default function ReportLayout({
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold">
-                    {columns.map((col, i) => (
-                      <th
-                        key={i}
-                        className={`px-3 py-2.5 border-r last:border-r-0 border-slate-200 whitespace-nowrap ${
-                          col.align === 'right'
-                            ? 'text-right'
-                            : col.align === 'center'
-                              ? 'text-center'
-                              : ''
-                        }`}
-                      >
-                        {col.label}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {filteredData.map((row, i) => (
-                    <tr key={i} className="hover:bg-slate-50/80 transition-colors">
-                      {columns.map((col, j) => {
-                        const content = col.renderCell
-                          ? col.renderCell(row[col.key], row)
-                          : col.format
-                            ? col.format(row[col.key], row)
-                            : (row[col.key] ?? '—');
-                        const billHref = getBillHref(row, col.key);
-                        const partyHref = !billHref ? getPartyHref(row, col.key, category) : null;
-                        const hasVisibleText =
-                          row[col.key] !== null &&
-                          row[col.key] !== undefined &&
-                          String(row[col.key]).trim() !== '' &&
-                          String(row[col.key]).trim() !== '-' &&
-                          String(row[col.key]).trim() !== '—';
+            <div>
+              {columns.length >= 6 && (
+                <TableScrollBar
+                  scrollRef={tableScrollRef}
+                  frozenHint={`${columns[0]?.label || 'First column'} frozen`}
+                />
+              )}
+              <div ref={tableScrollRef} className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold">
+                      {columns.map((col, i) => {
+                        const isStickyFirst = columns.length >= 6 && i === 0;
                         return (
-                          <td
-                            key={j}
-                            className={`px-3 py-2 border-r last:border-r-0 border-slate-200 ${
+                          <th
+                            key={i}
+                            className={`px-3 py-2.5 border-r last:border-r-0 border-slate-200 whitespace-nowrap ${
+                              isStickyFirst
+                                ? 'md:sticky md:left-0 z-30 bg-slate-50 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]'
+                                : ''
+                            } ${
                               col.align === 'right'
                                 ? 'text-right'
                                 : col.align === 'center'
@@ -456,66 +477,110 @@ export default function ReportLayout({
                                   : ''
                             }`}
                           >
-                            {billHref && hasVisibleText ? (
-                              <Link
-                                href={billHref}
-                                className="font-mono font-semibold text-indigo-700 hover:underline"
-                                title="Open Bill"
-                              >
-                                {content}
-                              </Link>
-                            ) : partyHref && hasVisibleText ? (
-                              <Link
-                                href={partyHref}
-                                className="font-semibold text-blue-700 hover:underline"
-                                title="Open 360° Report"
-                              >
-                                {content}
-                              </Link>
-                            ) : (
-                              content
-                            )}
+                            {col.label}
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {filteredData.map((row, i) => (
+                      <tr key={i} className="group hover:bg-slate-50 transition-colors">
+                        {columns.map((col, j) => {
+                          const isStickyFirst = columns.length >= 6 && j === 0;
+                          const content = col.renderCell
+                            ? col.renderCell(row[col.key], row)
+                            : col.format
+                              ? col.format(row[col.key], row)
+                              : (row[col.key] ?? '—');
+                          const billHref = getBillHref(row, col.key);
+                          const partyHref = !billHref ? getPartyHref(row, col.key, category) : null;
+                          const hasVisibleText =
+                            row[col.key] !== null &&
+                            row[col.key] !== undefined &&
+                            String(row[col.key]).trim() !== '' &&
+                            String(row[col.key]).trim() !== '-' &&
+                            String(row[col.key]).trim() !== '—';
+                          return (
+                            <td
+                              key={j}
+                              className={`px-3 py-2 border-r last:border-r-0 border-slate-200 ${
+                                isStickyFirst
+                                  ? 'md:sticky md:left-0 z-20 bg-white group-hover:bg-slate-50 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]'
+                                  : ''
+                              } ${
+                                col.align === 'right'
+                                  ? 'text-right'
+                                  : col.align === 'center'
+                                    ? 'text-center'
+                                    : ''
+                              }`}
+                            >
+                              {billHref && hasVisibleText ? (
+                                <Link
+                                  href={billHref}
+                                  className="font-mono font-semibold text-indigo-700 hover:underline"
+                                  title="Open Bill"
+                                >
+                                  {content}
+                                </Link>
+                              ) : partyHref && hasVisibleText ? (
+                                <Link
+                                  href={partyHref}
+                                  className="font-semibold text-blue-700 hover:underline"
+                                  title="Open 360° Report"
+                                >
+                                  {content}
+                                </Link>
+                              ) : (
+                                content
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-slate-100 border-t-2 border-slate-300 font-bold text-slate-900">
+                      {columns.map((col, i) => {
+                        const isStickyFirst = columns.length >= 6 && i === 0;
+                        const stickyClass = isStickyFirst
+                          ? 'md:sticky md:left-0 z-20 bg-slate-100 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]'
+                          : '';
+                        if (col.align === 'right' && !col.disableTotal) {
+                          const sum = filteredData.reduce((acc, row) => {
+                            const val = row[col.key];
+                            return acc + (typeof val === 'number' ? val : 0);
+                          }, 0);
+                          return (
+                            <td
+                              key={i}
+                              className={`px-3 py-2.5 border-r last:border-r-0 border-slate-200 text-right ${stickyClass}`}
+                            >
+                              {sum !== 0 ? (col.format ? col.format(sum, {}) : sum.toFixed(2)) : ''}
+                            </td>
+                          );
+                        }
+                        return (
+                          <td
+                            key={i}
+                            className={`px-3 py-2.5 border-r last:border-r-0 border-slate-200 ${stickyClass} ${
+                              col.align === 'right'
+                                ? 'text-right'
+                                : col.align === 'center'
+                                  ? 'text-center'
+                                  : ''
+                            }`}
+                          >
+                            {i === 0 ? `Total (${filteredData.length} records)` : ''}
                           </td>
                         );
                       })}
                     </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="bg-slate-100 border-t-2 border-slate-300 font-bold text-slate-900">
-                    {columns.map((col, i) => {
-                      if (col.align === 'right' && !col.disableTotal) {
-                        const sum = filteredData.reduce((acc, row) => {
-                          const val = row[col.key];
-                          return acc + (typeof val === 'number' ? val : 0);
-                        }, 0);
-                        return (
-                          <td
-                            key={i}
-                            className="px-3 py-2.5 border-r last:border-r-0 border-slate-200 text-right"
-                          >
-                            {sum !== 0 ? (col.format ? col.format(sum, {}) : sum.toFixed(2)) : ''}
-                          </td>
-                        );
-                      }
-                      return (
-                        <td
-                          key={i}
-                          className={`px-3 py-2.5 border-r last:border-r-0 border-slate-200 ${
-                            col.align === 'right'
-                              ? 'text-right'
-                              : col.align === 'center'
-                                ? 'text-center'
-                                : ''
-                          }`}
-                        >
-                          {i === 0 ? `Total (${filteredData.length} records)` : ''}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                </tfoot>
-              </table>
+                  </tfoot>
+                </table>
+              </div>
             </div>
           )}
         </div>

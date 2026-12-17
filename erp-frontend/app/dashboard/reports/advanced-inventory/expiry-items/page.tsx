@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import ReportLayout, { BATCH_REPORT_FILTERS } from '../../../../../components/reports/ReportLayout';
+import ReportLayout, { BATCH_REPORT_FILTERS, createRackLocationColumn } from '../../../../../components/reports/ReportLayout';
 import ReportHeader from '../../../../../components/reports/ReportHeader';
 import { reportsApi } from '../../../../../lib/erp-api';
 
@@ -12,8 +12,7 @@ export default function Page() {
     { key: 'shadeNo', label: 'Shade / Dye Lot' },
     { key: 'designNo', label: 'Design No.' },
     { key: 'shadeCode', label: 'Colour / Shade' },
-    { key: 'rack', label: 'Rack' },
-    { key: 'location', label: 'Location' },
+    createRackLocationColumn(),
     { key: 'expiryDate', label: 'Expiry Date', format: (v: any) => v ? new Date(v).toLocaleDateString() : '-' },
     { key: 'quantity', label: 'Quantity', align: 'right' },
     { key: 'daysRemaining', label: 'Days Remaining', align: 'center', format: (v: any) => v < 0 ? <span className="text-red-600 font-bold">Expired</span> : v <= 30 ? <span className="text-orange-500 font-medium">{v} Days</span> : `${v} Days` },];

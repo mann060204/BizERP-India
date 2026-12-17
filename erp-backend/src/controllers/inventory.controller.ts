@@ -7,17 +7,41 @@ import BatchLog from '../models/BatchLog.model';
 import Business from '../models/Business.model';
 import mongoose from 'mongoose';
 
+const MIN_POSITIVE_STOCK = 0.0001;
+const normalizeStockQty = (val: number) => {
+  const rounded = Math.round((Number(val) || 0) * 10000) / 10000;
+  return Math.abs(rounded) < MIN_POSITIVE_STOCK ? 0 : rounded;
+};
+
 // GET /api/v1/inventory
 export const getInventoryLevels = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { search, lowStock, page = '1', limit = '50' } = req.query as any;
     const businessId = req.user!.businessId;
-    const query: any = { businessId, type: 'product', isActive: true };
+
+    const positiveBatchProductIds = await Batch.distinct('productId', {
+      businessId,
+      isActive: true,
+      currentStock: { $gt: MIN_POSITIVE_STOCK },
+    });
+
+    const activeStockFilter: any =
+      positiveBatchProductIds.length > 0
+        ? {
+            $or: [
+              { currentStock: { $gt: MIN_POSITIVE_STOCK } },
+              { _id: { $in: positiveBatchProductIds } },
+            ],
+          }
+        : { currentStock: { $gt: MIN_POSITIVE_STOCK } };
+
+    const andClauses: any[] = [activeStockFilter];
     if (search) {
       const escaped = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const matchingBatches = await Batch.find({
         businessId,
         isActive: true,
+        currentStock: { $gt: MIN_POSITIVE_STOCK },
         $or: [
           { batchNo: { $regex: escaped, $options: 'i' } },
           { shadeNo: { $regex: escaped, $options: 'i' } },
@@ -31,19 +55,25 @@ export const getInventoryLevels = async (req: AuthRequest, res: Response): Promi
         .lean();
       const matchedProductIds = matchingBatches.map((b: any) => b.productId);
 
-      query.$or = [
-        { name: { $regex: escaped, $options: 'i' } },
-        { category: { $regex: escaped, $options: 'i' } },
-        { brand: { $regex: escaped, $options: 'i' } },
-        { sku: { $regex: escaped, $options: 'i' } },
-        { batchNo: { $regex: escaped, $options: 'i' } },
-        { designNo: { $regex: escaped, $options: 'i' } },
-        { shadeCode: { $regex: escaped, $options: 'i' } },
-        { location: { $regex: escaped, $options: 'i' } },
-        ...(matchedProductIds.length > 0 ? [{ _id: { $in: matchedProductIds } }] : []),
-      ];
+      andClauses.push({
+        $or: [
+          { name: { $regex: escaped, $options: 'i' } },
+          { category: { $regex: escaped, $options: 'i' } },
+          { brand: { $regex: escaped, $options: 'i' } },
+          { sku: { $regex: escaped, $options: 'i' } },
+          { batchNo: { $regex: escaped, $options: 'i' } },
+          { designNo: { $regex: escaped, $options: 'i' } },
+          { shadeCode: { $regex: escaped, $options: 'i' } },
+          { location: { $regex: escaped, $options: 'i' } },
+          ...(matchedProductIds.length > 0 ? [{ _id: { $in: matchedProductIds } }] : []),
+        ],
+      });
     }
-    if (lowStock === 'true') query.$expr = { $lte: ['$currentStock', '$reorderLevel'] };
+    if (lowStock === 'true') {
+      andClauses.push({ $expr: { $lte: ['$currentStock', '$reorderLevel'] } });
+    }
+
+    const query: any = { businessId, type: 'product', isActive: true, $and: andClauses };
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const [rawInventory, total] = await Promise.all([
@@ -57,7 +87,7 @@ export const getInventoryLevels = async (req: AuthRequest, res: Response): Promi
           businessId,
           productId: { $in: productIds },
           isActive: true,
-          currentStock: { $gt: 0 },
+          currentStock: { $gt: MIN_POSITIVE_STOCK },
         })
           .sort({ createdAt: 1 })
           .lean()
@@ -76,8 +106,11 @@ export const getInventoryLevels = async (req: AuthRequest, res: Response): Promi
       availableBatches: batchesByProduct.get(String(p._id)) || [],
     }));
 
-    // Calculate total stock value
-    const allProducts = await Product.find({ businessId, type: 'product', isActive: true }, 'currentStock purchasePrice reorderLevel');
+    // Calculate total stock value across in-stock items only
+    const allProducts = await Product.find(
+      { businessId, type: 'product', isActive: true, ...activeStockFilter },
+      'currentStock purchasePrice reorderLevel',
+    );
     const totalStockValue = allProducts.reduce((sum, p) => sum + (p.currentStock * (p.purchasePrice || 0)), 0);
     const lowStockCount = allProducts.filter(p => p.currentStock <= (p.reorderLevel || 0)).length;
 
@@ -101,13 +134,13 @@ export const adjustInventory = async (req: AuthRequest, res: Response): Promise<
     const qty = Number(quantity);
     const incValue = type === 'add' ? qty : -qty;
 
-    if (type === 'subtract' && product.currentStock < qty) {
+    if (type === 'subtract' && product.currentStock + MIN_POSITIVE_STOCK < qty) {
       res.status(400).json({ message: 'Cannot subtract more than current stock' });
       return;
     }
 
-    // Perform product-level adjustment
-    product.currentStock += incValue;
+    // Perform product-level adjustment and normalize near-zero float residue to 0
+    product.currentStock = normalizeStockQty(product.currentStock + incValue);
     if (location && (!batchNo || !batchNo.trim())) {
       product.location = location.trim();
     }
@@ -141,6 +174,11 @@ export const adjustInventory = async (req: AuthRequest, res: Response): Promise<
       );
 
       if (updatedBatch) {
+        const cleanBatchStock = normalizeStockQty(updatedBatch.currentStock);
+        if (cleanBatchStock !== updatedBatch.currentStock) {
+          await Batch.updateOne({ _id: updatedBatch._id }, { $set: { currentStock: cleanBatchStock } });
+          updatedBatch.currentStock = cleanBatchStock;
+        }
         await BatchLog.create({
           businessId,
           batchId: updatedBatch._id,
