@@ -5,6 +5,7 @@ export interface IInventoryAdjustment extends Document {
   productId: mongoose.Types.ObjectId;
   type: 'add' | 'subtract';
   quantity: number;
+  batchId?: mongoose.Types.ObjectId;
   batchNo?: string;
   reason: string;
   notes?: string;
@@ -19,6 +20,7 @@ const InventoryAdjustmentSchema = new Schema<IInventoryAdjustment>(
     productId: { type: Schema.Types.ObjectId, ref: 'Product', required: true, index: true },
     type: { type: String, enum: ['add', 'subtract'], required: true },
     quantity: { type: Number, required: true, min: 0.01 },
+    batchId: { type: Schema.Types.ObjectId, ref: 'Batch' },
     batchNo: { type: String, trim: true },
     reason: { type: String, required: true },
     notes: String,

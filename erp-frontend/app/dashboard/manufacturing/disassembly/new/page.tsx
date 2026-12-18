@@ -70,12 +70,14 @@ export default function ReverseManufacturingJournal() {
 
     setSaving(true);
     try {
+      const availBatches = (selectedProduct.availableBatches || selectedProduct.batches || []).filter((b: any) => (b.currentStock || 0) > 0.0001);
       await manufacturingApi.createReverse({
         bomId: bom._id,
         productId: bom.productId,
         productName: bom.productName,
         quantityToProduce: qtyToDisassemble,
         batchNoGenerated: selectedBatchNo || undefined,
+        batchId: availBatches.find((b: any) => b.batchNo === selectedBatchNo)?._id || undefined,
         rawMaterials: rawMaterials,
       });
       toast.success('Disassembly Journal Created!');
@@ -137,7 +139,7 @@ export default function ReverseManufacturingJournal() {
                   <label className="erp-label">Batch No (Optional)</label>
                   <select className="erp-input w-full" value={selectedBatchNo} onChange={e => setSelectedBatchNo(e.target.value)}>
                     <option value="">Any Batch</option>
-                    {(selectedProduct.availableBatches || selectedProduct.batches || []).map((b: any) => (
+                    {(selectedProduct.availableBatches || selectedProduct.batches || []).filter((b: any) => (b.currentStock || 0) > 0.0001).map((b: any) => (
                       <option key={b.batchNo} value={b.batchNo}>
                         {b.batchNo} (Qty: {parseFloat((b.currentStock || 0).toFixed(2))}
                         {b.shadeNo ? ` • Shade:${b.shadeNo}` : ''}

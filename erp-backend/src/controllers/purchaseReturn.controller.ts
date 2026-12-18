@@ -3,10 +3,20 @@ import { AuthRequest } from '../middlewares/auth.middleware';
 import PurchaseReturn from '../models/PurchaseReturn.model';
 import Product from '../models/Product.model';
 import Batch from '../models/Batch.model';
+import BatchLog from '../models/BatchLog.model';
 import Business from '../models/Business.model';
 import { calculateInvoiceTotals } from '../services/gst.service';
 import { generateSequenceNumber } from '../utils/sequenceGenerator';
 import { AccountingService } from '../services/accounting.service';
+import {
+  InventoryValidationError,
+  atomicAdjustBatchStock,
+  atomicAdjustProductStock,
+  formatInsufficientBatchError,
+  isNegativeStockAllowed,
+  resolveStrictExistingBatch,
+  runWithTransactionFallback,
+} from '../utils/inventorySafety';
 
 const getNextPurchaseReturnNumber = async (businessId: string): Promise<string> => {
   const docKey = 'PURCHASE_RETURN';
@@ -94,57 +104,112 @@ export const createPurchaseReturn = async (req: AuthRequest, res: Response): Pro
     const shipping = Number(shippingCharge) || 0;
     totals.grandTotal += shipping;
 
-    // Decrease stock for returned items to supplier
-    for (const item of lineItems) {
-      if (item.productId) {
-        await Product.findByIdAndUpdate(item.productId, {
-          $inc: { currentStock: -item.quantity },
-        });
-        if (item.batchNo) {
-          await Batch.findOneAndUpdate(
-            { businessId, productId: item.productId, batchNo: item.batchNo },
-            { $inc: { currentStock: -item.quantity } }
+    const pr = await runWithTransactionFallback(async (session) => {
+      const allowNegative = await isNegativeStockAllowed(businessId, session);
+
+      // Decrease stock atomically for returned items to supplier
+      for (const item of totals.lineItems as any[]) {
+        if (!item.productId) continue;
+        const prodQuery = Product.findOne({ _id: item.productId, businessId });
+        if (session) prodQuery.session(session);
+        const prod: any = await prodQuery.lean();
+        if (!prod) {
+          throw new InventoryValidationError(`Product "${item.productName}" not found`, 404);
+        }
+        const qty = Number(item.quantity || 0);
+        if (qty <= 0) continue;
+
+        if (item.batchId || item.batchNo || prod.enableTracking) {
+          const bDoc = await resolveStrictExistingBatch({
+            businessId,
+            productId: item.productId,
+            batchId: item.batchId,
+            batchNo: item.batchNo,
+            session,
+          });
+          if (!allowNegative && Number(bDoc.currentStock || 0) + 0.0001 < qty) {
+            throw new InventoryValidationError(formatInsufficientBatchError(bDoc.currentStock || 0, prod.unit || 'Meter'));
+          }
+          const updatedBatch = await atomicAdjustBatchStock({
+            businessId,
+            productId: item.productId,
+            batchId: bDoc._id,
+            delta: -qty,
+            unit: prod.unit || 'Meter',
+            allowNegative,
+            session,
+          });
+          item.batchId = bDoc._id;
+          item.batchNo = bDoc.batchNo;
+          await BatchLog.create(
+            [{
+              businessId,
+              batchId: bDoc._id,
+              productId: item.productId,
+              action: 'STOCK_OUT',
+              quantityChanged: -qty,
+              currentStock: updatedBatch?.currentStock ?? 0,
+              documentType: 'PurchaseReturn',
+              documentNumber: returnNumber,
+              userId: req.user!.userId,
+            }],
+            session ? { session } : undefined
           );
         }
-      }
-    }
 
-    const pr = await PurchaseReturn.create({
-      businessId,
-      returnNumber,
-      returnType: returnType || 'GST',
-      returnDate: req.body.returnDate ? new Date(req.body.returnDate) : new Date(),
-      originalBillNumber,
-      shippingAddress: shippingAddress || undefined,
-      supplierId: supplierId || undefined,
-      supplierSnapshot: supplierSnapshot || { name: 'Walk-in Supplier' },
-      placeOfSupply: placeOfSupply || '',
-      isInterState: !!isInterState,
-      lineItems: totals.lineItems,
-      subtotal: totals.subtotal,
-      totalDiscount: totals.totalDiscount,
-      totalTaxableAmount: totals.totalTaxableAmount,
-      totalCGST: totals.totalCGST,
-      totalSGST: totals.totalSGST,
-      totalIGST: totals.totalIGST,
-      totalGST: totals.totalGST,
-      grandTotal: totals.grandTotal,
-      shippingCharge: shipping,
-      status: status || 'draft',
-      notes,
-      termsAndConditions,
-      isReverseCharge: !!isReverseCharge,
-      billTo: billTo || 'Supplier',
-      contactNo,
-      soldBy,
-      createdBy: req.user!.userId,
+        await atomicAdjustProductStock({
+          businessId,
+          productId: item.productId,
+          delta: -qty,
+          allowNegative,
+          session,
+        });
+      }
+
+      const [createdPR] = await PurchaseReturn.create(
+        [{
+          businessId,
+          returnNumber,
+          returnType: returnType || 'GST',
+          returnDate: req.body.returnDate ? new Date(req.body.returnDate) : new Date(),
+          originalBillNumber,
+          shippingAddress: shippingAddress || undefined,
+          supplierId: supplierId || undefined,
+          supplierSnapshot: supplierSnapshot || { name: 'Walk-in Supplier' },
+          placeOfSupply: placeOfSupply || '',
+          isInterState: !!isInterState,
+          lineItems: totals.lineItems,
+          subtotal: totals.subtotal,
+          totalDiscount: totals.totalDiscount,
+          totalTaxableAmount: totals.totalTaxableAmount,
+          totalCGST: totals.totalCGST,
+          totalSGST: totals.totalSGST,
+          totalIGST: totals.totalIGST,
+          totalGST: totals.totalGST,
+          grandTotal: totals.grandTotal,
+          shippingCharge: shipping,
+          status: status || 'draft',
+          notes,
+          termsAndConditions,
+          isReverseCharge: !!isReverseCharge,
+          billTo: billTo || 'Supplier',
+          contactNo,
+          soldBy,
+          createdBy: req.user!.userId,
+        }],
+        session ? { session } : undefined
+      );
+      return createdPR;
     });
 
     // Record in ledger
     await AccountingService.recordPurchaseReturn(pr);
 
     res.status(201).json({ message: 'Purchase Return created', purchaseReturn: pr });
-  } catch (e: any) { res.status(500).json({ message: e.message }); }
+  } catch (e: any) {
+    const code = e instanceof InventoryValidationError ? e.statusCode : 500;
+    res.status(code).json({ message: e.message });
+  }
 };
 
 export const updatePurchaseReturn = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -165,39 +230,9 @@ export const updatePurchaseReturn = async (req: AuthRequest, res: Response): Pro
     const existingPR = await PurchaseReturn.findOne({ _id: id, businessId });
     if (!existingPR) { res.status(404).json({ message: 'Purchase Return not found' }); return; }
 
-    // Reverse old stock deductions
-    for (const oldItem of existingPR.lineItems) {
-      if (oldItem.productId) {
-        await Product.findByIdAndUpdate(oldItem.productId, {
-          $inc: { currentStock: oldItem.quantity },
-        });
-        if (oldItem.batchNo) {
-          await Batch.findOneAndUpdate(
-            { businessId, productId: oldItem.productId, batchNo: oldItem.batchNo },
-            { $inc: { currentStock: oldItem.quantity } }
-          );
-        }
-      }
-    }
-
     const totals = calculateInvoiceTotals(lineItems, !!isInterState, returnType === 'NON-GST');
     const shipping = Number(shippingCharge) || 0;
     totals.grandTotal += shipping;
-
-    // Apply new stock deductions
-    for (const item of lineItems) {
-      if (item.productId) {
-        await Product.findByIdAndUpdate(item.productId, {
-          $inc: { currentStock: -item.quantity },
-        });
-        if (item.batchNo) {
-          await Batch.findOneAndUpdate(
-            { businessId, productId: item.productId, batchNo: item.batchNo },
-            { $inc: { currentStock: -item.quantity } }
-          );
-        }
-      }
-    }
 
     let updatedDate = existingPR.returnDate;
     if (returnDate) {
@@ -206,43 +241,117 @@ export const updatePurchaseReturn = async (req: AuthRequest, res: Response): Pro
       if (newDateStr !== oldDateStr) updatedDate = new Date(returnDate);
     }
 
-    const updatedPR = await PurchaseReturn.findByIdAndUpdate(
-      id,
-      {
-        returnDate: updatedDate,
-        originalBillNumber: originalBillNumber !== undefined ? originalBillNumber : existingPR.originalBillNumber,
-        supplierId: supplierId || undefined,
-        supplierSnapshot: supplierSnapshot || existingPR.supplierSnapshot,
-        placeOfSupply: placeOfSupply || '',
-        isInterState: !!isInterState,
-        lineItems: totals.lineItems,
-        subtotal: totals.subtotal,
-        totalDiscount: totals.totalDiscount,
-        totalTaxableAmount: totals.totalTaxableAmount,
-        totalCGST: totals.totalCGST,
-        totalSGST: totals.totalSGST,
-        totalIGST: totals.totalIGST,
-        totalGST: totals.totalGST,
-        grandTotal: totals.grandTotal,
-        shippingCharge: shipping,
-        shippingAddress: shippingAddress !== undefined ? shippingAddress : existingPR.shippingAddress,
-        status: status || existingPR.status,
-        notes,
-        termsAndConditions,
-        isReverseCharge: !!isReverseCharge,
-        billTo: billTo || existingPR.billTo,
-        contactNo: contactNo || existingPR.contactNo,
-        soldBy: soldBy || existingPR.soldBy,
-      },
-      { new: true }
-    );
+    const updatedPR = await runWithTransactionFallback(async (session) => {
+      const allowNegative = await isNegativeStockAllowed(businessId, session);
+
+      // Reverse old stock deductions
+      if (existingPR.status !== 'cancelled') {
+        for (const oldItem of existingPR.lineItems as any[]) {
+          if (!oldItem.productId) continue;
+          const qty = Number(oldItem.quantity || 0);
+          if (qty <= 0) continue;
+          await atomicAdjustProductStock({ businessId, productId: oldItem.productId, delta: qty, allowNegative: true, session });
+          if (oldItem.batchId || oldItem.batchNo) {
+            const batchFilter = oldItem.batchId
+              ? { _id: oldItem.batchId, businessId, productId: oldItem.productId }
+              : { businessId, productId: oldItem.productId, batchNo: oldItem.batchNo };
+            const batchDoc = await Batch.findOne(batchFilter).session(session || null);
+            if (batchDoc) {
+              await atomicAdjustBatchStock({ businessId, productId: oldItem.productId, batchId: batchDoc._id, delta: qty, allowNegative: true, session });
+            }
+          }
+        }
+      }
+
+      // Apply new stock deductions strictly
+      for (const item of totals.lineItems as any[]) {
+        if (!item.productId) continue;
+        const prodQuery = Product.findOne({ _id: item.productId, businessId });
+        if (session) prodQuery.session(session);
+        const prod: any = await prodQuery.lean();
+        if (!prod) throw new InventoryValidationError(`Product "${item.productName}" not found`, 404);
+        const qty = Number(item.quantity || 0);
+        if (qty <= 0) continue;
+
+        if (item.batchId || item.batchNo || prod.enableTracking) {
+          const bDoc = await resolveStrictExistingBatch({
+            businessId,
+            productId: item.productId,
+            batchId: item.batchId,
+            batchNo: item.batchNo,
+            session,
+          });
+          const updatedBatch = await atomicAdjustBatchStock({
+            businessId,
+            productId: item.productId,
+            batchId: bDoc._id,
+            delta: -qty,
+            unit: prod.unit || 'Meter',
+            allowNegative,
+            session,
+          });
+          item.batchId = bDoc._id;
+          item.batchNo = bDoc.batchNo;
+          await BatchLog.create(
+            [{
+              businessId,
+              batchId: bDoc._id,
+              productId: item.productId,
+              action: 'STOCK_OUT',
+              quantityChanged: -qty,
+              currentStock: updatedBatch?.currentStock ?? 0,
+              documentType: 'PurchaseReturn',
+              documentNumber: existingPR.returnNumber,
+              userId: req.user!.userId,
+            }],
+            session ? { session } : undefined
+          );
+        }
+
+        await atomicAdjustProductStock({ businessId, productId: item.productId, delta: -qty, allowNegative, session });
+      }
+
+      return await PurchaseReturn.findByIdAndUpdate(
+        id,
+        {
+          returnDate: updatedDate,
+          originalBillNumber: originalBillNumber !== undefined ? originalBillNumber : existingPR.originalBillNumber,
+          supplierId: supplierId || undefined,
+          supplierSnapshot: supplierSnapshot || existingPR.supplierSnapshot,
+          placeOfSupply: placeOfSupply || '',
+          isInterState: !!isInterState,
+          lineItems: totals.lineItems,
+          subtotal: totals.subtotal,
+          totalDiscount: totals.totalDiscount,
+          totalTaxableAmount: totals.totalTaxableAmount,
+          totalCGST: totals.totalCGST,
+          totalSGST: totals.totalSGST,
+          totalIGST: totals.totalIGST,
+          totalGST: totals.totalGST,
+          grandTotal: totals.grandTotal,
+          shippingCharge: shipping,
+          shippingAddress: shippingAddress !== undefined ? shippingAddress : existingPR.shippingAddress,
+          status: status || existingPR.status,
+          notes,
+          termsAndConditions,
+          isReverseCharge: !!isReverseCharge,
+          billTo: billTo || existingPR.billTo,
+          contactNo: contactNo || existingPR.contactNo,
+          soldBy: soldBy || existingPR.soldBy,
+        },
+        { new: true, session: session || undefined }
+      );
+    });
 
     // Sync Ledger: reverse old + record new
     await AccountingService.reversePurchaseReturn(existingPR);
     if (updatedPR) await AccountingService.recordPurchaseReturn(updatedPR);
 
     res.json({ message: 'Purchase Return updated', purchaseReturn: updatedPR });
-  } catch (e: any) { res.status(500).json({ message: e.message }); }
+  } catch (e: any) {
+    const code = e instanceof InventoryValidationError ? e.statusCode : 500;
+    res.status(code).json({ message: e.message });
+  }
 };
 
 export const updatePurchaseReturnStatus = async (req: AuthRequest, res: Response): Promise<void> => {

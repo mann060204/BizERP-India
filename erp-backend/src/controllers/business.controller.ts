@@ -33,6 +33,13 @@ export const updateBusinessProfile = async (req: AuthRequest, res: Response): Pr
     if (body.businessType !== undefined) updateData.businessType = body.businessType;
     if (body.enableManufacturing !== undefined) updateData.enableManufacturing = body.enableManufacturing;
     if (body.enableActualQty !== undefined) updateData.enableActualQty = body.enableActualQty;
+    if (body.allowNegativeStock !== undefined) {
+      if (req.user?.role !== 'admin') {
+        res.status(403).json({ message: 'Only admin users can change the Allow Negative Stock setting' });
+        return;
+      }
+      updateData.allowNegativeStock = Boolean(body.allowNegativeStock);
+    }
     if (body.inventorySequencing !== undefined) updateData.inventorySequencing = body.inventorySequencing;
     if (body.defaultInvoiceTaxType !== undefined) updateData.defaultInvoiceTaxType = body.defaultInvoiceTaxType;
     if (body.defaultQuotationTaxType !== undefined) updateData.defaultQuotationTaxType = body.defaultQuotationTaxType;

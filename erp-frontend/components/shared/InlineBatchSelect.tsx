@@ -1,16 +1,18 @@
 'use client';
 import React, { useState, useRef, useEffect } from 'react';
-import { Check, ChevronDown, Layers } from 'lucide-react';
+import { Check, ChevronDown, Layers, Search } from 'lucide-react';
 import { getBatchMaxStockInUnit } from '../../lib/batchStockUtils';
 
 interface InlineBatchSelectProps {
   availableBatches: any[];
   selectedBatchNo?: string;
-  selectedBatches?: { batchNo: string; quantity: number }[];
+  selectedBatches?: { batchNo: string; batchId?: string; quantity: number }[];
   unit?: string;
   item?: { unit?: string; secondaryUnit?: string; conversionRate?: number; sellingPrice2?: number; designNo?: string; shadeCode?: string; location?: string } | null;
   isWholesale?: boolean;
   extraAllowedMap?: Record<string, number>;
+  onlyPositive?: boolean;
+  placeholder?: string;
   autoOpenTrigger?: number;
   onChange: (batchNo: string, batchObj: any | null) => void;
   onOpenMultiBatch?: () => void;
@@ -24,32 +26,58 @@ export default function InlineBatchSelect({
   item,
   isWholesale,
   extraAllowedMap = {},
+  onlyPositive = true,
+  placeholder,
   autoOpenTrigger = 0,
   onChange,
   onOpenMultiBatch,
 }: InlineBatchSelectProps) {
   const [open, setOpen] = useState(false);
   const [highlightIdx, setHighlightIdx] = useState(-1);
+  const [searchQuery, setSearchQuery] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const batchesList = Array.isArray(availableBatches) ? availableBatches : [];
+  const rawBatchesList = Array.isArray(availableBatches) ? availableBatches : [];
   const activeUnit = unit || item?.unit || '';
   const hasMulti = Array.isArray(selectedBatches) && selectedBatches.length > 1;
   const activeValue = !hasMulti ? (selectedBatchNo || (selectedBatches?.[0]?.batchNo ?? '')) : '';
   const isSelected = Boolean(activeValue || hasMulti);
 
+  const eligibleBatches = rawBatchesList.filter((b) => {
+    if (!onlyPositive) return true;
+    const bNo = String(b.batchNo || '');
+    if (activeValue && bNo === String(activeValue)) return true;
+    const maxAvail = getBatchMaxStockInUnit(b, item, activeUnit, extraAllowedMap[bNo] || 0);
+    return maxAvail > 0.0001;
+  });
+
+  const batchesList = eligibleBatches.filter((b) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      String(b.batchNo || '').toLowerCase().includes(q) ||
+      String(b.shadeNo || '').toLowerCase().includes(q) ||
+      String(b.designNo || item?.designNo || '').toLowerCase().includes(q) ||
+      String(b.shadeCode || item?.shadeCode || '').toLowerCase().includes(q) ||
+      String(b.rack || '').toLowerCase().includes(q) ||
+      String(b.location || item?.location || '').toLowerCase().includes(q)
+    );
+  });
+
   // Auto-open dropdown when a product with batches is selected
   useEffect(() => {
-    if (autoOpenTrigger > 0 && batchesList.length > 0) {
+    if (autoOpenTrigger > 0 && eligibleBatches.length > 0) {
       setOpen(true);
       setHighlightIdx(-1);
+      setSearchQuery('');
       // Focus trigger so Tab moves cleanly to the next input with no batch forced
       requestAnimationFrame(() => triggerRef.current?.focus());
-    } else if (batchesList.length === 0) {
+    } else if (eligibleBatches.length === 0) {
       setOpen(false);
     }
-  }, [autoOpenTrigger, batchesList.length]);
+  }, [autoOpenTrigger, eligibleBatches.length]);
 
   // Close without selecting when clicking outside, pressing Tab/Escape, or focus leaves container
   useEffect(() => {
@@ -90,11 +118,12 @@ export default function InlineBatchSelect({
     return `${bNo} (${meta.join(' • ')})`;
   };
 
-  const selectedBatchObj = batchesList.find((b) => String(b.batchNo) === String(activeValue)) || null;
+  const selectedBatchObj = rawBatchesList.find((b) => String(b.batchNo) === String(activeValue)) || null;
 
   const handleSelect = (bNo: string, bObj: any | null) => {
     onChange(bNo, bObj);
     setOpen(false);
+    setSearchQuery('');
   };
 
   const handleTriggerKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -154,7 +183,7 @@ export default function InlineBatchSelect({
               Clear
             </button>
           )}
-          {batchesList.length > 1 && onOpenMultiBatch && (
+          {eligibleBatches.length > 1 && onOpenMultiBatch && (
             <button
               type="button"
               tabIndex={-1}
@@ -190,8 +219,15 @@ export default function InlineBatchSelect({
         <button
           ref={triggerRef}
           type="button"
-          disabled={batchesList.length === 0}
-          onClick={() => setOpen((v) => !v)}
+          disabled={eligibleBatches.length === 0}
+          onClick={() => {
+            const next = !open;
+            setOpen(next);
+            if (next) {
+              setSearchQuery('');
+              requestAnimationFrame(() => searchInputRef.current?.focus());
+            }
+          }}
           onKeyDown={handleTriggerKeyDown}
           className="w-full flex items-center justify-between gap-1 text-[11px] bg-white border border-slate-300 rounded px-2 py-1 text-left text-slate-800 font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-400"
         >
@@ -200,16 +236,30 @@ export default function InlineBatchSelect({
               ? formatOptionLabel(selectedBatchObj)
               : activeValue
               ? `Batch Selected: ${activeValue}`
-              : batchesList.length === 0
-              ? 'No Batch Available (Optional)'
-              : '-- Select Batch (Optional) --'}
+              : eligibleBatches.length === 0
+              ? 'No In-Stock Batch Available'
+              : (placeholder || '-- Select Batch --')}
           </span>
           <ChevronDown className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
         </button>
       )}
 
-      {!hasMulti && open && batchesList.length > 0 && (
-        <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-white border border-slate-300 rounded-lg shadow-xl max-h-48 overflow-y-auto divide-y divide-slate-100">
+      {!hasMulti && open && eligibleBatches.length > 0 && (
+        <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-white border border-slate-300 rounded-lg shadow-xl max-h-56 overflow-y-auto divide-y divide-slate-100">
+          <div className="p-1.5 bg-slate-50 sticky top-0 z-10 border-b border-slate-200">
+            <div className="relative">
+              <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => { setSearchQuery(e.target.value); setHighlightIdx(0); }}
+                onMouseDown={(e) => e.stopPropagation()}
+                placeholder="Search batch, shade, D.No, rack..."
+                className="w-full pl-6 pr-2 py-1 text-[11px] bg-white border border-slate-300 rounded focus:outline-none focus:border-blue-500"
+              />
+            </div>
+          </div>
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
@@ -218,7 +268,7 @@ export default function InlineBatchSelect({
               !isSelected ? 'bg-slate-50 font-semibold' : ''
             }`}
           >
-            -- No Batch (Skip / Go Next) --
+            -- Clear Selection --
           </button>
           {batchesList.map((b, idx) => {
             const bNo = String(b.batchNo);

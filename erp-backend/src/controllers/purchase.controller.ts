@@ -8,6 +8,15 @@ import Batch from '../models/Batch.model';
 import BatchLog from '../models/BatchLog.model';
 import { calculateInvoiceTotals } from '../services/gst.service';
 import Supplier from '../models/Supplier.model';
+import mongoose from 'mongoose';
+import {
+  InventoryValidationError,
+  atomicAdjustBatchStock,
+  atomicAdjustProductStock,
+  generateAutoBatchCode,
+  isNegativeStockAllowed,
+  runWithTransactionFallback,
+} from '../utils/inventorySafety';
 
 const getEffectiveStockQty = (item: any): number =>
   item?.actualQty !== undefined && item?.actualQty !== null && Number(item.actualQty) > 0
@@ -22,18 +31,76 @@ async function syncPurchaseBatches(params: {
   businessId: any;
   userId: any;
   billNumber: string;
+  billDate?: Date | string;
   purchaseBillId?: any;
   supplierId?: any;
   supplierName?: string;
   batchesArray: any[];
   lineItems: any[];
+  session?: mongoose.ClientSession | null;
 }) {
-  const { businessId, userId, billNumber, purchaseBillId, supplierId, supplierName, batchesArray, lineItems } = params;
+  const { businessId, userId, billNumber, billDate, purchaseBillId, supplierId, supplierName, batchesArray, lineItems, session = null } = params;
+
+  // Ensure every batch-enabled line item has at least one valid batch row (auto-generate AUTO-YYYYMMDD-01 if missing)
+  const coveredProducts = new Set(
+    batchesArray
+      .filter((b: any) => b?.productId && String(b?.batchNo || '').trim() && String(b?.batchNo || '').trim() !== '-')
+      .map((b: any) => String(b.productId))
+  );
+  for (const li of lineItems || []) {
+    if (!li?.productId) continue;
+    const stockQty = getEffectiveStockQty(li);
+    if (stockQty <= 0) continue;
+    const prodQ = Product.findOne({ _id: li.productId, businessId });
+    if (session) prodQ.session(session);
+    const prod: any = await prodQ.lean();
+    if (!prod || !prod.enableTracking) continue;
+    if (!coveredProducts.has(String(li.productId))) {
+      const explicitBatch = String(li.batchNo || '').trim();
+      const autoNo = (explicitBatch && explicitBatch !== '-')
+        ? explicitBatch
+        : await generateAutoBatchCode(businessId, li.productId, billDate, session);
+      li.batchNo = autoNo;
+      batchesArray.push({
+        productId: li.productId,
+        productName: li.productName || prod.name,
+        batchNo: autoNo,
+        shadeNo: '',
+        designNo: prod.designNo || '',
+        shadeCode: prod.shadeCode || '',
+        location: prod.location || '',
+        quantity: stockQty,
+        originalQty: stockQty,
+        purchaseRate: Number(li.rate ?? prod.purchasePrice ?? 0),
+        salePrice: prod.sellingPrice || 0,
+        salePrice2: prod.sellingPrice2 || 0,
+        salePrice3: prod.sellingPrice3 || 0,
+        minSalePrice: prod.minSalePrice || 0,
+        mrp: li.mrp ?? prod.mrp ?? 0,
+      });
+      coveredProducts.add(String(li.productId));
+    }
+  }
+
   for (const batch of batchesArray) {
-    if (!batch.productId || !batch.batchNo) continue;
+    if (!batch.productId) continue;
+    const prodQ = Product.findOne({ _id: batch.productId, businessId });
+    if (session) prodQ.session(session);
+    const prod: any = await prodQ.lean();
+    let cleanBatchNo = String(batch.batchNo || '').trim();
+    if (!cleanBatchNo || cleanBatchNo === '-') {
+      if (prod?.enableTracking) {
+        cleanBatchNo = await generateAutoBatchCode(businessId, batch.productId, billDate, session);
+        batch.batchNo = cleanBatchNo;
+      } else {
+        continue;
+      }
+    }
+
     const batchQty = Number(batch.quantity ?? batch.originalQty) || 0;
     const matchedItem = lineItems.find((l: any) => String(l.productId) === String(batch.productId));
     const purchaseRate = batch.purchaseRate !== undefined && batch.purchaseRate !== '' ? Number(batch.purchaseRate) : (matchedItem?.rate || 0);
+    const cleanShadeNo = String(batch.shadeNo || '').trim();
 
     const setFields: any = {
       mrp: Number(batch.mrp) || 0,
@@ -41,9 +108,10 @@ async function syncPurchaseBatches(params: {
       salePrice2: Number(batch.salePrice2) || 0,
       salePrice3: Number(batch.salePrice3) || 0,
       minSalePrice: Number(batch.minSalePrice) || 0,
-      purchaseRate,
+      purchaseRate: Math.max(0, purchaseRate),
+      shadeNo: cleanShadeNo,
+      isActive: true,
     };
-    if (batch.shadeNo !== undefined) setFields.shadeNo = String(batch.shadeNo).trim();
     if (batch.designNo !== undefined) setFields.designNo = String(batch.designNo).trim();
     const resolvedShadeCode = batch.shadeCode !== undefined ? batch.shadeCode : batch.colourShadeCode;
     if (resolvedShadeCode !== undefined) setFields.shadeCode = String(resolvedShadeCode).trim();
@@ -59,24 +127,55 @@ async function syncPurchaseBatches(params: {
     const updateDoc: any = { $set: setFields };
     if (batchQty > 0) updateDoc.$inc = { currentStock: batchQty };
 
-    const updatedBatch = await Batch.findOneAndUpdate(
-      { businessId, productId: batch.productId, batchNo: String(batch.batchNo).trim() },
-      updateDoc,
-      { upsert: true, new: true }
-    );
+    // Match by (businessId, productId, batchNo, shadeNo) or fallback by (businessId, productId, batchNo)
+    let existing = await Batch.findOne({ businessId, productId: batch.productId, batchNo: cleanBatchNo, shadeNo: cleanShadeNo }).session(session || null);
+    if (!existing) {
+      existing = await Batch.findOne({ businessId, productId: batch.productId, batchNo: cleanBatchNo }).session(session || null);
+    }
 
-    if (updatedBatch && batchQty > 0) {
-      await BatchLog.create({
-        businessId,
-        batchId: updatedBatch._id,
-        productId: batch.productId,
-        action: 'STOCK_IN',
-        quantityChanged: batchQty,
-        currentStock: updatedBatch.currentStock,
-        documentType: 'PurchaseBill',
-        documentNumber: billNumber,
-        userId,
-      });
+    let updatedBatch: any;
+    if (existing) {
+      updatedBatch = await Batch.findByIdAndUpdate(
+        existing._id,
+        updateDoc,
+        { new: true, session: session || undefined }
+      );
+    } else {
+      const [created] = await Batch.create(
+        [{
+          businessId,
+          productId: batch.productId,
+          batchNo: cleanBatchNo,
+          ...setFields,
+          currentStock: Math.max(0, batchQty),
+        }],
+        session ? { session } : undefined
+      );
+      updatedBatch = created;
+    }
+
+    if (updatedBatch) {
+      batch.batchId = updatedBatch._id;
+      batch.batchNo = updatedBatch.batchNo;
+      if (matchedItem && !matchedItem.batchId && String(matchedItem.batchNo || '').trim() === cleanBatchNo) {
+        matchedItem.batchId = updatedBatch._id;
+      }
+      if (batchQty > 0) {
+        await BatchLog.create(
+          [{
+            businessId,
+            batchId: updatedBatch._id,
+            productId: batch.productId,
+            action: 'STOCK_IN',
+            quantityChanged: batchQty,
+            currentStock: updatedBatch.currentStock,
+            documentType: 'PurchaseBill',
+            documentNumber: billNumber,
+            userId,
+          }],
+          session ? { session } : undefined
+        );
+      }
     }
   }
 }
@@ -209,68 +308,68 @@ export const createPurchase = async (req: AuthRequest, res: Response): Promise<v
     const paid = Number(amountPaid) || 0;
     const balance = Math.round((totals.grandTotal - paid) * 100) / 100;
 
-    // Add stock for product items
-    let batchesArray = batches || [];
-    
-    for (const item of lineItems) {
-      const stockQty = getEffectiveStockQty(item);
-      if (item.productId && stockQty > 0) {
-        try {
-          await Product.findByIdAndUpdate(item.productId, {
-            $inc: { currentStock: stockQty },
-          });
-        } catch (stockErr) {
-          console.error(`Failed to update stock for product ${item.productId}:`, stockErr);
+    // Add stock and sync batches atomically
+    const batchesArray = Array.isArray(batches) ? [...batches] : [];
+    const purchase = await runWithTransactionFallback(async (session) => {
+      for (const item of totals.lineItems as any[]) {
+        const stockQty = getEffectiveStockQty(item);
+        if (item.productId && stockQty > 0) {
+          await atomicAdjustProductStock({ businessId, productId: item.productId, delta: stockQty, allowNegative: true, session });
         }
       }
-    }
 
-    // Process ALL batches from the batches array for stock increment and upsert
-    await syncPurchaseBatches({
-      businessId,
-      userId: req.user!.userId,
-      billNumber,
-      supplierId,
-      supplierName: supplierSnapshot?.name,
-      batchesArray,
-      lineItems,
-    });
+      await syncPurchaseBatches({
+        businessId,
+        userId: req.user!.userId,
+        billNumber,
+        billDate,
+        supplierId,
+        supplierName: supplierSnapshot?.name,
+        batchesArray,
+        lineItems: totals.lineItems,
+        session,
+      });
 
-    const purchase = await PurchaseBill.create({
-      businessId,
-      purchaseType: purchaseType || 'GST',
-      billNumber,
-      billDate: billDate ? new Date(billDate) : new Date(),
-      dueDate: dueDate === '' ? undefined : dueDate,
-      supplierId: supplierId || undefined,
-      supplierSnapshot: supplierSnapshot || { name: 'Walk-in Supplier' },
-      isInterState: !!isInterState,
-      lineItems: totals.lineItems,
-      batches: batches || [],
-      subtotal: totals.subtotal,
-      totalDiscount: totals.totalDiscount,
-      totalTaxableAmount: totals.totalTaxableAmount,
-      totalCGST: totals.totalCGST,
-      totalSGST: totals.totalSGST,
-      totalIGST: totals.totalIGST,
-      totalGST: totals.totalGST,
-      grandTotal: totals.grandTotal,
-      additionalDiscount: Number(additionalDiscount) || 0,
-      shippingCharge: Number(shippingCharge) || 0,
-      shippingGstRate: Number(shippingGstRate) || 0,
-      roundOff: Number(roundOff) || 0,
-      amountPaid: paid,
-      balance,
-      paymentMode: paymentMode || 'Cash',
-      bankId: paymentBankId || undefined,
-      paymentDate: req.body.paymentDate ? new Date(req.body.paymentDate) : undefined,
-      purchaseOrderNo: purchaseOrderNo || undefined,
-      purchaseOrderDate: purchaseOrderDate ? new Date(purchaseOrderDate) : undefined,
-      deliveryTerms: deliveryTerms || undefined,
-      txnId: txnId || undefined,
-      status: status || (paid + 0.05 >= totals.grandTotal ? 'paid' : paid > 0 ? 'partial' : 'received'),
-      notes,
-      createdBy: req.user!.userId,
+      const [created] = await PurchaseBill.create(
+        [{
+          businessId,
+          purchaseType: purchaseType || 'GST',
+          billNumber,
+          billDate: billDate ? new Date(billDate) : new Date(),
+          dueDate: dueDate === '' ? undefined : dueDate,
+          supplierId: supplierId || undefined,
+          supplierSnapshot: supplierSnapshot || { name: 'Walk-in Supplier' },
+          isInterState: !!isInterState,
+          lineItems: totals.lineItems,
+          batches: batchesArray,
+          subtotal: totals.subtotal,
+          totalDiscount: totals.totalDiscount,
+          totalTaxableAmount: totals.totalTaxableAmount,
+          totalCGST: totals.totalCGST,
+          totalSGST: totals.totalSGST,
+          totalIGST: totals.totalIGST,
+          totalGST: totals.totalGST,
+          grandTotal: totals.grandTotal,
+          additionalDiscount: Number(additionalDiscount) || 0,
+          shippingCharge: Number(shippingCharge) || 0,
+          shippingGstRate: Number(shippingGstRate) || 0,
+          roundOff: Number(roundOff) || 0,
+          amountPaid: paid,
+          balance,
+          paymentMode: paymentMode || 'Cash',
+          bankId: paymentBankId || undefined,
+          paymentDate: req.body.paymentDate ? new Date(req.body.paymentDate) : undefined,
+          purchaseOrderNo: purchaseOrderNo || undefined,
+          purchaseOrderDate: purchaseOrderDate ? new Date(purchaseOrderDate) : undefined,
+          deliveryTerms: deliveryTerms || undefined,
+          txnId: txnId || undefined,
+          status: status || (paid + 0.05 >= totals.grandTotal ? 'paid' : paid > 0 ? 'partial' : 'received'),
+          notes,
+          createdBy: req.user!.userId,
+        }],
+        session ? { session } : undefined
+      );
+      return created;
     });
 
     // Record in ledger
@@ -319,51 +418,14 @@ export const updatePurchase = async (req: AuthRequest, res: Response): Promise<v
       return;
     }
 
-    if (existingPurchase.status !== 'cancelled') {
-      // Revert old stock (mirror Invoice: prefer actualQty when recorded)
-      for (const item of existingPurchase.lineItems) {
-        const oldStockQty = getEffectiveStockQty(item);
-        if (item.productId && oldStockQty > 0) {
-          await Product.findByIdAndUpdate(item.productId, {
-            $inc: { currentStock: -oldStockQty },
-          });
-        }
-      }
-      
-      const hasBatchQuantities = (existingPurchase.batches || []).some((b: any) => b.quantity > 0);
-      
-      if (hasBatchQuantities) {
-        for (const batch of (existingPurchase.batches || [])) {
-          if (batch.productId && batch.batchNo && batch.quantity) {
-             await Batch.findOneAndUpdate(
-               { businessId, productId: batch.productId, batchNo: batch.batchNo },
-               { $inc: { currentStock: -batch.quantity } }
-             );
-          }
-        }
-      } else {
-        // Old way fallback
-        for (const item of existingPurchase.lineItems) {
-           const oldStockQty = getEffectiveStockQty(item);
-           if (item.productId && item.batchNo && oldStockQty > 0) {
-              await Batch.findOneAndUpdate(
-                 { businessId, productId: item.productId, batchNo: item.batchNo },
-                 { $inc: { currentStock: -oldStockQty } }
-              );
-           }
-        }
-      }
-    }
-
     const totals = calculateInvoiceTotals(
-      lineItems, 
-      !!isInterState, 
-      purchaseType?.toUpperCase() === 'NON-GST' || purchaseType === 'Bill of Supply', 
-      Number(shippingCharge) || 0, 
+      lineItems,
+      !!isInterState,
+      purchaseType?.toUpperCase() === 'NON-GST' || purchaseType === 'Bill of Supply',
+      Number(shippingCharge) || 0,
       Number(shippingGstRate) || 0
     );
 
-    // Apply additional discount and round-off on top of the accurate base total
     let computedGrandTotal = totals.grandTotal;
     if (additionalDiscount && !isNaN(Number(additionalDiscount))) {
       computedGrandTotal -= Number(additionalDiscount);
@@ -376,30 +438,6 @@ export const updatePurchase = async (req: AuthRequest, res: Response): Promise<v
     const paid = Number(amountPaid) || 0;
     const balance = Math.round((totals.grandTotal - paid) * 100) / 100;
 
-    // Add new stock
-    let newBatchesArray = batches || [];
-    
-    for (const item of lineItems) {
-      const newStockQty = getEffectiveStockQty(item);
-      if (item.productId && newStockQty > 0) {
-        await Product.findByIdAndUpdate(item.productId, {
-          $inc: { currentStock: newStockQty },
-        });
-      }
-    }
-
-    // Process ALL batches from the batches array for stock increment and upsert
-    await syncPurchaseBatches({
-      businessId,
-      userId: req.user!.userId,
-      billNumber,
-      purchaseBillId: purchaseId,
-      supplierId,
-      supplierName: supplierSnapshot?.name,
-      batchesArray: newBatchesArray,
-      lineItems,
-    });
-
     let updatedBillDate = existingPurchase.billDate;
     if (billDate) {
       const newDateStr = new Date(billDate).toISOString().split('T')[0];
@@ -409,47 +447,168 @@ export const updatePurchase = async (req: AuthRequest, res: Response): Promise<v
       }
     }
 
-    const updatedPurchase = await PurchaseBill.findOneAndUpdate(
-      { _id: purchaseId, businessId },
-      {
-        purchaseType: purchaseType || existingPurchase.purchaseType,
+    const newBatchesArray = Array.isArray(batches) ? [...batches] : [];
+
+    const updatedPurchase = await runWithTransactionFallback(async (session) => {
+      const allowNegative = await isNegativeStockAllowed(businessId, session);
+
+      if (existingPurchase.status !== 'cancelled') {
+        // Compute net change per product and batch so editing a purchase batch qty doesn't fail if remaining qty >= new qty
+        for (const item of existingPurchase.lineItems as any[]) {
+          const oldStockQty = getEffectiveStockQty(item);
+          if (item.productId && oldStockQty > 0) {
+            await atomicAdjustProductStock({
+              businessId,
+              productId: item.productId,
+              delta: -oldStockQty,
+              allowNegative: true,
+              session,
+            });
+          }
+        }
+
+        const hasBatchQuantities = (existingPurchase.batches || []).some((b: any) => Number(b.quantity) > 0);
+        if (hasBatchQuantities) {
+          for (const batch of (existingPurchase.batches || []) as any[]) {
+            const bQty = Number(batch.quantity || 0);
+            if (batch.productId && (batch.batchId || batch.batchNo) && bQty > 0) {
+              const bf = batch.batchId
+                ? { _id: batch.batchId, businessId, productId: batch.productId }
+                : { businessId, productId: batch.productId, batchNo: batch.batchNo };
+              const existingBatchDoc = await Batch.findOne(bf).session(session || null);
+              if (existingBatchDoc) {
+                await atomicAdjustBatchStock({
+                  businessId,
+                  productId: batch.productId,
+                  batchId: existingBatchDoc._id,
+                  delta: -bQty,
+                  allowNegative: true,
+                  session,
+                });
+              }
+            }
+          }
+        } else {
+          for (const item of existingPurchase.lineItems as any[]) {
+            const oldStockQty = getEffectiveStockQty(item);
+            if (item.productId && (item.batchId || item.batchNo) && oldStockQty > 0) {
+              const bf = item.batchId
+                ? { _id: item.batchId, businessId, productId: item.productId }
+                : { businessId, productId: item.productId, batchNo: item.batchNo };
+              const existingBatchDoc = await Batch.findOne(bf).session(session || null);
+              if (existingBatchDoc) {
+                await atomicAdjustBatchStock({
+                  businessId,
+                  productId: item.productId,
+                  batchId: existingBatchDoc._id,
+                  delta: -oldStockQty,
+                  allowNegative: true,
+                  session,
+                });
+              }
+            }
+          }
+        }
+      }
+
+      // Add new stock
+      for (const item of totals.lineItems as any[]) {
+        const newStockQty = getEffectiveStockQty(item);
+        if (item.productId && newStockQty > 0) {
+          await atomicAdjustProductStock({
+            businessId,
+            productId: item.productId,
+            delta: newStockQty,
+            allowNegative: true,
+            session,
+          });
+        }
+      }
+
+      // Sync new batches inside the same transaction
+      await syncPurchaseBatches({
+        businessId,
+        userId: req.user!.userId,
         billNumber,
         billDate: updatedBillDate,
-        dueDate: dueDate === '' ? undefined : dueDate,
-        supplierId: supplierId || undefined,
-        supplierSnapshot: supplierSnapshot || { name: 'Walk-in Supplier' },
-        isInterState: !!isInterState,
+        purchaseBillId: purchaseId,
+        supplierId,
+        supplierName: supplierSnapshot?.name,
+        batchesArray: newBatchesArray,
         lineItems: totals.lineItems,
-        batches: batches || [],
-        subtotal: totals.subtotal,
-        totalDiscount: totals.totalDiscount,
-        totalTaxableAmount: totals.totalTaxableAmount,
-        totalCGST: totals.totalCGST,
-        totalSGST: totals.totalSGST,
-        totalIGST: totals.totalIGST,
-        totalGST: totals.totalGST,
-        grandTotal: totals.grandTotal,
-        additionalDiscount: Number(additionalDiscount) || 0,
-        shippingCharge: Number(shippingCharge) || 0,
-        shippingGstRate: Number(shippingGstRate) || 0,
-        roundOff: Number(roundOff) || 0,
-        amountPaid: paid,
-        balance,
-        paymentMode: paymentMode || 'Cash',
-        bankId: paymentBankId === '' ? null : (paymentBankId || existingPurchase.bankId),
-        paymentDate: paymentDate ? new Date(paymentDate) : undefined,
-        status: status || (paid + 0.05 >= totals.grandTotal ? 'paid' : paid > 0 ? 'partial' : 'received'),
-        notes,
-      },
-      { new: true }
-    );
+        session,
+      });
+
+      // Verify no batch or product referenced by old purchase dropped negative due to removed/renamed already-sold batches
+      if (!allowNegative) {
+        for (const item of existingPurchase.lineItems as any[]) {
+          if (!item.productId) continue;
+          const pCheck: any = await Product.findById(item.productId).select('name unit currentStock').session(session || null).lean();
+          if (pCheck && Number(pCheck.currentStock || 0) < -0.0001) {
+            throw new InventoryValidationError(
+              `Cannot reduce stock for "${pCheck.name}" because ${Math.abs(Math.round(pCheck.currentStock * 100) / 100)} ${pCheck.unit || 'Meter'} has already been sold/consumed.`
+            );
+          }
+        }
+        for (const b of (existingPurchase.batches || []) as any[]) {
+          if (!b.productId || !b.batchNo) continue;
+          const bf = b.batchId
+            ? { _id: b.batchId, businessId, productId: b.productId }
+            : { businessId, productId: b.productId, batchNo: b.batchNo };
+          const bCheck: any = await Batch.findOne(bf).select('batchNo currentStock').session(session || null).lean();
+          if (bCheck && Number(bCheck.currentStock || 0) < -0.0001) {
+            throw new InventoryValidationError(
+              `Cannot rename/reduce batch "${bCheck.batchNo}" because it has already been sold or issued (${bCheck.currentStock} short). Update or unlink the dependent sales invoice first.`
+            );
+          }
+        }
+      }
+
+      return await PurchaseBill.findOneAndUpdate(
+        { _id: purchaseId, businessId },
+        {
+          purchaseType: purchaseType || existingPurchase.purchaseType,
+          billNumber,
+          billDate: updatedBillDate,
+          dueDate: dueDate === '' ? undefined : dueDate,
+          supplierId: supplierId || undefined,
+          supplierSnapshot: supplierSnapshot || { name: 'Walk-in Supplier' },
+          isInterState: !!isInterState,
+          lineItems: totals.lineItems,
+          batches: newBatchesArray,
+          subtotal: totals.subtotal,
+          totalDiscount: totals.totalDiscount,
+          totalTaxableAmount: totals.totalTaxableAmount,
+          totalCGST: totals.totalCGST,
+          totalSGST: totals.totalSGST,
+          totalIGST: totals.totalIGST,
+          totalGST: totals.totalGST,
+          grandTotal: totals.grandTotal,
+          additionalDiscount: Number(additionalDiscount) || 0,
+          shippingCharge: Number(shippingCharge) || 0,
+          shippingGstRate: Number(shippingGstRate) || 0,
+          roundOff: Number(roundOff) || 0,
+          amountPaid: paid,
+          balance,
+          paymentMode: paymentMode || 'Cash',
+          bankId: paymentBankId === '' ? null : (paymentBankId || existingPurchase.bankId),
+          paymentDate: paymentDate ? new Date(paymentDate) : undefined,
+          status: status || (paid + 0.05 >= totals.grandTotal ? 'paid' : paid > 0 ? 'partial' : 'received'),
+          notes,
+        },
+        { new: true, session: session || undefined }
+      );
+    });
 
     // Sync Ledger
     await AccountingService.reversePurchaseBill(existingPurchase);
     await AccountingService.recordPurchaseBill(updatedPurchase);
 
     res.json({ message: 'Purchase bill updated', purchase: updatedPurchase });
-  } catch (e: any) { res.status(500).json({ message: e.message }); }
+  } catch (e: any) {
+    const code = e instanceof InventoryValidationError ? e.statusCode : 500;
+    res.status(code).json({ message: e.message });
+  }
 };
 
 // PUT /api/v1/purchases/:id/status

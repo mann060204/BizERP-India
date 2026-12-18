@@ -1,26 +1,59 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import Topbar from '../../../components/layout/Topbar';
 import { inventoryApi, productsApi } from '../../../lib/erp-api';
-import { Search, Database, AlertCircle, TrendingDown, TrendingUp, Settings2, Loader2, X, FileDown, MapPin, ArrowRightLeft, Warehouse, Plus } from 'lucide-react';
+import { Search, Database, AlertCircle, AlertTriangle, TrendingDown, TrendingUp, Settings2, Loader2, X, FileDown, FileSpreadsheet, MapPin, Warehouse, ArrowRightLeft, Plus, SlidersHorizontal } from 'lucide-react';
 import toast from 'react-hot-toast';
-import ExportDropdown from '../../../components/shared/ExportDropdown';
 import QuickAddItemModal from '../../../components/modals/QuickAddItemModal';
+import { exportReportExcel, exportReportPDF, ExportColumn } from '../../../lib/report-export';
 
 interface Product { _id: string; name: string; printName?: string; sku?: string; category?: string; group?: string; brand?: string; designNo?: string; shadeCode?: string; batchNo?: string; location?: string; unit: string; secondaryUnit?: string; conversionRate?: number; currentStock: number; reorderLevel: number; lowLevelLimit?: number; purchasePrice: number; sellingPrice?: number; mrp?: number; saleDiscount?: number; saleDiscountType?: string; gstRate?: number; hsnCode?: string; availableBatches?: BatchInfo[]; }
-interface BatchInfo { batchNo: string; shadeNo?: string; designNo?: string; shadeCode?: string; rack?: string; location?: string; currentStock: number; mrp?: number; salePrice?: number; manufacturingDate?: string; expiryDate?: string; }
+interface BatchInfo { _id?: string; batchNo: string; shadeNo?: string; designNo?: string; shadeCode?: string; rack?: string; location?: string; purchaseRate?: number; unitCostRate?: number; batchStockValue?: number; currentStock: number; mrp?: number; salePrice?: number; manufacturingDate?: string; expiryDate?: string; }
+
+const fmtUnit = (u?: string) => {
+  const s = (u || '').trim();
+  if (!s) return '';
+  if (s.toLowerCase() === 'meter' || s.toLowerCase() === 'meters' || s.toLowerCase() === 'mtr') return 'm';
+  return s;
+};
+const fmtQty2 = (qty: number, unit?: string) => {
+  const formatted = Number(qty || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const suffix = fmtUnit(unit);
+  return suffix ? `${formatted} ${suffix}` : formatted;
+};
+const fmtCurr2 = (val: number) => {
+  const n = Number(val || 0);
+  const abs = Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return n < 0 ? `-₹${abs}` : `₹${abs}`;
+};
+const cleanVal = (v: any) => {
+  const s = String(v ?? '').trim();
+  return !s || s === '-' ? '' : s;
+};
+
+type StockViewFilter = 'all' | 'in_stock' | 'negative' | 'zero' | 'low';
 
 export default function InventoryPage() {
   const [inventory, setInventory] = useState<Product[]>([]);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'all' | 'low'>('all');
+  const [filter, setFilter] = useState<StockViewFilter>('in_stock');
+  const [hideZeroStock, setHideZeroStock] = useState(true);
+  const [showColMenu, setShowColMenu] = useState(false);
+  const [visibleCols, setVisibleCols] = useState({
+    sku: true,
+    category: true,
+    shadeNo: true,
+    designNo: true,
+    shadeCode: true,
+    rackLocation: true,
+  });
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState({ totalStockValue: 0, lowStockCount: 0 });
 
   const [showModal, setShowModal] = useState(false);
   const [adjusting, setAdjusting] = useState<Product | null>(null);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ type: 'add', quantity: 0, reason: 'Physical Count', notes: '', batchNo: '', shadeNo: '', designNo: '', shadeCode: '', rack: '', location: '' });
+  const [form, setForm] = useState({ type: 'add', quantity: 0, reason: 'Physical Count', notes: '', batchId: '', batchNo: '', shadeNo: '', designNo: '', shadeCode: '', rack: '', location: '' });
   const [batches, setBatches] = useState<BatchInfo[]>([]);
   const [loadingBatches, setLoadingBatches] = useState(false);
 
@@ -34,17 +67,102 @@ export default function InventoryPage() {
   const fetchInventory = useCallback(async () => {
     setLoading(true);
     try {
-      const { data } = await inventoryApi.list({ search, lowStock: filter === 'low' ? 'true' : '', limit: 100 });
-      const activeInventory = (data.inventory || []).filter(
-        (p: Product) => (p.currentStock || 0) > 0.0001 || (p.availableBatches || []).some((b) => (b.currentStock || 0) > 0.0001)
-      );
-      setInventory(activeInventory);
+      const { data } = await inventoryApi.list({
+        search,
+        lowStock: filter === 'low' ? 'true' : '',
+        includeZero: !hideZeroStock || filter === 'all' || filter === 'negative' || filter === 'zero' ? 'true' : 'false',
+        stockFilter: filter === 'low' ? 'all' : filter,
+        limit: 500,
+      });
+      setInventory(data.inventory || []);
       setSummary({ totalStockValue: data.totalStockValue, lowStockCount: data.lowStockCount });
     } catch { toast.error('Failed to load inventory'); }
     finally { setLoading(false); }
-  }, [search, filter]);
+  }, [search, filter, hideZeroStock]);
 
   useEffect(() => { fetchInventory(); }, [fetchInventory]);
+
+  const flattenedRows = useMemo(() => {
+    const out: Array<{
+      product: Product;
+      batch: BatchInfo | null;
+      isFirstForProduct: boolean;
+      batchCount: number;
+      qty: number;
+      unitCost: number;
+      stockValue: number;
+      isNegative: boolean;
+      isZero: boolean;
+      isLow: boolean;
+      rack: string;
+      location: string;
+    }> = [];
+
+    for (const p of inventory) {
+      const itemBatches = p.availableBatches && p.availableBatches.length > 0 ? p.availableBatches : [];
+      const isLow = (p.currentStock || 0) <= (p.reorderLevel || 0);
+      if (itemBatches.length > 0) {
+        itemBatches.forEach((b, bIdx) => {
+          const qty = Number(b.currentStock || 0);
+          const unitCost = Number(b.unitCostRate ?? (Number(b.purchaseRate || 0) > 0 ? b.purchaseRate : p.purchasePrice) ?? 0);
+          const stockValue = Math.round(qty * unitCost * 100) / 100;
+          const isZero = Math.abs(qty) <= 0.0001;
+          const isNeg = qty < -0.0001 || stockValue < -0.001;
+          if (hideZeroStock && isZero && filter !== 'zero') return;
+          if (filter === 'in_stock' && qty <= 0.0001) return;
+          if (filter === 'negative' && !isNeg) return;
+          if (filter === 'zero' && !isZero) return;
+          out.push({
+            product: p,
+            batch: b,
+            isFirstForProduct: bIdx === 0,
+            batchCount: itemBatches.length,
+            qty,
+            unitCost,
+            stockValue,
+            isNegative: isNeg,
+            isZero,
+            isLow,
+            rack: cleanVal(b.rack),
+            location: cleanVal(b.location || p.location),
+          });
+        });
+      } else {
+        const qty = Number(p.currentStock || 0);
+        const unitCost = Number(p.purchasePrice || 0);
+        const stockValue = Math.round(qty * unitCost * 100) / 100;
+        const isZero = Math.abs(qty) <= 0.0001;
+        const isNeg = qty < -0.0001 || stockValue < -0.001;
+        if (hideZeroStock && isZero && filter !== 'zero') continue;
+        if (filter === 'in_stock' && qty <= 0.0001) continue;
+        if (filter === 'negative' && !isNeg) continue;
+        if (filter === 'zero' && !isZero) continue;
+        out.push({
+          product: p,
+          batch: null,
+          isFirstForProduct: true,
+          batchCount: 0,
+          qty,
+          unitCost,
+          stockValue,
+          isNegative: isNeg,
+          isZero,
+          isLow,
+          rack: '',
+          location: cleanVal(p.location),
+        });
+      }
+    }
+    return out;
+  }, [inventory, hideZeroStock, filter]);
+
+  const footerTotals = useMemo(() => {
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    return {
+      totalQty: r2(flattenedRows.reduce((s, r) => s + r.qty, 0)),
+      totalValue: r2(flattenedRows.reduce((s, r) => s + r.stockValue, 0)),
+    };
+  }, [flattenedRows]);
 
   const openAdjust = async (p: Product) => {
     setAdjusting(p);
@@ -53,6 +171,7 @@ export default function InventoryPage() {
       quantity: 0,
       reason: 'Physical Count',
       notes: '',
+      batchId: '',
       batchNo: '',
       shadeNo: '',
       designNo: p.designNo || '',
@@ -67,7 +186,7 @@ export default function InventoryPage() {
     try {
       const { data } = await productsApi.get(p._id);
       const productBatches = data?.product?.batches || data?.product?.availableBatches || [];
-      setBatches(productBatches.filter((b: BatchInfo) => b.currentStock > 0 || true));
+      setBatches(productBatches);
     } catch { setBatches([]); }
     finally { setLoadingBatches(false); }
   };
@@ -75,11 +194,15 @@ export default function InventoryPage() {
   const handleSave = async () => {
     if (!form.quantity || form.quantity <= 0) { toast.error('Enter valid quantity'); return; }
     if (!form.reason.trim()) { toast.error('Reason is required'); return; }
+    if (form.type === 'subtract' && batches.length > 0 && !form.batchId && !form.batchNo) {
+      toast.error('Please select an existing batch with available stock to reduce');
+      return;
+    }
     setSaving(true);
     try {
-      await inventoryApi.adjust({ productId: adjusting!._id, ...form });
+      await inventoryApi.adjust({ productId: adjusting!._id, ...form, batchId: form.batchId || undefined });
       const depleted = form.type === 'subtract' && ((adjusting!.currentStock || 0) - form.quantity) <= 0.0001;
-      toast.success(depleted ? 'Stock reduced to 0 and removed from Stock Levels' : 'Stock adjusted');
+      toast.success(depleted ? 'Stock reduced to 0 and removed from active view' : 'Stock adjusted');
       setShowModal(false); fetchInventory();
     } catch (e: any) { toast.error(e.response?.data?.message || 'Failed to adjust stock'); }
     finally { setSaving(false); }
@@ -237,8 +360,8 @@ export default function InventoryPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           <div className="glass rounded-2xl p-4">
             <p className="text-slate-600 text-xs font-medium uppercase tracking-wider mb-1">Total Stock Value</p>
-            <p className="text-xl font-bold text-emerald-400">₹{(summary.totalStockValue || 0).toFixed(2)}</p>
-            <p className="text-slate-600 text-xs mt-0.5">Based on purchase price</p>
+            <p className="text-xl font-bold text-emerald-600 tabular-nums">{fmtCurr2(summary.totalStockValue || 0)}</p>
+            <p className="text-slate-600 text-xs mt-0.5">Based on batch unit cost rate</p>
           </div>
           <div className="glass rounded-2xl p-4">
             <p className="text-slate-600 text-xs font-medium uppercase tracking-wider mb-1">Low Stock Alerts</p>
@@ -252,80 +375,181 @@ export default function InventoryPage() {
           </div>
         </div>
 
-        {/* Filters */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="relative max-w-md flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-600" />
-            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search item, batch, shade, design, colour, rack, location..."
-              className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-900 placeholder-[#475569] focus:outline-none focus:border-[#D4D4D4] transition text-sm" />
-          </div>
-          <div className="flex rounded-xl overflow-hidden border border-slate-200">
-            {[{ id: 'all', label: 'All Items' }, { id: 'low', label: 'Low Stock' }].map(f => (
-              <button key={f.id} onClick={() => setFilter(f.id as any)}
-                className={`px-4 py-2 text-sm font-medium transition ${filter === f.id ? 'bg-primary text-white hover:bg-primary-hover' : 'bg-white text-slate-600 hover:text-slate-900'}`}>
-                {f.label}
+        {/* Filters & Toolbar */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative min-w-[260px] flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-600" />
+              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search item, batch number, shade / colour, rack..."
+                className="w-full pl-9 pr-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 placeholder-[#475569] focus:outline-none focus:border-[#D4D4D4] transition text-sm" />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex rounded-xl overflow-hidden border border-slate-200 bg-white">
+                {([
+                  { id: 'all', label: 'All' },
+                  { id: 'in_stock', label: 'In Stock' },
+                  { id: 'negative', label: 'Negative Stock' },
+                  { id: 'zero', label: 'Zero Stock' },
+                  { id: 'low', label: 'Low Stock' },
+                ] as const).map(f => (
+                  <button key={f.id} onClick={() => {
+                    setFilter(f.id);
+                    if (f.id === 'zero' || f.id === 'negative') setHideZeroStock(false);
+                  }}
+                    className={`px-3 py-2 text-xs font-semibold transition ${
+                      filter === f.id
+                        ? f.id === 'negative' ? 'bg-[#DC2626] text-white' : 'bg-primary text-white'
+                        : 'bg-white text-slate-600 hover:bg-slate-50'
+                    }`}>
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-white cursor-pointer text-xs font-semibold text-slate-700 select-none">
+                <input
+                  type="checkbox"
+                  checked={hideZeroStock}
+                  onChange={(e) => {
+                    setHideZeroStock(e.target.checked);
+                    if (e.target.checked && filter === 'zero') setFilter('in_stock');
+                  }}
+                  className="w-4 h-4 accent-primary rounded"
+                />
+                <span>Hide Zero Stock</span>
+                <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">
+                  {flattenedRows.length}
+                </span>
+              </label>
+
+              {/* Column Visibility */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowColMenu(v => !v)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" /> Columns
+                </button>
+                {showColMenu && (
+                  <div className="absolute right-0 top-full mt-1 w-48 bg-white border border-slate-200 rounded-xl shadow-xl p-2 z-40 space-y-1">
+                    {[
+                      { key: 'sku', label: 'SKU' },
+                      { key: 'category', label: 'Category' },
+                      { key: 'shadeNo', label: 'Shade / Dye Lot' },
+                      { key: 'designNo', label: 'Design No.' },
+                      { key: 'shadeCode', label: 'Colour / Shade Code' },
+                      { key: 'rackLocation', label: 'Rack / Location' },
+                    ].map(c => (
+                      <label key={c.key} className="flex items-center gap-2 px-2 py-1 rounded hover:bg-slate-50 text-xs text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={visibleCols[c.key as keyof typeof visibleCols]}
+                          onChange={(e) => setVisibleCols(prev => ({ ...prev, [c.key]: e.target.checked }))}
+                          className="w-3.5 h-3.5 accent-primary"
+                        />
+                        <span>{c.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const cols: ExportColumn[] = [
+                    { label: 'Product', getValue: (r) => r.product.name },
+                    ...(visibleCols.sku ? [{ label: 'SKU', getValue: (r: any) => r.product.sku || '-' }] : []),
+                    ...(visibleCols.category ? [{ label: 'Category', getValue: (r: any) => r.product.category || '-' }] : []),
+                    { label: 'Batch Number', getValue: (r) => r.batch?.batchNo || r.product.batchNo || '-' },
+                    ...(visibleCols.shadeNo ? [{ label: 'Shade / Dye Lot', getValue: (r: any) => cleanVal(r.batch?.shadeNo) || '-' }] : []),
+                    ...(visibleCols.designNo ? [{ label: 'Design No.', getValue: (r: any) => cleanVal(r.batch?.designNo || r.product.designNo) || '-' }] : []),
+                    ...(visibleCols.shadeCode ? [{ label: 'Colour / Shade Code', getValue: (r: any) => cleanVal(r.batch?.shadeCode || r.product.shadeCode) || '-' }] : []),
+                    ...(visibleCols.rackLocation ? [{ label: 'Rack / Location', getValue: (r: any) => [r.rack, r.location].filter(Boolean).join(' / ') || '-' }] : []),
+                    { label: 'Unit Cost', getValue: (r) => fmtCurr2(r.unitCost) },
+                    { label: 'Closing Qty', getValue: (r) => fmtQty2(r.qty, r.product.unit) },
+                    { label: 'Stock Value', getValue: (r) => fmtCurr2(r.stockValue) },
+                  ];
+                  const fillerCount = Math.max(0, cols.length - 3);
+                  exportReportExcel('Stock_Levels_Report', 'Stock Levels', cols, flattenedRows, [
+                    `Totals (${flattenedRows.length} rows)`,
+                    ...Array(fillerCount).fill(''),
+                    fmtQty2(footerTotals.totalQty, 'Meter'),
+                    fmtCurr2(footerTotals.totalValue),
+                  ]);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold transition"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
               </button>
-            ))}
+
+              <button
+                type="button"
+                onClick={() => {
+                  const cols: ExportColumn[] = [
+                    { label: 'Product', getValue: (r) => r.product.name },
+                    ...(visibleCols.sku ? [{ label: 'SKU', getValue: (r: any) => r.product.sku || '-' }] : []),
+                    ...(visibleCols.category ? [{ label: 'Category', getValue: (r: any) => r.product.category || '-' }] : []),
+                    { label: 'Batch Number', getValue: (r) => r.batch?.batchNo || r.product.batchNo || '-' },
+                    ...(visibleCols.shadeNo ? [{ label: 'Shade / Dye Lot', getValue: (r: any) => cleanVal(r.batch?.shadeNo) || '-' }] : []),
+                    ...(visibleCols.designNo ? [{ label: 'Design No.', getValue: (r: any) => cleanVal(r.batch?.designNo || r.product.designNo) || '-' }] : []),
+                    ...(visibleCols.shadeCode ? [{ label: 'Colour / Shade Code', getValue: (r: any) => cleanVal(r.batch?.shadeCode || r.product.shadeCode) || '-' }] : []),
+                    ...(visibleCols.rackLocation ? [{ label: 'Rack / Location', getValue: (r: any) => [r.rack, r.location].filter(Boolean).join(' / ') || '-' }] : []),
+                    { label: 'Unit Cost', getValue: (r) => fmtCurr2(r.unitCost) },
+                    { label: 'Closing Qty', getValue: (r) => fmtQty2(r.qty, r.product.unit) },
+                    { label: 'Stock Value', getValue: (r) => fmtCurr2(r.stockValue) },
+                  ];
+                  const fillerCount = Math.max(0, cols.length - 3);
+                  exportReportPDF(
+                    'Stock_Levels_Report',
+                    'Inventory Stock Levels Report',
+                    `Filter: ${filter.toUpperCase()} | Zero Stock Hidden: ${hideZeroStock ? 'Yes' : 'No'}`,
+                    cols,
+                    flattenedRows,
+                    [
+                      `Totals (${flattenedRows.length} rows)`,
+                      ...Array(fillerCount).fill(''),
+                      fmtQty2(footerTotals.totalQty, 'Meter'),
+                      fmtCurr2(footerTotals.totalValue),
+                    ]
+                  );
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-semibold transition"
+              >
+                <FileDown className="w-3.5 h-3.5" /> PDF
+              </button>
+
+              <button
+                onClick={fullExportWithBatches}
+                disabled={exportingFull}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 font-semibold text-xs transition shadow-sm disabled:opacity-60 whitespace-nowrap"
+                title="Export ALL product data including batches for Bulk Import"
+              >
+                {exportingFull ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileDown className="w-3.5 h-3.5" />}
+                Full Backup
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowAddItemModal(true)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-primary text-white hover:bg-primary-hover font-semibold text-xs transition shadow-sm whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Item
+              </button>
+            </div>
           </div>
-            <ExportDropdown 
-              data={inventory}
-              filename={`Inventory_Export_${filter}`}
-              columns={[
-                { header: 'Name', key: 'name' },
-                { header: 'Print Name', key: 'printName' },
-                { header: 'SKU', key: 'sku' },
-                { header: 'Category', key: 'category' },
-                { header: 'Group', key: 'group' },
-                { header: 'Brand', key: 'brand' },
-                { header: 'Unit', key: 'unit' },
-                { header: 'Secondary Unit', key: 'secondaryUnit' },
-                { header: 'Conversion Rate', key: 'conversionRate' },
-                { header: 'Selling Price', key: 'sellingPrice' },
-                { header: 'Purchase Price', key: 'purchasePrice' },
-                { header: 'MRP', key: 'mrp' },
-                { header: 'Sale Discount', key: 'saleDiscount' },
-                { header: 'Discount Type', key: 'saleDiscountType' },
-                { header: 'GST %', key: 'gstRate' },
-                { header: 'HSN Code', key: 'hsnCode' },
-                { header: 'Batch Number', render: (p) => p.availableBatches?.length ? p.availableBatches.map((b: any) => b.batchNo).join(', ') : (p.batchNo || '-') },
-                { header: 'Shade / Dye Lot No.', render: (p) => p.availableBatches?.length ? p.availableBatches.map((b: any) => b.shadeNo || '-').join(', ') : '-' },
-                { header: 'Design No.', render: (p) => p.availableBatches?.length ? p.availableBatches.map((b: any) => b.designNo || p.designNo || '-').join(', ') : (p.designNo || '-') },
-                { header: 'Colour / Shade Code', render: (p) => p.availableBatches?.length ? p.availableBatches.map((b: any) => b.shadeCode || p.shadeCode || '-').join(', ') : (p.shadeCode || '-') },
-                {
-                  header: 'Rack / Location',
-                  render: (p) => p.availableBatches?.length
-                    ? p.availableBatches.map((b: any) => [b.rack, b.location || p.location].filter(Boolean).join(' / ') || '-').join(', ')
-                    : (p.location || '-'),
-                },
-                { header: 'Stock', render: (p) => p.currentStock || 0 }
-              ]}
-            />
-            <button
-              onClick={fullExportWithBatches}
-              disabled={exportingFull}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 font-semibold text-sm transition shadow-sm disabled:opacity-60 whitespace-nowrap"
-              title="Export ALL product data including batches. Re-upload this file via Bulk Import."
-            >
-              {exportingFull ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
-              Full Export (with Batches)
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowAddItemModal(true)}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-white hover:bg-primary-hover font-semibold text-sm transition shadow-sm whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" /> Add Item
-            </button>
         </div>
 
         {/* Table */}
         {loading ? (
           <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 text-slate-700 animate-spin" /></div>
-        ) : inventory.length === 0 ? (
+        ) : flattenedRows.length === 0 ? (
           <div className="glass rounded-2xl p-16 text-center">
             <Database className="w-14 h-14 text-[#1A1A1A] mx-auto mb-4" />
-            <p className="text-slate-900 font-semibold text-lg">No inventory items found</p>
-            <p className="text-slate-600 text-sm mt-1">Make sure you have added Products in the Masters section.</p>
+            <p className="text-slate-900 font-semibold text-lg">No inventory items match the selected filter</p>
+            <p className="text-slate-600 text-sm mt-1">Adjust search keywords, toggle &quot;Hide Zero Stock&quot;, or add stock in Purchases.</p>
           </div>
         ) : (
           <div className="glass rounded-2xl overflow-hidden">
@@ -334,110 +558,125 @@ export default function InventoryPage() {
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50">
                     <th className="w-[200px] min-w-[200px] text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 md:left-0 z-30 bg-slate-50 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">Product</th>
-                    {['SKU', 'Category', 'Batch Number', 'Shade / Dye Lot', 'Design No.', 'Colour / Shade Code', 'Rack / Location', 'Current Stock', 'Stock Value', 'Status'].map(h => (
-                      <th key={h} className="text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 z-20 bg-slate-50">{h}</th>
-                    ))}
+                    {visibleCols.sku && <th className="text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 z-20 bg-slate-50">SKU</th>}
+                    {visibleCols.category && <th className="text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 z-20 bg-slate-50">Category</th>}
+                    <th className="text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 z-20 bg-slate-50">Batch Number</th>
+                    {visibleCols.shadeNo && <th className="text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 z-20 bg-slate-50">Shade / Dye Lot</th>}
+                    {visibleCols.designNo && <th className="text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 z-20 bg-slate-50">Design No.</th>}
+                    {visibleCols.shadeCode && <th className="text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 z-20 bg-slate-50">Colour / Shade Code</th>}
+                    {visibleCols.rackLocation && <th className="text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 z-20 bg-slate-50">Rack / Location</th>}
+                    <th className="text-right px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 z-20 bg-slate-50">Unit Cost</th>
+                    <th className="text-right px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 z-20 bg-slate-50">Current Stock</th>
+                    <th className="text-right px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 z-20 bg-slate-50">Stock Value</th>
+                    <th className="text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 z-20 bg-slate-50">Status</th>
                     <th className="text-left px-4 py-3.5 text-slate-600 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 md:right-0 z-30 bg-slate-50 border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {inventory.map((p) => {
-                    const isLow = p.currentStock <= p.reorderLevel;
-                    const itemBatches = p.availableBatches && p.availableBatches.length > 0 ? p.availableBatches : [];
-                    if (itemBatches.length > 0) {
-                      return itemBatches.map((b, bIdx) => {
-                        const locVal = b.location || p.location || '';
-                        return (
-                        <tr key={`${p._id}-${b.batchNo}-${bIdx}`} className="hover:bg-[#F1F5F9] transition-colors group">
-                          <td className="w-[200px] min-w-[200px] px-4 py-3.5 text-slate-900 font-medium whitespace-nowrap md:sticky md:left-0 z-10 bg-white group-hover:bg-[#F1F5F9] md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">
-                            <div className="truncate max-w-[175px]" title={p.name}>{p.name}</div>
-                            {itemBatches.length > 1 && bIdx === 0 && (
-                              <span className="text-[10px] text-slate-500 font-normal">
-                                Total: {parseFloat((p.currentStock || 0).toFixed(2))} {p.unit} ({itemBatches.length} batches)
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3.5 text-slate-600 font-mono text-xs whitespace-nowrap">{p.sku || '—'}</td>
-                          <td className="px-4 py-3.5 text-slate-600 whitespace-nowrap">{p.category || '—'}</td>
-                          <td className="px-4 py-3.5 whitespace-nowrap">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-xs font-semibold border border-blue-200 font-mono">
-                              {b.batchNo}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3.5 text-slate-700 text-xs whitespace-nowrap">{b.shadeNo || '—'}</td>
-                          <td className="px-4 py-3.5 text-slate-700 text-xs whitespace-nowrap">{b.designNo || p.designNo || '—'}</td>
-                          <td className="px-4 py-3.5 text-slate-700 text-xs whitespace-nowrap">{b.shadeCode || p.shadeCode || '—'}</td>
-                          <td className="px-4 py-3.5 text-slate-600 text-xs whitespace-nowrap">
-                            {b.rack || locVal ? (
-                              <div className="flex items-start gap-1.5 leading-tight">
-                                <MapPin className="w-3 h-3 text-slate-400 flex-shrink-0 mt-0.5" />
-                                <div>
-                                  {b.rack && <div className="font-medium text-slate-800">{b.rack}</div>}
-                                  {locVal && <div className="text-[11px] text-slate-500">{locVal}</div>}
-                                </div>
-                              </div>
-                            ) : '—'}
-                          </td>
-                          <td className="px-4 py-3.5 font-bold text-slate-900 whitespace-nowrap">
-                            {parseFloat((b.currentStock || 0).toFixed(2))} {p.unit}
-                          </td>
-                          <td className={`px-4 py-3.5 font-semibold whitespace-nowrap ${isLow ? 'text-red-500' : 'text-emerald-600'}`}>
-                            ₹{((b.currentStock || 0) * (p.purchasePrice || 0)).toFixed(2)}
-                          </td>
-                          <td className="px-4 py-3.5 whitespace-nowrap">
-                            {isLow ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium text-red-700 bg-red-50 border border-red-200"><AlertCircle className="w-3 h-3" /> Low Stock</span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200">In Stock</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3.5 whitespace-nowrap md:sticky md:right-0 z-10 bg-white group-hover:bg-[#F1F5F9] border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">
-                            <div className="flex items-center gap-2 opacity-80 group-hover:opacity-100 transition-opacity">
-                              <button onClick={() => openAdjust(p)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-[#D4D4D4] transition text-xs font-medium">
-                                <Settings2 className="w-3.5 h-3.5" /> Adjust
-                              </button>
-                              <button onClick={() => openLocationTransfer(p)} title="Transfer location / godown" className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-200 text-violet-600 hover:bg-violet-50 hover:border-violet-400 transition text-xs font-medium">
-                                <ArrowRightLeft className="w-3.5 h-3.5" /> Transfer
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                      });
-                    }
-
+                  {flattenedRows.map((row, idx) => {
+                    const p = row.product;
+                    const b = row.batch;
+                    const isCut = row.rack.toUpperCase() === 'CUT' || row.location.toUpperCase() === 'CUT';
+                    const nonCutRack = row.rack.toUpperCase() === 'CUT' ? '' : row.rack;
+                    const nonCutLoc = row.location.toUpperCase() === 'CUT' ? '' : row.location;
                     return (
-                      <tr key={p._id} className="hover:bg-[#F1F5F9] transition-colors group">
-                        <td className="w-[200px] min-w-[200px] px-4 py-3.5 text-slate-900 font-medium whitespace-nowrap md:sticky md:left-0 z-10 bg-white group-hover:bg-[#F1F5F9] md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">
-                          <div className="truncate max-w-[175px]" title={p.name}>{p.name}</div>
-                        </td>
-                        <td className="px-4 py-3.5 text-slate-600 font-mono text-xs whitespace-nowrap">{p.sku || '—'}</td>
-                        <td className="px-4 py-3.5 text-slate-600 whitespace-nowrap">{p.category || '—'}</td>
-                        <td className="px-4 py-3.5 text-slate-500 font-mono text-xs whitespace-nowrap">{p.batchNo || '—'}</td>
-                        <td className="px-4 py-3.5 text-slate-500 text-xs whitespace-nowrap">—</td>
-                        <td className="px-4 py-3.5 text-slate-600 text-xs whitespace-nowrap">{p.designNo || '—'}</td>
-                        <td className="px-4 py-3.5 text-slate-600 text-xs whitespace-nowrap">{p.shadeCode || '—'}</td>
-                        <td className="px-4 py-3.5 text-slate-600 text-xs whitespace-nowrap">
-                          <div className="flex items-center gap-1.5">
-                            <MapPin className="w-3 h-3 text-slate-400 flex-shrink-0" />
-                            <span>{p.location || '—'}</span>
+                      <tr
+                        key={`${p._id}-${b?.batchNo || 'nobatch'}-${idx}`}
+                        className={`transition-colors group ${
+                          row.isNegative ? 'bg-red-50/75 hover:bg-red-100/80' : 'hover:bg-[#F1F5F9]'
+                        }`}
+                      >
+                        <td className={`w-[200px] min-w-[200px] px-4 py-3.5 font-medium whitespace-nowrap md:sticky md:left-0 z-10 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)] ${
+                          row.isNegative ? 'bg-red-50 group-hover:bg-red-100 text-[#DC2626]' : 'bg-white group-hover:bg-[#F1F5F9] text-slate-900'
+                        }`}>
+                          <div className="flex items-center gap-1 truncate max-w-[175px]" title={p.name}>
+                            {row.isNegative && <AlertTriangle className="w-3.5 h-3.5 text-[#DC2626] shrink-0" />}
+                            <span>{p.name}</span>
                           </div>
-                        </td>
-                        <td className="px-4 py-3.5 font-bold text-slate-900 whitespace-nowrap">{parseFloat((p.currentStock || 0).toFixed(2))} {p.unit}</td>
-                        <td className={`px-4 py-3.5 font-semibold whitespace-nowrap ${isLow ? 'text-red-500' : 'text-emerald-600'}`}>₹{(p.currentStock * p.purchasePrice).toFixed(2)}</td>
-                        <td className="px-4 py-3.5 whitespace-nowrap">
-                          {isLow ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium text-red-700 bg-red-50 border border-red-200"><AlertCircle className="w-3 h-3" /> Low Stock</span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200">In Stock</span>
+                          {row.batchCount > 1 && row.isFirstForProduct && (
+                            <span className="text-[10px] text-slate-500 font-normal">
+                              Total: {fmtQty2(p.currentStock || 0, p.unit)} ({row.batchCount} batches)
+                            </span>
                           )}
                         </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap md:sticky md:right-0 z-10 bg-white group-hover:bg-[#F1F5F9] border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                        {visibleCols.sku && <td className="px-4 py-3.5 text-slate-600 font-mono text-xs whitespace-nowrap">{p.sku || '-'}</td>}
+                        {visibleCols.category && <td className="px-4 py-3.5 text-slate-600 whitespace-nowrap">{p.category || '-'}</td>}
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          {b ? (
+                            <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold border font-mono ${
+                              row.isNegative ? 'bg-red-100 text-[#DC2626] border-red-300' : 'bg-blue-50 text-blue-700 border-blue-200'
+                            }`}>
+                              {b.batchNo}
+                            </span>
+                          ) : (
+                            <span className="text-slate-500 font-mono text-xs">{p.batchNo || '-'}</span>
+                          )}
+                        </td>
+                        {visibleCols.shadeNo && <td className="px-4 py-3.5 text-slate-700 text-xs whitespace-nowrap">{cleanVal(b?.shadeNo) || '-'}</td>}
+                        {visibleCols.designNo && <td className="px-4 py-3.5 text-slate-700 text-xs whitespace-nowrap">{cleanVal(b?.designNo || p.designNo) || '-'}</td>}
+                        {visibleCols.shadeCode && <td className="px-4 py-3.5 text-slate-700 text-xs whitespace-nowrap">{cleanVal(b?.shadeCode || p.shadeCode) || '-'}</td>}
+                        {visibleCols.rackLocation && (
+                          <td className="px-4 py-3.5 text-slate-600 text-xs whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1.5">
+                              {isCut && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-200">
+                                  CUT
+                                </span>
+                              )}
+                              {(nonCutRack || nonCutLoc) ? (
+                                <span>{[nonCutRack, nonCutLoc].filter(Boolean).join(' / ')}</span>
+                              ) : !isCut ? (
+                                <span className="text-slate-400">-</span>
+                              ) : null}
+                            </span>
+                          </td>
+                        )}
+                        <td className="px-4 py-3.5 text-right text-slate-700 whitespace-nowrap tabular-nums">
+                          {fmtCurr2(row.unitCost)}
+                        </td>
+                        <td className={`px-4 py-3.5 text-right font-bold whitespace-nowrap tabular-nums ${
+                          row.isNegative ? 'text-[#DC2626]' : 'text-slate-900'
+                        }`}>
+                          <span className="inline-flex items-center justify-end gap-1">
+                            {row.isNegative && <AlertTriangle className="w-3.5 h-3.5 text-[#DC2626]" />}
+                            {fmtQty2(row.qty, p.unit)}
+                          </span>
+                        </td>
+                        <td className={`px-4 py-3.5 text-right font-semibold whitespace-nowrap tabular-nums ${
+                          row.isNegative ? 'text-[#DC2626]' : row.isLow ? 'text-amber-700' : 'text-emerald-600'
+                        }`}>
+                          <span className="inline-flex items-center justify-end gap-1">
+                            {row.isNegative && <AlertTriangle className="w-3.5 h-3.5 text-[#DC2626]" />}
+                            {fmtCurr2(row.stockValue)}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          {row.isNegative ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold text-[#DC2626] bg-red-100 border border-red-300">
+                              <AlertTriangle className="w-3 h-3" /> Negative Stock
+                            </span>
+                          ) : row.isZero ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium text-slate-600 bg-slate-100 border border-slate-200">
+                              Zero Stock
+                            </span>
+                          ) : row.isLow ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium text-red-700 bg-red-50 border border-red-200">
+                              <AlertCircle className="w-3 h-3" /> Low Stock
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200">
+                              In Stock
+                            </span>
+                          )}
+                        </td>
+                        <td className={`px-4 py-3.5 whitespace-nowrap md:sticky md:right-0 z-10 border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)] ${
+                          row.isNegative ? 'bg-red-50 group-hover:bg-red-100' : 'bg-white group-hover:bg-[#F1F5F9]'
+                        }`}>
                           <div className="flex items-center gap-2 opacity-80 group-hover:opacity-100 transition-opacity">
-                            <button onClick={() => openAdjust(p)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-[#D4D4D4] transition text-xs font-medium">
+                            <button onClick={() => openAdjust(p)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-[#D4D4D4] transition text-xs font-medium bg-white">
                               <Settings2 className="w-3.5 h-3.5" /> Adjust
                             </button>
-                            <button onClick={() => openLocationTransfer(p)} title="Transfer location / godown" className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-200 text-violet-600 hover:bg-violet-50 hover:border-violet-400 transition text-xs font-medium">
+                            <button onClick={() => openLocationTransfer(p)} title="Transfer location / godown" className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-200 text-violet-600 hover:bg-violet-50 hover:border-violet-400 transition text-xs font-medium bg-white">
                               <ArrowRightLeft className="w-3.5 h-3.5" /> Transfer
                             </button>
                           </div>
@@ -446,6 +685,32 @@ export default function InventoryPage() {
                     );
                   })}
                 </tbody>
+                <tfoot>
+                  <tr className="bg-slate-100 border-t-2 border-slate-300 font-bold text-slate-900">
+                    <td className="px-4 py-3 text-left md:sticky md:left-0 z-10 bg-slate-100">
+                      Totals ({flattenedRows.length} rows)
+                    </td>
+                    <td
+                      colSpan={
+                        2 +
+                        (visibleCols.sku ? 1 : 0) +
+                        (visibleCols.category ? 1 : 0) +
+                        (visibleCols.shadeNo ? 1 : 0) +
+                        (visibleCols.designNo ? 1 : 0) +
+                        (visibleCols.shadeCode ? 1 : 0) +
+                        (visibleCols.rackLocation ? 1 : 0)
+                      }
+                      className="px-4 py-3 text-xs font-medium text-slate-500"
+                    />
+                    <td className={`px-4 py-3 text-right whitespace-nowrap tabular-nums ${footerTotals.totalQty < 0 ? 'text-[#DC2626]' : 'text-slate-900'}`}>
+                      {fmtQty2(footerTotals.totalQty, 'Meter')}
+                    </td>
+                    <td className={`px-4 py-3 text-right whitespace-nowrap tabular-nums ${footerTotals.totalValue < 0 ? 'text-[#DC2626]' : 'text-emerald-700'}`}>
+                      {fmtCurr2(footerTotals.totalValue)}
+                    </td>
+                    <td colSpan={2} className="px-4 py-3" />
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </div>
@@ -486,7 +751,9 @@ export default function InventoryPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1.5">Batch No. <span className="text-slate-400">(Optional)</span></label>
+                <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                  Batch No. {form.type === 'subtract' && batches.length > 0 ? <span className="text-red-500">*</span> : <span className="text-slate-400">(Auto-generated on Inward if blank)</span>}
+                </label>
                 {loadingBatches ? (
                   <div className="flex items-center gap-2 text-xs text-slate-500 py-2"><Loader2 className="w-3 h-3 animate-spin" /> Loading batches...</div>
                 ) : batches.length > 0 ? (
@@ -496,6 +763,7 @@ export default function InventoryPage() {
                       const bObj = batches.find(b => b.batchNo === e.target.value);
                       setForm({
                         ...form,
+                        batchId: bObj?._id || '',
                         batchNo: e.target.value,
                         shadeNo: bObj?.shadeNo || '',
                         designNo: bObj?.designNo || adjusting?.designNo || '',
@@ -506,20 +774,26 @@ export default function InventoryPage() {
                     }}
                     className="w-full px-3 py-2.5 rounded-lg bg-[#F1F5F9] border border-slate-200 text-slate-900 focus:outline-none focus:border-[#D4D4D4] text-sm transition"
                   >
-                    <option value="">— No Batch —</option>
-                    {batches.map(b => (
-                      <option key={b.batchNo} value={b.batchNo}>
-                        {b.batchNo} (Stock: {parseFloat((b.currentStock || 0).toFixed(2))}
+                    <option value="">{form.type === 'subtract' ? '— Select Batch to Reduce —' : '— Auto / No Batch —'}</option>
+                    {batches
+                      .filter(b => form.type !== 'subtract' || (b.currentStock || 0) > 0.0001)
+                      .map(b => (
+                      <option key={b._id || b.batchNo} value={b.batchNo}>
+                        {b.batchNo} (Stock: {fmtQty2(b.currentStock || 0, adjusting?.unit)}
                         {b.shadeNo ? ` • Shade: ${b.shadeNo}` : ''}
                         {b.rack ? ` • Rack: ${b.rack}` : ''}
                         {b.location ? ` • Loc: ${b.location}` : ''})
                       </option>
                     ))}
                   </select>
+                ) : form.type === 'subtract' ? (
+                  <div className="px-3 py-2.5 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-500">
+                    No active batches available to reduce for this item.
+                  </div>
                 ) : (
-                  <input value={form.batchNo} onChange={e => setForm({ ...form, batchNo: e.target.value })}
+                  <input value={form.batchNo} onChange={e => setForm({ ...form, batchId: '', batchNo: e.target.value })}
                     className="w-full px-3 py-2.5 rounded-lg bg-[#F1F5F9] border border-slate-200 text-slate-900 focus:outline-none focus:border-[#D4D4D4] text-sm transition"
-                    placeholder="Enter batch number (optional)" />
+                    placeholder="Leave blank for AUTO-YYYYMMDD-01 or enter batch no." />
                 )}
               </div>
 

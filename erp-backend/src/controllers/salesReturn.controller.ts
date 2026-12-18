@@ -3,10 +3,19 @@ import { AuthRequest } from '../middlewares/auth.middleware';
 import SalesReturn from '../models/SalesReturn.model';
 import Product from '../models/Product.model';
 import Batch from '../models/Batch.model';
+import BatchLog from '../models/BatchLog.model';
 import Business from '../models/Business.model';
 import { calculateInvoiceTotals } from '../services/gst.service';
 import { generateSequenceNumber } from '../utils/sequenceGenerator';
 import { AccountingService } from '../services/accounting.service';
+import {
+  InventoryValidationError,
+  atomicAdjustBatchStock,
+  atomicAdjustProductStock,
+  generateAutoBatchCode,
+  isNegativeStockAllowed,
+  runWithTransactionFallback,
+} from '../utils/inventorySafety';
 
 const getNextSalesReturnNumber = async (businessId: string): Promise<string> => {
   const docKey = 'SALE_RETURN';
@@ -94,57 +103,129 @@ export const createSalesReturn = async (req: AuthRequest, res: Response): Promis
     const shipping = Number(shippingCharge) || 0;
     totals.grandTotal += shipping;
 
-    // Increase stock for returned items
-    for (const item of lineItems) {
-      if (item.productId) {
-        await Product.findByIdAndUpdate(item.productId, {
-          $inc: { currentStock: item.quantity },
-        });
-        if (item.batchNo) {
-          await Batch.findOneAndUpdate(
-            { businessId, productId: item.productId, batchNo: item.batchNo },
-            { $inc: { currentStock: item.quantity } }
+    const sr = await runWithTransactionFallback(async (session) => {
+      // Increase stock for returned items
+      for (const item of totals.lineItems as any[]) {
+        if (!item.productId) continue;
+        const qty = Number(item.quantity || 0);
+        if (qty <= 0) continue;
+        const prodQ = Product.findOne({ _id: item.productId, businessId });
+        if (session) prodQ.session(session);
+        const prod: any = await prodQ.lean();
+        if (!prod) continue;
+
+        await atomicAdjustProductStock({ businessId, productId: item.productId, delta: qty, allowNegative: true, session });
+
+        let batchDoc: any = null;
+        if (item.batchId) {
+          const bq = Batch.findOne({ _id: item.batchId, businessId, productId: item.productId });
+          if (session) bq.session(session);
+          batchDoc = await bq;
+        }
+        if (!batchDoc && item.batchNo?.trim()) {
+          const bq = Batch.findOne({ businessId, productId: item.productId, batchNo: item.batchNo.trim() });
+          if (session) bq.session(session);
+          batchDoc = await bq;
+        }
+
+        if (batchDoc) {
+          const updatedBatch = await atomicAdjustBatchStock({ businessId, productId: item.productId, batchId: batchDoc._id, delta: qty, allowNegative: true, session });
+          item.batchId = batchDoc._id;
+          item.batchNo = batchDoc.batchNo;
+          await BatchLog.create(
+            [{
+              businessId,
+              batchId: batchDoc._id,
+              productId: item.productId,
+              action: 'STOCK_IN',
+              quantityChanged: qty,
+              currentStock: updatedBatch?.currentStock ?? 0,
+              documentType: 'SalesReturn',
+              documentNumber: returnNumber,
+              userId: req.user!.userId,
+            }],
+            session ? { session } : undefined
+          );
+        } else if (prod.enableTracking) {
+          const genBatchNo = item.batchNo?.trim() || await generateAutoBatchCode(businessId, item.productId, req.body.returnDate, session);
+          const [createdBatch] = await Batch.create(
+            [{
+              businessId,
+              productId: item.productId,
+              batchNo: genBatchNo,
+              shadeNo: '',
+              purchaseRate: Number(prod.purchasePrice) || 0,
+              mrp: prod.mrp ?? prod.sellingPrice ?? 0,
+              salePrice: prod.sellingPrice ?? 0,
+              currentStock: qty,
+              originalQty: qty,
+              isActive: true,
+            }],
+            session ? { session } : undefined
+          );
+          item.batchId = createdBatch._id;
+          item.batchNo = createdBatch.batchNo;
+          await BatchLog.create(
+            [{
+              businessId,
+              batchId: createdBatch._id,
+              productId: item.productId,
+              action: 'STOCK_IN',
+              quantityChanged: qty,
+              currentStock: qty,
+              documentType: 'SalesReturn',
+              documentNumber: returnNumber,
+              userId: req.user!.userId,
+            }],
+            session ? { session } : undefined
           );
         }
       }
-    }
 
-    const sr = await SalesReturn.create({
-      businessId,
-      returnNumber,
-      returnType: returnType || 'GST',
-      returnDate: req.body.returnDate ? new Date(req.body.returnDate) : new Date(),
-      originalInvoiceNumber,
-      shippingAddress: shippingAddress || undefined,
-      customerId: customerId || undefined,
-      customerSnapshot: customerSnapshot || { name: 'Walk-in Customer' },
-      placeOfSupply: placeOfSupply || '',
-      isInterState: !!isInterState,
-      lineItems: totals.lineItems,
-      subtotal: totals.subtotal,
-      totalDiscount: totals.totalDiscount,
-      totalTaxableAmount: totals.totalTaxableAmount,
-      totalCGST: totals.totalCGST,
-      totalSGST: totals.totalSGST,
-      totalIGST: totals.totalIGST,
-      totalGST: totals.totalGST,
-      grandTotal: totals.grandTotal,
-      shippingCharge: shipping,
-      status: status || 'draft',
-      notes,
-      termsAndConditions,
-      isReverseCharge: !!isReverseCharge,
-      billTo: billTo || 'Customer',
-      contactNo,
-      soldBy,
-      createdBy: req.user!.userId,
+      const [createdSR] = await SalesReturn.create(
+        [{
+          businessId,
+          returnNumber,
+          returnType: returnType || 'GST',
+          returnDate: req.body.returnDate ? new Date(req.body.returnDate) : new Date(),
+          originalInvoiceNumber,
+          shippingAddress: shippingAddress || undefined,
+          customerId: customerId || undefined,
+          customerSnapshot: customerSnapshot || { name: 'Walk-in Customer' },
+          placeOfSupply: placeOfSupply || '',
+          isInterState: !!isInterState,
+          lineItems: totals.lineItems,
+          subtotal: totals.subtotal,
+          totalDiscount: totals.totalDiscount,
+          totalTaxableAmount: totals.totalTaxableAmount,
+          totalCGST: totals.totalCGST,
+          totalSGST: totals.totalSGST,
+          totalIGST: totals.totalIGST,
+          totalGST: totals.totalGST,
+          grandTotal: totals.grandTotal,
+          shippingCharge: shipping,
+          status: status || 'draft',
+          notes,
+          termsAndConditions,
+          isReverseCharge: !!isReverseCharge,
+          billTo: billTo || 'Customer',
+          contactNo,
+          soldBy,
+          createdBy: req.user!.userId,
+        }],
+        session ? { session } : undefined
+      );
+      return createdSR;
     });
 
     // Record in ledger
     await AccountingService.recordSalesReturn(sr);
 
     res.status(201).json({ message: 'Sales Return created', salesReturn: sr });
-  } catch (e: any) { res.status(500).json({ message: e.message }); }
+  } catch (e: any) {
+    const code = e instanceof InventoryValidationError ? e.statusCode : 500;
+    res.status(code).json({ message: e.message });
+  }
 };
 
 export const updateSalesReturn = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -165,39 +246,9 @@ export const updateSalesReturn = async (req: AuthRequest, res: Response): Promis
     const existingSR = await SalesReturn.findOne({ _id: id, businessId });
     if (!existingSR) { res.status(404).json({ message: 'Sales Return not found' }); return; }
 
-    // Reverse old stock additions
-    for (const oldItem of existingSR.lineItems) {
-      if (oldItem.productId) {
-        await Product.findByIdAndUpdate(oldItem.productId, {
-          $inc: { currentStock: -oldItem.quantity },
-        });
-        if (oldItem.batchNo) {
-          await Batch.findOneAndUpdate(
-            { businessId, productId: oldItem.productId, batchNo: oldItem.batchNo },
-            { $inc: { currentStock: -oldItem.quantity } }
-          );
-        }
-      }
-    }
-
     const totals = calculateInvoiceTotals(lineItems, !!isInterState, returnType === 'NON-GST');
     const shipping = Number(shippingCharge) || 0;
     totals.grandTotal += shipping;
-
-    // Apply new stock additions
-    for (const item of lineItems) {
-      if (item.productId) {
-        await Product.findByIdAndUpdate(item.productId, {
-          $inc: { currentStock: item.quantity },
-        });
-        if (item.batchNo) {
-          await Batch.findOneAndUpdate(
-            { businessId, productId: item.productId, batchNo: item.batchNo },
-            { $inc: { currentStock: item.quantity } }
-          );
-        }
-      }
-    }
 
     let updatedDate = existingSR.returnDate;
     if (returnDate) {
@@ -206,43 +257,114 @@ export const updateSalesReturn = async (req: AuthRequest, res: Response): Promis
       if (newDateStr !== oldDateStr) updatedDate = new Date(returnDate);
     }
 
-    const updatedSR = await SalesReturn.findByIdAndUpdate(
-      id,
-      {
-        returnDate: updatedDate,
-        originalInvoiceNumber: originalInvoiceNumber !== undefined ? originalInvoiceNumber : existingSR.originalInvoiceNumber,
-        customerId: customerId || undefined,
-        customerSnapshot: customerSnapshot || existingSR.customerSnapshot,
-        placeOfSupply: placeOfSupply || '',
-        isInterState: !!isInterState,
-        lineItems: totals.lineItems,
-        subtotal: totals.subtotal,
-        totalDiscount: totals.totalDiscount,
-        totalTaxableAmount: totals.totalTaxableAmount,
-        totalCGST: totals.totalCGST,
-        totalSGST: totals.totalSGST,
-        totalIGST: totals.totalIGST,
-        totalGST: totals.totalGST,
-        grandTotal: totals.grandTotal,
-        shippingCharge: shipping,
-        shippingAddress: shippingAddress !== undefined ? shippingAddress : existingSR.shippingAddress,
-        status: status || existingSR.status,
-        notes,
-        termsAndConditions,
-        isReverseCharge: !!isReverseCharge,
-        billTo: billTo || existingSR.billTo,
-        contactNo: contactNo || existingSR.contactNo,
-        soldBy: soldBy || existingSR.soldBy,
-      },
-      { new: true }
-    );
+    const updatedSR = await runWithTransactionFallback(async (session) => {
+      const allowNegative = await isNegativeStockAllowed(businessId, session);
+
+      // Reverse old stock additions safely
+      if (existingSR.status !== 'cancelled') {
+        for (const oldItem of existingSR.lineItems as any[]) {
+          if (!oldItem.productId) continue;
+          const qty = Number(oldItem.quantity || 0);
+          if (qty <= 0) continue;
+          await atomicAdjustProductStock({ businessId, productId: oldItem.productId, delta: -qty, allowNegative, session });
+          if (oldItem.batchId || oldItem.batchNo) {
+            const batchFilter = oldItem.batchId
+              ? { _id: oldItem.batchId, businessId, productId: oldItem.productId }
+              : { businessId, productId: oldItem.productId, batchNo: oldItem.batchNo };
+            const batchDoc = await Batch.findOne(batchFilter).session(session || null);
+            if (batchDoc) {
+              await atomicAdjustBatchStock({ businessId, productId: oldItem.productId, batchId: batchDoc._id, delta: -qty, allowNegative, session });
+            }
+          }
+        }
+      }
+
+      // Apply new stock additions
+      for (const item of totals.lineItems as any[]) {
+        if (!item.productId) continue;
+        const qty = Number(item.quantity || 0);
+        if (qty <= 0) continue;
+        const prodQ = Product.findOne({ _id: item.productId, businessId });
+        if (session) prodQ.session(session);
+        const prod: any = await prodQ.lean();
+        if (!prod) continue;
+
+        await atomicAdjustProductStock({ businessId, productId: item.productId, delta: qty, allowNegative: true, session });
+
+        let batchDoc: any = null;
+        if (item.batchId) {
+          batchDoc = await Batch.findOne({ _id: item.batchId, businessId, productId: item.productId }).session(session || null);
+        }
+        if (!batchDoc && item.batchNo?.trim()) {
+          batchDoc = await Batch.findOne({ businessId, productId: item.productId, batchNo: item.batchNo.trim() }).session(session || null);
+        }
+        if (batchDoc) {
+          await atomicAdjustBatchStock({ businessId, productId: item.productId, batchId: batchDoc._id, delta: qty, allowNegative: true, session });
+          item.batchId = batchDoc._id;
+          item.batchNo = batchDoc.batchNo;
+        } else if (prod.enableTracking) {
+          const genBatchNo = item.batchNo?.trim() || await generateAutoBatchCode(businessId, item.productId, updatedDate, session);
+          const [createdBatch] = await Batch.create(
+            [{
+              businessId,
+              productId: item.productId,
+              batchNo: genBatchNo,
+              shadeNo: '',
+              purchaseRate: Number(prod.purchasePrice) || 0,
+              mrp: prod.mrp ?? prod.sellingPrice ?? 0,
+              salePrice: prod.sellingPrice ?? 0,
+              currentStock: qty,
+              originalQty: qty,
+              isActive: true,
+            }],
+            session ? { session } : undefined
+          );
+          item.batchId = createdBatch._id;
+          item.batchNo = createdBatch.batchNo;
+        }
+      }
+
+      return await SalesReturn.findByIdAndUpdate(
+        id,
+        {
+          returnDate: updatedDate,
+          originalInvoiceNumber: originalInvoiceNumber !== undefined ? originalInvoiceNumber : existingSR.originalInvoiceNumber,
+          customerId: customerId || undefined,
+          customerSnapshot: customerSnapshot || existingSR.customerSnapshot,
+          placeOfSupply: placeOfSupply || '',
+          isInterState: !!isInterState,
+          lineItems: totals.lineItems,
+          subtotal: totals.subtotal,
+          totalDiscount: totals.totalDiscount,
+          totalTaxableAmount: totals.totalTaxableAmount,
+          totalCGST: totals.totalCGST,
+          totalSGST: totals.totalSGST,
+          totalIGST: totals.totalIGST,
+          totalGST: totals.totalGST,
+          grandTotal: totals.grandTotal,
+          shippingCharge: shipping,
+          shippingAddress: shippingAddress !== undefined ? shippingAddress : existingSR.shippingAddress,
+          status: status || existingSR.status,
+          notes,
+          termsAndConditions,
+          isReverseCharge: !!isReverseCharge,
+          billTo: billTo || existingSR.billTo,
+          contactNo: contactNo || existingSR.contactNo,
+          soldBy: soldBy || existingSR.soldBy,
+        },
+        { new: true, session: session || undefined }
+      );
+    });
 
     // Sync Ledger: reverse old + record new
     await AccountingService.reverseSalesReturn(existingSR);
     if (updatedSR) await AccountingService.recordSalesReturn(updatedSR);
 
     res.json({ message: 'Sales Return updated', salesReturn: updatedSR });
-  } catch (e: any) { res.status(500).json({ message: e.message }); }
+  } catch (e: any) {
+    const code = e instanceof InventoryValidationError ? e.statusCode : 500;
+    res.status(code).json({ message: e.message });
+  }
 };
 
 export const updateSalesReturnStatus = async (req: AuthRequest, res: Response): Promise<void> => {

@@ -13,12 +13,18 @@ import Customer from '../models/Customer.model';
 import { convertToMainUnit, getEffectiveConversionRate, validateDualUnitSetup } from '../utils/conversionUtils';
 import DiscountUsage from '../models/DiscountUsage.model';
 import DiscountAuditLog from '../models/DiscountAuditLog.model';
-
-const MIN_POSITIVE_STOCK = 0.0001;
-const normalizeStockQty = (val: number) => {
-  const rounded = Math.round((Number(val) || 0) * 10000) / 10000;
-  return Math.abs(rounded) < MIN_POSITIVE_STOCK ? 0 : rounded;
-};
+import mongoose from 'mongoose';
+import {
+  InventoryValidationError,
+  MIN_POSITIVE_STOCK,
+  atomicAdjustBatchStock,
+  atomicAdjustProductStock,
+  formatInsufficientBatchError,
+  isNegativeStockAllowed,
+  normalizeStockQty,
+  resolveStrictExistingBatch,
+  runWithTransactionFallback,
+} from '../utils/inventorySafety';
 
 /**
  * Applies or reverses Product and Batch stock changes for an invoice line item,
@@ -32,6 +38,8 @@ async function applyInvoiceLineStockChange(params: {
   item: any;
   direction: 'deduct' | 'restore';
   attachAudit?: boolean;
+  allowNegative?: boolean;
+  session?: mongoose.ClientSession | null;
 }) {
   const {
     businessId,
@@ -41,55 +49,95 @@ async function applyInvoiceLineStockChange(params: {
     item,
     direction,
     attachAudit = false,
+    allowNegative = false,
+    session = null,
   } = params;
 
   if (!item?.productId) return;
-  const product = await Product.findById(item.productId).lean();
+  const prodQ = Product.findById(item.productId);
+  if (session) prodQ.session(session);
+  const product: any = await prodQ.lean();
   if (!product) return;
 
   const enteredUnit = item.enteredUnit || item.unit || product.unit;
   const usesSecondaryUnit = enteredUnit !== product.unit && Boolean(product.secondaryUnit);
   const sign = direction === 'deduct' ? -1 : 1;
 
-  // Compute batch allocations first so Product and Batch stay consistent
-  const batchUpdates: { batchNo: string; qtyMain: number }[] = [];
+  // Resolve strict batch documents & compute batch allocations first so Product and Batch stay consistent
+  const batchUpdates: { batchId: any; batchNo: string; qtyMain: number; batchDoc: any }[] = [];
   if (Array.isArray(item.batches) && item.batches.length > 0) {
     for (const b of item.batches) {
       const cleanBatchNo = String(b?.batchNo || '').trim();
       const rawQty = Number(b?.quantity || 0);
-      if (!cleanBatchNo || rawQty <= 0) continue;
-      const bDoc = await Batch.findOne({ businessId, productId: item.productId, batchNo: cleanBatchNo }).lean();
+      if (rawQty <= 0) continue;
+      let bDoc: any = null;
+      if (direction === 'deduct') {
+        bDoc = await resolveStrictExistingBatch({
+          businessId,
+          productId: item.productId,
+          batchId: b?.batchId,
+          batchNo: cleanBatchNo,
+          session,
+        });
+      } else {
+        const bf = b?.batchId
+          ? { _id: b.batchId, businessId, productId: item.productId }
+          : { businessId, productId: item.productId, batchNo: cleanBatchNo };
+        const bq = Batch.findOne(bf);
+        if (session) bq.session(session);
+        bDoc = await bq.lean();
+      }
+      if (!bDoc) continue;
+      if (attachAudit) {
+        b.batchId = bDoc._id;
+        b.batchNo = bDoc.batchNo;
+      }
       const qtyMain = usesSecondaryUnit
         ? convertToMainUnit(rawQty, enteredUnit, product, bDoc)
         : rawQty;
-      if (qtyMain > 0) batchUpdates.push({ batchNo: cleanBatchNo, qtyMain });
+      if (qtyMain > 0) batchUpdates.push({ batchId: bDoc._id, batchNo: bDoc.batchNo, qtyMain, batchDoc: bDoc });
     }
-  } else if (item.batchNo) {
-    const cleanBatchNo = String(item.batchNo).trim();
-    const bDoc = await Batch.findOne({
-      businessId,
-      productId: item.productId,
-      ...(item.batchId ? { _id: item.batchId } : { batchNo: cleanBatchNo }),
-    }).lean();
+  } else if (item.batchId || (item.batchNo && String(item.batchNo).trim())) {
+    const cleanBatchNo = String(item.batchNo || '').trim();
+    let bDoc: any = null;
+    if (direction === 'deduct') {
+      bDoc = await resolveStrictExistingBatch({
+        businessId,
+        productId: item.productId,
+        batchId: item.batchId,
+        batchNo: cleanBatchNo,
+        session,
+      });
+    } else {
+      const bf = item.batchId
+        ? { _id: item.batchId, businessId, productId: item.productId }
+        : { businessId, productId: item.productId, batchNo: cleanBatchNo };
+      const bq = Batch.findOne(bf);
+      if (session) bq.session(session);
+      bDoc = await bq.lean();
+    }
     const rawQty = (item.actualQty !== undefined && item.actualQty !== null && Number(item.actualQty) > 0)
       ? Number(item.actualQty)
       : Number(item.quantity || 0);
     const qtyMain = usesSecondaryUnit
       ? convertToMainUnit(rawQty, enteredUnit, product, bDoc)
       : rawQty;
-    if (cleanBatchNo && qtyMain > 0) {
-      batchUpdates.push({ batchNo: cleanBatchNo, qtyMain });
+    if (bDoc && qtyMain > 0) {
+      batchUpdates.push({ batchId: bDoc._id, batchNo: bDoc.batchNo, qtyMain, batchDoc: bDoc });
+    }
+  } else if (direction === 'deduct' && product.enableTracking) {
+    // Batch-tracked items MUST reference a valid existing batch on Stock Out / Sales
+    const rawQty = (item.actualQty !== undefined && item.actualQty !== null && Number(item.actualQty) > 0)
+      ? Number(item.actualQty)
+      : Number(item.quantity || 0);
+    if (rawQty > 0) {
+      throw new InventoryValidationError(
+        `Batch selection is required for batch-tracked item "${product.name}". Please select an existing batch from the dropdown.`
+      );
     }
   }
 
-  let batchDoc: any = null;
-  if (product.enableTracking && (item.batchId || item.batchNo)) {
-    batchDoc = await Batch.findOne({
-      businessId,
-      productId: item.productId,
-      ...(item.batchId ? { _id: item.batchId } : { batchNo: String(item.batchNo).trim() }),
-    }).lean();
-  }
+  const batchDoc: any = batchUpdates[0]?.batchDoc || null;
 
   let qtyMainForProduct: number;
   let conversionRateUsed: number | undefined;
@@ -103,7 +151,9 @@ async function applyInvoiceLineStockChange(params: {
       : convertToMainUnit(qtyBase, enteredUnit, product, batchDoc);
     conversionRateUsed = getEffectiveConversionRate(product, batchDoc) ?? undefined;
   } else {
-    const explicitActual = (item.actualQty !== undefined && item.actualQty !== null) ? Number(item.actualQty) : null;
+    const explicitActual = (item.actualQty !== undefined && item.actualQty !== null && Number(item.actualQty) > 0)
+      ? Number(item.actualQty)
+      : null;
     qtyMainForProduct = batchUpdates.length > 0
       ? batchUpdates.reduce((s, b) => s + b.qtyMain, 0)
       : (explicitActual !== null ? explicitActual : Number(item.quantity || 0));
@@ -113,129 +163,215 @@ async function applyInvoiceLineStockChange(params: {
     item.enteredUnit = enteredUnit;
     item.convertedQty = qtyMainForProduct;
     item.conversionRateUsed = conversionRateUsed;
-    if (batchDoc) item.batchId = batchDoc._id;
-  }
-
-  if (qtyMainForProduct > 0) {
-    const updatedProduct = await Product.findByIdAndUpdate(
-      item.productId,
-      { $inc: { currentStock: sign * qtyMainForProduct } },
-      { new: true }
-    );
-    if (updatedProduct) {
-      const cleanProdStock = normalizeStockQty(updatedProduct.currentStock);
-      if (cleanProdStock !== updatedProduct.currentStock) {
-        await Product.updateOne({ _id: updatedProduct._id }, { $set: { currentStock: cleanProdStock } });
-      }
+    if (batchDoc) {
+      item.batchId = batchDoc._id;
+      item.batchNo = batchDoc.batchNo;
     }
   }
 
+  if (qtyMainForProduct > 0) {
+    await atomicAdjustProductStock({
+      businessId,
+      productId: item.productId,
+      delta: sign * qtyMainForProduct,
+      allowNegative: direction === 'restore' ? true : allowNegative,
+      session,
+    });
+  }
+
   for (const bu of batchUpdates) {
-    const updatedBatch = await Batch.findOneAndUpdate(
-      { businessId, productId: item.productId, batchNo: bu.batchNo },
-      { $inc: { currentStock: sign * bu.qtyMain } },
-      { new: true }
-    );
+    const updatedBatch = await atomicAdjustBatchStock({
+      businessId,
+      productId: item.productId,
+      batchId: bu.batchId,
+      delta: sign * bu.qtyMain,
+      unit: product.unit || 'Meter',
+      allowNegative: direction === 'restore' ? true : allowNegative,
+      session,
+    });
     if (updatedBatch) {
-      const cleanBatchStock = normalizeStockQty(updatedBatch.currentStock);
-      if (cleanBatchStock !== updatedBatch.currentStock) {
-        await Batch.updateOne({ _id: updatedBatch._id }, { $set: { currentStock: cleanBatchStock } });
-        updatedBatch.currentStock = cleanBatchStock;
-      }
-      await BatchLog.create({
-        businessId,
-        batchId: updatedBatch._id,
-        productId: item.productId,
-        action: direction === 'deduct' ? 'STOCK_OUT' : 'STOCK_IN',
-        quantityChanged: sign * bu.qtyMain,
-        currentStock: updatedBatch.currentStock,
-        documentType,
-        documentNumber: invoiceNumber,
-        userId,
-      });
+      await BatchLog.create(
+        [{
+          businessId,
+          batchId: updatedBatch._id,
+          productId: item.productId,
+          action: direction === 'deduct' ? 'STOCK_OUT' : 'STOCK_IN',
+          quantityChanged: sign * bu.qtyMain,
+          currentStock: updatedBatch.currentStock,
+          documentType,
+          documentNumber: invoiceNumber,
+          userId,
+        }],
+        session ? { session } : undefined
+      );
     }
   }
 }
 
 /**
- * Validates that explicitly selected batch quantities on an invoice do not exceed
- * available Batch.currentStock (accounting for previously saved qty when editing).
+ * Validates that requested sales quantities (batch and product level) do not exceed
+ * available stock unless Business.allowNegativeStock is enabled.
  */
 async function validateInvoiceBatchStock(
   businessId: string,
   lineItems: any[],
-  previousLineItems: any[] = []
+  previousLineItems: any[] = [],
+  session: mongoose.ClientSession | null = null
 ): Promise<string | null> {
+  const allowNegative = await isNegativeStockAllowed(businessId, session);
+
   const prevByBatch = new Map<string, number>();
+  const prevByProduct = new Map<string, number>();
+
   for (const oldItem of previousLineItems || []) {
     if (!oldItem?.productId) continue;
-    const prod = await Product.findById(oldItem.productId).lean();
+    const pq = Product.findById(oldItem.productId);
+    if (session) pq.session(session);
+    const prod: any = await pq.lean();
     if (!prod) continue;
     const oldEnteredUnit = oldItem.enteredUnit || oldItem.unit || prod.unit;
     if (Array.isArray(oldItem.batches) && oldItem.batches.length > 0) {
+      let itemTotal = 0;
       for (const b of oldItem.batches) {
-        if (!b.batchNo) continue;
-        const bDoc = await Batch.findOne({ businessId, productId: oldItem.productId, batchNo: b.batchNo }).lean();
+        if (!b.batchId && !b.batchNo) continue;
+        const bq = Batch.findOne({
+          businessId,
+          productId: oldItem.productId,
+          ...(b.batchId ? { _id: b.batchId } : { batchNo: b.batchNo }),
+        });
+        if (session) bq.session(session);
+        const bDoc: any = await bq.lean();
         const qtyMain = (oldEnteredUnit !== prod.unit && prod.secondaryUnit)
           ? convertToMainUnit(Number(b.quantity || 0), oldEnteredUnit, prod, bDoc)
           : Number(b.quantity || 0);
-        const key = `${String(oldItem.productId)}__${String(b.batchNo)}`;
-        prevByBatch.set(key, (prevByBatch.get(key) || 0) + qtyMain);
+        const batchKey = bDoc ? String(bDoc._id) : `${String(oldItem.productId)}__${String(b.batchNo)}`;
+        prevByBatch.set(batchKey, (prevByBatch.get(batchKey) || 0) + qtyMain);
+        itemTotal += qtyMain;
       }
-    } else if (oldItem.batchNo) {
-      const qtyMain = oldItem.actualQty !== undefined && oldItem.actualQty !== null
-        ? Number(oldItem.actualQty)
-        : Number(oldItem.quantity || 0);
-      const key = `${String(oldItem.productId)}__${String(oldItem.batchNo)}`;
-      prevByBatch.set(key, (prevByBatch.get(key) || 0) + qtyMain);
+      prevByProduct.set(String(oldItem.productId), (prevByProduct.get(String(oldItem.productId)) || 0) + itemTotal);
+    } else {
+      const qtyMain = Number(oldItem.convertedQty) > 0
+        ? Number(oldItem.convertedQty)
+        : (oldItem.actualQty !== undefined && oldItem.actualQty !== null && Number(oldItem.actualQty) > 0
+          ? Number(oldItem.actualQty)
+          : Number(oldItem.quantity || 0));
+      if (oldItem.batchId || oldItem.batchNo) {
+        const bq = Batch.findOne({
+          businessId,
+          productId: oldItem.productId,
+          ...(oldItem.batchId ? { _id: oldItem.batchId } : { batchNo: oldItem.batchNo }),
+        });
+        if (session) bq.session(session);
+        const bDoc: any = await bq.lean();
+        const batchKey = bDoc ? String(bDoc._id) : `${String(oldItem.productId)}__${String(oldItem.batchNo)}`;
+        prevByBatch.set(batchKey, (prevByBatch.get(batchKey) || 0) + qtyMain);
+      }
+      prevByProduct.set(String(oldItem.productId), (prevByProduct.get(String(oldItem.productId)) || 0) + qtyMain);
     }
   }
 
-  const reqByBatch = new Map<string, { productId: any; batchNo: string; productName: string; unit: string; qtyMain: number }>();
+  const reqByBatch = new Map<string, { bDoc: any; unit: string; qtyMain: number }>();
+  const reqByProduct = new Map<string, { prod: any; qtyMain: number }>();
+
   for (const item of lineItems || []) {
     if (!item?.productId) continue;
-    const hasBatch = (Array.isArray(item.batches) && item.batches.length > 0) || Boolean(item.batchNo);
-    if (!hasBatch) continue;
-
-    const prod = await Product.findById(item.productId).lean();
+    const pq = Product.findOne({ _id: item.productId, businessId });
+    if (session) pq.session(session);
+    const prod: any = await pq.lean();
     if (!prod) continue;
     const enteredUnit = item.enteredUnit || item.unit || prod.unit;
 
     if (Array.isArray(item.batches) && item.batches.length > 0) {
+      let itemTotal = 0;
       for (const b of item.batches) {
-        if (!b.batchNo) continue;
-        const bDoc = await Batch.findOne({ businessId, productId: item.productId, batchNo: b.batchNo }).lean();
+        if (!b.batchId && !b.batchNo) continue;
+        let bDoc: any;
+        try {
+          bDoc = await resolveStrictExistingBatch({
+            businessId,
+            productId: item.productId,
+            batchId: b.batchId,
+            batchNo: b.batchNo,
+            session,
+          });
+        } catch (err: any) {
+          return err.message;
+        }
         const qtyMain = (enteredUnit !== prod.unit && prod.secondaryUnit)
           ? convertToMainUnit(Number(b.quantity || 0), enteredUnit, prod, bDoc)
           : Number(b.quantity || 0);
-        const key = `${String(item.productId)}__${String(b.batchNo)}`;
-        const cur = reqByBatch.get(key) || { productId: item.productId, batchNo: b.batchNo, productName: prod.name, unit: prod.unit, qtyMain: 0 };
+        const bKey = String(bDoc._id);
+        const cur = reqByBatch.get(bKey) || { bDoc, unit: prod.unit || 'Meter', qtyMain: 0 };
         cur.qtyMain += qtyMain;
-        reqByBatch.set(key, cur);
+        reqByBatch.set(bKey, cur);
+        itemTotal += qtyMain;
       }
-    } else if (item.batchNo) {
-      const bDoc = await Batch.findOne({ businessId, productId: item.productId, batchNo: item.batchNo }).lean();
+      const pKey = String(item.productId);
+      const pCur = reqByProduct.get(pKey) || { prod, qtyMain: 0 };
+      pCur.qtyMain += itemTotal;
+      reqByProduct.set(pKey, pCur);
+    } else if (item.batchId || (item.batchNo && String(item.batchNo).trim())) {
+      let bDoc: any;
+      try {
+        bDoc = await resolveStrictExistingBatch({
+          businessId,
+          productId: item.productId,
+          batchId: item.batchId,
+          batchNo: item.batchNo,
+          session,
+        });
+      } catch (err: any) {
+        return err.message;
+      }
       let qtyMain: number;
       if (enteredUnit !== prod.unit && prod.secondaryUnit) {
         qtyMain = convertToMainUnit(Number(item.actualQty && item.actualQty > 0 ? item.actualQty : item.quantity || 0), enteredUnit, prod, bDoc);
       } else {
-        qtyMain = item.actualQty !== undefined && item.actualQty !== null && item.actualQty > 0
+        qtyMain = item.actualQty !== undefined && item.actualQty !== null && Number(item.actualQty) > 0
           ? Number(item.actualQty)
           : Number(item.quantity || 0);
       }
-      const key = `${String(item.productId)}__${String(item.batchNo)}`;
-      const cur = reqByBatch.get(key) || { productId: item.productId, batchNo: item.batchNo, productName: prod.name, unit: prod.unit, qtyMain: 0 };
+      const bKey = String(bDoc._id);
+      const cur = reqByBatch.get(bKey) || { bDoc, unit: prod.unit || 'Meter', qtyMain: 0 };
       cur.qtyMain += qtyMain;
-      reqByBatch.set(key, cur);
+      reqByBatch.set(bKey, cur);
+
+      const pKey = String(item.productId);
+      const pCur = reqByProduct.get(pKey) || { prod, qtyMain: 0 };
+      pCur.qtyMain += qtyMain;
+      reqByProduct.set(pKey, pCur);
+    } else {
+      const rawQty = item.actualQty !== undefined && item.actualQty !== null && Number(item.actualQty) > 0
+        ? Number(item.actualQty)
+        : Number(item.quantity || 0);
+      if (prod.enableTracking && rawQty > 0) {
+        return `Batch selection is required for batch-tracked item "${prod.name}". Please select an existing batch from the dropdown.`;
+      }
+      if (rawQty > 0 && prod.type !== 'service') {
+        const qtyMain = (enteredUnit !== prod.unit && prod.secondaryUnit)
+          ? convertToMainUnit(rawQty, enteredUnit, prod, null)
+          : rawQty;
+        const pKey = String(item.productId);
+        const pCur = reqByProduct.get(pKey) || { prod, qtyMain: 0 };
+        pCur.qtyMain += qtyMain;
+        reqByProduct.set(pKey, pCur);
+      }
     }
   }
 
-  for (const [key, reqInfo] of Array.from(reqByBatch.entries())) {
-    const bDoc = await Batch.findOne({ businessId, productId: reqInfo.productId, batchNo: reqInfo.batchNo }).lean();
-    if (!bDoc) continue;
-    const maxAvail = Number(bDoc.currentStock || 0) + (prevByBatch.get(key) || 0);
-    if (reqInfo.qtyMain > maxAvail + 0.001) {
-      return `Batch ${reqInfo.batchNo} (${reqInfo.productName}) only has ${Math.max(0, Math.round(maxAvail * 1000) / 1000)} ${reqInfo.unit} available, but ${Math.round(reqInfo.qtyMain * 1000) / 1000} ${reqInfo.unit} was requested.`;
+  if (!allowNegative) {
+    for (const [bKey, reqInfo] of Array.from(reqByBatch.entries())) {
+      const maxAvail = Number(reqInfo.bDoc.currentStock || 0) + (prevByBatch.get(bKey) || 0);
+      if (reqInfo.qtyMain > maxAvail + MIN_POSITIVE_STOCK) {
+        return formatInsufficientBatchError(maxAvail, reqInfo.unit);
+      }
+    }
+    for (const [pKey, reqInfo] of Array.from(reqByProduct.entries())) {
+      if (reqInfo.prod.type === 'service') continue;
+      const maxAvail = Number(reqInfo.prod.currentStock || 0) + (prevByProduct.get(pKey) || 0);
+      if (reqInfo.qtyMain > maxAvail + MIN_POSITIVE_STOCK) {
+        return formatInsufficientBatchError(maxAvail, reqInfo.prod.unit || 'Meter');
+      }
     }
   }
 
@@ -441,14 +577,7 @@ export const createInvoice = async (req: AuthRequest, res: Response): Promise<vo
     }
 
     const businessId = req.user!.businessId;
-    const batchStockErr = await validateInvoiceBatchStock(businessId, lineItems);
-    if (batchStockErr) {
-      res.status(400).json({ message: batchStockErr });
-      return;
-    }
-
     const invType = invoiceType?.toUpperCase() === 'NON-GST' ? 'NON-GST' : invoiceType === 'Bill of Supply' ? 'Bill of Supply' : 'GST';
-    const invoiceNumber = await getNextInvoiceNumber(businessId, invType);
     const totals = calculateInvoiceTotals(lineItems, !!isInterState, invoiceType?.toUpperCase() === 'NON-GST' || invoiceType === 'Bill of Supply');
     const received = Number(amountReceived) || 0;
     const shipping = Number(shippingCharge) || 0;
@@ -457,68 +586,94 @@ export const createInvoice = async (req: AuthRequest, res: Response): Promise<vo
     totals.grandTotal = Math.round((totals.grandTotal - dAmount + shipping + rOff) * 100) / 100;
     const balance = Math.round((totals.grandTotal - received) * 100) / 100;
 
-    // Deduct stock for product items (with dual-unit conversion)
-    for (const item of lineItems) {
-      const hasStockQty =
-        Number(item.quantity) > 0 ||
-        Number(item.actualQty) > 0 ||
-        (Array.isArray(item.batches) && item.batches.some((b: any) => Number(b?.quantity) > 0));
-      if (item.productId && hasStockQty) {
-        try {
-          await applyInvoiceLineStockChange({
-            businessId,
-            userId: req.user!.userId,
-            invoiceNumber,
-            item,
-            direction: 'deduct',
-            attachAudit: true,
-          });
-        } catch (stockErr: any) {
-          console.error(`Failed to deduct stock for product ${item.productId}:`, stockErr);
-          // Propagate dual-unit validation errors as 400
-          if (stockErr.message?.includes('conversion rate') || stockErr.message?.includes('Second Unit')) {
-            res.status(400).json({ message: stockErr.message }); return;
+    // Pre-validate batch & product stock before generating invoice sequence or opening transaction
+    const preErr = await validateInvoiceBatchStock(businessId, lineItems);
+    if (preErr) {
+      res.status(400).json({ message: preErr });
+      return;
+    }
+
+    const invoiceNumber = await getNextInvoiceNumber(businessId, invType);
+
+    const invoice = await runWithTransactionFallback(async (session) => {
+      const allowNegative = await isNegativeStockAllowed(businessId, session);
+      const txBatchErr = await validateInvoiceBatchStock(businessId, lineItems, [], session);
+      if (txBatchErr) {
+        throw new InventoryValidationError(txBatchErr, 400);
+      }
+
+      // Deduct stock atomically inside the transaction
+      for (const item of totals.lineItems as any[]) {
+        const hasStockQty =
+          Number(item.quantity) > 0 ||
+          Number(item.actualQty) > 0 ||
+          (Array.isArray(item.batches) && item.batches.some((b: any) => Number(b?.quantity) > 0));
+        if (item.productId && hasStockQty) {
+          try {
+            await applyInvoiceLineStockChange({
+              businessId,
+              userId: req.user!.userId,
+              invoiceNumber,
+              item,
+              direction: 'deduct',
+              attachAudit: true,
+              allowNegative,
+              session,
+            });
+          } catch (stockErr: any) {
+            if (
+              stockErr instanceof InventoryValidationError ||
+              stockErr.message?.includes('conversion rate') ||
+              stockErr.message?.includes('Second Unit')
+            ) {
+              throw new InventoryValidationError(stockErr.message, 400);
+            }
+            throw stockErr;
           }
         }
       }
-    }
 
-    const invoice = await Invoice.create({
-      businessId,
-      invoiceNumber,
-      invoiceType: invType,
-      invoiceDate: invoiceDate ? new Date(invoiceDate) : new Date(),
-      dueDate,
-      shippingAddress: shippingAddress || undefined,
-      customerId: customerId || undefined,
-      customerSnapshot: customerSnapshot || { name: 'Walk-in Customer' },
-      placeOfSupply: placeOfSupply || '',
-      isInterState: !!isInterState,
-      lineItems: totals.lineItems,
-      subtotal: totals.subtotal,
-      totalDiscount: totals.totalDiscount,
-      totalTaxableAmount: totals.totalTaxableAmount,
-      totalCGST: totals.totalCGST,
-      totalSGST: totals.totalSGST,
-      totalIGST: totals.totalIGST,
-      totalGST: totals.totalGST,
-      grandTotal: totals.grandTotal,
-      discountAmount: dAmount,
-      amountReceived: received,
-      shippingCharge: shipping,
-      roundOff: rOff,
-      balance,
-      paymentMode: paymentMode || 'Cash',
-      paymentHistory: paymentHistory || [],
-      txnId,
-      deliveryTerms,
-      deliveryRemarks,
-      status: status || (received + 0.05 >= totals.grandTotal ? 'paid' : received > 0 ? 'partial' : 'draft'),
-      notes,
-      termsAndConditions,
-      isReverseCharge: !!isReverseCharge,
-      printDescription: !!printDescription,
-      createdBy: req.user!.userId,
+      const [createdInv] = await Invoice.create(
+        [{
+          businessId,
+          invoiceNumber,
+          invoiceType: invType,
+          invoiceDate: invoiceDate ? new Date(invoiceDate) : new Date(),
+          dueDate,
+          shippingAddress: shippingAddress || undefined,
+          customerId: customerId || undefined,
+          customerSnapshot: customerSnapshot || { name: 'Walk-in Customer' },
+          placeOfSupply: placeOfSupply || '',
+          isInterState: !!isInterState,
+          lineItems: totals.lineItems,
+          subtotal: totals.subtotal,
+          totalDiscount: totals.totalDiscount,
+          totalTaxableAmount: totals.totalTaxableAmount,
+          totalCGST: totals.totalCGST,
+          totalSGST: totals.totalSGST,
+          totalIGST: totals.totalIGST,
+          totalGST: totals.totalGST,
+          grandTotal: totals.grandTotal,
+          discountAmount: dAmount,
+          amountReceived: received,
+          shippingCharge: shipping,
+          roundOff: rOff,
+          balance,
+          paymentMode: paymentMode || 'Cash',
+          paymentHistory: paymentHistory || [],
+          txnId,
+          deliveryTerms,
+          deliveryRemarks,
+          status: status || (received + 0.05 >= totals.grandTotal ? 'paid' : received > 0 ? 'partial' : 'draft'),
+          notes,
+          termsAndConditions,
+          isReverseCharge: !!isReverseCharge,
+          printDescription: !!printDescription,
+          createdBy: req.user!.userId,
+        }],
+        session ? { session } : undefined
+      );
+      return createdInv;
     });
 
     // Record in ledger
@@ -598,7 +753,10 @@ export const createInvoice = async (req: AuthRequest, res: Response): Promise<vo
     }
 
     res.status(201).json({ message: 'Invoice created', invoice });
-  } catch (e: any) { res.status(500).json({ message: e.message }); }
+  } catch (e: any) {
+    const code = e instanceof InventoryValidationError ? e.statusCode : 500;
+    res.status(code).json({ message: e.message });
+  }
 };
 
 // PUT /api/v1/invoices/:id
@@ -622,26 +780,6 @@ export const updateInvoice = async (req: AuthRequest, res: Response): Promise<vo
     const existingInvoice = await Invoice.findOne({ _id: id, businessId });
     if (!existingInvoice) { res.status(404).json({ message: 'Invoice not found' }); return; }
 
-    const batchStockErr = await validateInvoiceBatchStock(businessId, lineItems, existingInvoice.lineItems || []);
-    if (batchStockErr) {
-      res.status(400).json({ message: batchStockErr });
-      return;
-    }
-
-    // Reverse old stock deductions
-    for (const oldItem of existingInvoice.lineItems) {
-      if (oldItem.productId) {
-        await applyInvoiceLineStockChange({
-          businessId,
-          userId: req.user!.userId,
-          invoiceNumber: existingInvoice.invoiceNumber,
-          documentType: 'Invoice',
-          item: oldItem,
-          direction: 'restore',
-        });
-      }
-    }
-
     const totals = calculateInvoiceTotals(lineItems, !!isInterState, invoiceType?.toUpperCase() === 'NON-GST' || invoiceType === 'Bill of Supply');
     const received = Number(amountReceived) || 0;
     const shipping = Number(shippingCharge) || 0;
@@ -649,21 +787,6 @@ export const updateInvoice = async (req: AuthRequest, res: Response): Promise<vo
     const rOff = Number(roundOff) || 0;
     totals.grandTotal = Math.round((totals.grandTotal - dAmount + shipping + rOff) * 100) / 100;
     const balance = Math.round((totals.grandTotal - received) * 100) / 100;
-
-    // Apply new stock deductions
-    for (const item of lineItems) {
-      if (item.productId) {
-        await applyInvoiceLineStockChange({
-          businessId,
-          userId: req.user!.userId,
-          invoiceNumber: req.body.invoiceNumber || existingInvoice.invoiceNumber,
-          documentType: 'Invoice',
-          item,
-          direction: 'deduct',
-          attachAudit: true,
-        });
-      }
-    }
 
     let updatedInvoiceDate = existingInvoice.invoiceDate;
     if (invoiceDate) {
@@ -674,43 +797,86 @@ export const updateInvoice = async (req: AuthRequest, res: Response): Promise<vo
       }
     }
 
-    const updatedInvoice = await Invoice.findByIdAndUpdate(
-      id,
-      {
-        invoiceType: invoiceType?.toUpperCase() === 'NON-GST' ? 'NON-GST' : invoiceType === 'Bill of Supply' ? 'Bill of Supply' : 'GST',
-        dueDate: dueDate || existingInvoice.dueDate,
-        invoiceDate: updatedInvoiceDate,
-        customerId: customerId || undefined,
-        customerSnapshot: customerSnapshot || existingInvoice.customerSnapshot,
-        placeOfSupply: placeOfSupply || '',
-        isInterState: !!isInterState,
-        lineItems: totals.lineItems,
-        subtotal: totals.subtotal,
-        totalDiscount: totals.totalDiscount,
-        totalTaxableAmount: totals.totalTaxableAmount,
-        totalCGST: totals.totalCGST,
-        totalSGST: totals.totalSGST,
-        totalIGST: totals.totalIGST,
-        totalGST: totals.totalGST,
-        grandTotal: totals.grandTotal,
-        discountAmount: dAmount,
-        amountReceived: received,
-        shippingCharge: shipping,
-        roundOff: rOff,
-        balance,
-        paymentMode: paymentMode || existingInvoice.paymentMode,
-        paymentHistory: paymentHistory || existingInvoice.paymentHistory,
-        txnId: txnId !== undefined ? txnId : existingInvoice.txnId,
-        deliveryTerms: deliveryTerms !== undefined ? deliveryTerms : existingInvoice.deliveryTerms,
-        deliveryRemarks: deliveryRemarks !== undefined ? deliveryRemarks : existingInvoice.deliveryRemarks,
-        status: status || (received + 0.05 >= totals.grandTotal ? 'paid' : received > 0 ? 'partial' : 'draft'),
-        notes,
-        termsAndConditions,
-        isReverseCharge: !!isReverseCharge,
-        printDescription: printDescription !== undefined ? !!printDescription : existingInvoice.printDescription,
-      },
-      { new: true }
-    );
+    const updatedInvoice = await runWithTransactionFallback(async (session) => {
+      const allowNegative = await isNegativeStockAllowed(businessId, session);
+      const batchStockErr = await validateInvoiceBatchStock(businessId, lineItems, existingInvoice.lineItems || [], session);
+      if (batchStockErr) {
+        throw new InventoryValidationError(batchStockErr, 400);
+      }
+
+      // Reverse old stock deductions
+      if (existingInvoice.status !== 'cancelled') {
+        for (const oldItem of existingInvoice.lineItems) {
+          if (oldItem.productId) {
+            await applyInvoiceLineStockChange({
+              businessId,
+              userId: req.user!.userId,
+              invoiceNumber: existingInvoice.invoiceNumber,
+              documentType: 'Invoice',
+              item: oldItem,
+              direction: 'restore',
+              allowNegative: true,
+              session,
+            });
+          }
+        }
+      }
+
+      // Apply new stock deductions
+      for (const item of totals.lineItems as any[]) {
+        if (item.productId) {
+          await applyInvoiceLineStockChange({
+            businessId,
+            userId: req.user!.userId,
+            invoiceNumber: req.body.invoiceNumber || existingInvoice.invoiceNumber,
+            documentType: 'Invoice',
+            item,
+            direction: 'deduct',
+            attachAudit: true,
+            allowNegative,
+            session,
+          });
+        }
+      }
+
+      return await Invoice.findByIdAndUpdate(
+        id,
+        {
+          invoiceType: invoiceType?.toUpperCase() === 'NON-GST' ? 'NON-GST' : invoiceType === 'Bill of Supply' ? 'Bill of Supply' : 'GST',
+          dueDate: dueDate || existingInvoice.dueDate,
+          invoiceDate: updatedInvoiceDate,
+          customerId: customerId || undefined,
+          customerSnapshot: customerSnapshot || existingInvoice.customerSnapshot,
+          placeOfSupply: placeOfSupply || '',
+          isInterState: !!isInterState,
+          lineItems: totals.lineItems,
+          subtotal: totals.subtotal,
+          totalDiscount: totals.totalDiscount,
+          totalTaxableAmount: totals.totalTaxableAmount,
+          totalCGST: totals.totalCGST,
+          totalSGST: totals.totalSGST,
+          totalIGST: totals.totalIGST,
+          totalGST: totals.totalGST,
+          grandTotal: totals.grandTotal,
+          discountAmount: dAmount,
+          amountReceived: received,
+          shippingCharge: shipping,
+          roundOff: rOff,
+          balance,
+          paymentMode: paymentMode || existingInvoice.paymentMode,
+          paymentHistory: paymentHistory || existingInvoice.paymentHistory,
+          txnId: txnId !== undefined ? txnId : existingInvoice.txnId,
+          deliveryTerms: deliveryTerms !== undefined ? deliveryTerms : existingInvoice.deliveryTerms,
+          deliveryRemarks: deliveryRemarks !== undefined ? deliveryRemarks : existingInvoice.deliveryRemarks,
+          status: status || (received + 0.05 >= totals.grandTotal ? 'paid' : received > 0 ? 'partial' : 'draft'),
+          notes,
+          termsAndConditions,
+          isReverseCharge: !!isReverseCharge,
+          printDescription: printDescription !== undefined ? !!printDescription : existingInvoice.printDescription,
+        },
+        { new: true, session: session || undefined }
+      );
+    });
 
     // Sync Ledger: Reverse old, record new
     await AccountingService.reverseInvoice(existingInvoice);
@@ -793,7 +959,10 @@ export const updateInvoice = async (req: AuthRequest, res: Response): Promise<vo
     }
 
     res.json({ message: 'Invoice updated', invoice: updatedInvoice });
-  } catch (e: any) { res.status(500).json({ message: e.message }); }
+  } catch (e: any) {
+    const code = e instanceof InventoryValidationError ? e.statusCode : 500;
+    res.status(code).json({ message: e.message });
+  }
 };
 
 // PUT /api/v1/invoices/:id/status

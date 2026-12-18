@@ -223,6 +223,7 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
       const key = `${pid}__${bNo}`;
       if (!buckets.has(key)) {
         const bMeta = batchMetaMap.get(key);
+        const isUnbatchedPhantom = productsWithBatches.has(pid) && !bMeta && bNo === '';
         const shadeNoVal = bMeta?.shadeNo || '-';
         const designNoVal = bMeta?.designNo || prod.designNo || '-';
         const shadeCodeVal = bMeta?.shadeCode || prod.shadeCode || '-';
@@ -237,12 +238,15 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
           fabricWidth: prod.fabricWidth || '-',
           supplierMillName: prod.supplierMillName || '-',
           unit: prod.unit || 'Nos',
-          batchNo: bNo || (prod.batchNo || '-'),
+          batchNo: bMeta ? bMeta.batchNo : (bNo || (productsWithBatches.has(pid) ? 'UNALLOCATED' : (prod.batchNo || '-'))),
           shadeNo: shadeNoVal,
           shade: bMeta?.shadeNo || prod.shadeCode || '-',
           rack: rackVal,
           location: locationVal,
-          currentStock: bMeta ? Number(bMeta.currentStock || 0) : Number(prod.currentStock || 0),
+          // Never duplicate full product.currentStock into a blank-batch bucket when the product already has batch records
+          currentStock: bMeta
+            ? Number(bMeta.currentStock || 0)
+            : (isUnbatchedPhantom ? 0 : Number(prod.currentStock || 0)),
           costRate:
             bMeta && Number(bMeta.purchaseRate || 0) > 0
               ? Number(bMeta.purchaseRate)
@@ -297,14 +301,59 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
       }
     };
 
-    // 1. Purchase Bills (Stock IN, Supplier)
+    // 1. Purchase Bills (Stock IN, Supplier) — prefer batch-level entries when bill.batches contains entries for that product
     for (const bill of purchases as any[]) {
       const supplierName = bill.supplierSnapshot?.name || 'Supplier';
+      const billBatches = Array.isArray(bill.batches) ? bill.batches : [];
+      const productsCoveredByBillBatches = new Set<string>();
+
+      for (const bEntry of billBatches) {
+        const pid = bEntry?.productId ? String(bEntry.productId) : '';
+        if (!pid || !productMap.has(pid)) continue;
+        const bQty = Number(bEntry.quantity ?? bEntry.originalQty ?? 0);
+        if (bQty <= 0) continue;
+        productsCoveredByBillBatches.add(pid);
+
+        const prod = productMap.get(pid);
+        const bNo = String(bEntry.batchNo || '').trim();
+        const bMeta = batchMetaMap.get(`${pid}__${bNo}`);
+        const bRate = Number(bEntry.purchaseRate || bMeta?.purchaseRate || prod.purchasePrice || 0);
+
+        recordDelta(pid, bNo, bill.billDate, 'in', bQty);
+
+        if (inRange(bill.billDate, from, to)) {
+          movements.push({
+            date: bill.billDate,
+            type: 'Purchase',
+            voucherNo: bill.billNumber,
+            voucherId: bill._id,
+            partyType: 'Supplier',
+            partyId: bill.supplierId,
+            partyName: supplierName,
+            productId: pid,
+            itemName: bEntry.productName || prod.name,
+            batchNo: bNo || bMeta?.batchNo || '-',
+            shadeNo: bEntry.shadeNo || bMeta?.shadeNo || '-',
+            designNo: bEntry.designNo || bMeta?.designNo || prod.designNo || '-',
+            shadeCode: bEntry.shadeCode || bMeta?.shadeCode || prod.shadeCode || '-',
+            shade: bEntry.shadeNo || bMeta?.shadeNo || prod.shadeCode || '-',
+            rack: bEntry.rack || bMeta?.rack || '-',
+            location: bEntry.location || bMeta?.location || prod.location || '-',
+            inQty: round2(bQty),
+            outQty: 0,
+            unit: bEntry.unit || prod.unit || 'Nos',
+            rate: bRate,
+            amount: round2(bQty * bRate),
+          });
+        }
+      }
+
       for (const item of bill.lineItems || []) {
         const pid = item.productId ? String(item.productId) : '';
         if (!pid || !productMap.has(pid)) continue;
+        if (productsCoveredByBillBatches.has(pid)) continue;
         const prod = productMap.get(pid);
-        const qty = Number(item.convertedQty || item.quantity || 0);
+        const qty = Number(item.convertedQty || (item.actualQty && Number(item.actualQty) > 0 ? item.actualQty : item.quantity) || 0);
         const bNo = item.batchNo || '';
         const bMeta = batchMetaMap.get(`${pid}__${String(bNo).trim()}`);
 
@@ -380,7 +429,13 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
             }
           }
         } else {
-          const qty = Number(item.convertedQty || item.quantity || 0);
+          const qty = Number(
+            item.convertedQty ||
+            (item.actualQty !== undefined && item.actualQty !== null && Number(item.actualQty) > 0
+              ? item.actualQty
+              : item.quantity) ||
+            0
+          );
           const bNo = item.batchNo || '';
           const bMeta = batchMetaMap.get(`${pid}__${String(bNo).trim()}`);
           recordDelta(pid, bNo, inv.invoiceDate, 'out', qty);
@@ -572,6 +627,7 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
       })
       .filter(
         (r) =>
+          !(r.batchNo === 'UNALLOCATED' && r.openingQty === 0 && r.inQty === 0 && r.outQty === 0 && r.closingQty === 0) &&
           matchesBatchMeta(r) &&
           (!q ||
             `${r.itemName} ${r.designNo} ${r.shadeCode} ${r.materialType} ${r.supplierMillName} ${r.batchNo} ${r.shadeNo} ${r.shade} ${r.rack} ${r.location}`

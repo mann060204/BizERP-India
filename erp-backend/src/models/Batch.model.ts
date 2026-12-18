@@ -17,6 +17,8 @@ export interface IBatch extends Document {
   designNo?: string;
   shadeCode?: string;
   purchaseRate?: number;
+  parentBatchId?: mongoose.Types.ObjectId;
+  parentBatchNo?: string;
   originalQty?: number;
   supplierName?: string;
   expiryDate?: Date;
@@ -40,7 +42,7 @@ const BatchSchema = new Schema<IBatch>(
     businessId: { type: Schema.Types.ObjectId, ref: 'Business', required: true, index: true },
     productId: { type: Schema.Types.ObjectId, ref: 'Product', required: true, index: true },
     purchaseBillId: { type: Schema.Types.ObjectId, ref: 'PurchaseBill', index: true },
-    batchNo: { type: String, required: true, trim: true, index: true },
+    batchNo: { type: String, required: [true, 'Batch number is required'], trim: true, minlength: [1, 'Batch number cannot be blank'], index: true },
     mrp: { type: Number, required: true },
     salePrice: { type: Number, required: true },
     salePrice2: { type: Number },
@@ -49,10 +51,12 @@ const BatchSchema = new Schema<IBatch>(
     box: { type: String, trim: true },
     rack: { type: String, trim: true },
     location: { type: String, trim: true },
-    shadeNo: { type: String, trim: true },
+    shadeNo: { type: String, trim: true, default: '' },
     designNo: { type: String, trim: true },
     shadeCode: { type: String, trim: true },
-    purchaseRate: { type: Number },
+    purchaseRate: { type: Number, default: 0, min: [0, 'Unit cost rate cannot be negative'] },
+    parentBatchId: { type: Schema.Types.ObjectId, ref: 'Batch' },
+    parentBatchNo: { type: String, trim: true },
     originalQty: { type: Number },
     supplierName: { type: String, trim: true },
     expiryDate: { type: Date },
@@ -69,7 +73,21 @@ const BatchSchema = new Schema<IBatch>(
   { timestamps: true }
 );
 
-// Ensure a product can't have duplicate active batch numbers in the same business
-BatchSchema.index({ businessId: 1, productId: 1, batchNo: 1 }, { unique: true });
+// Normalize shadeNo & validate non-blank batchNo so unique constraint on (businessId, productId, batchNo, shadeNo) is deterministic
+BatchSchema.pre('validate', function () {
+  if (typeof this.batchNo === 'string') {
+    this.batchNo = this.batchNo.trim();
+  }
+  if (!this.batchNo || this.batchNo === '-') {
+    throw new Error('Batch number is mandatory and cannot be blank or "-"');
+  }
+  this.shadeNo = typeof this.shadeNo === 'string' ? this.shadeNo.trim() : '';
+  if (this.purchaseRate !== undefined && this.purchaseRate !== null && Number(this.purchaseRate) < 0) {
+    throw new Error('Unit cost rate cannot be negative');
+  }
+});
+
+// Ensure no duplicate (productId, batchNo, shade) exists in the same business
+BatchSchema.index({ businessId: 1, productId: 1, batchNo: 1, shadeNo: 1 }, { unique: true });
 
 export default mongoose.model<IBatch>('Batch', BatchSchema);

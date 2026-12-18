@@ -62,20 +62,31 @@ export const getProduct = async (req: AuthRequest, res: Response): Promise<void>
 export const createProduct = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const data = { ...req.body, businessId: req.user!.businessId };
-    data.currentStock = data.openingStock || 0;
+    const openingQty = Number(data.openingStock ?? 0);
+    if (isNaN(openingQty) || openingQty < 0) {
+      res.status(400).json({ message: 'Opening stock cannot be negative (must be >= 0).' });
+      return;
+    }
+    data.openingStock = openingQty;
+    data.currentStock = openingQty;
     if (data.gstRate === '' || data.gstRate === undefined || data.gstRate === null) data.gstRate = 0;
     const product = await Product.create(data);
 
     // If batch-tracked with opening stock, create the "Opening Stock" batch automatically
     if (product.enableTracking && product.openingStock > 0) {
+      const shadeNoClean = String((req.body as any)?.shadeNo || product.shadeCode || '').trim();
+      const rawBatch = String(product.batchNo || '').trim();
+      const batchNoFinal = rawBatch && rawBatch !== '-' ? rawBatch : 'Opening Stock';
       await Batch.create({
         businessId: product.businessId,
         productId: product._id,
-        batchNo: product.batchNo?.trim() || 'Opening Stock',
+        batchNo: batchNoFinal,
         currentStock: product.openingStock,
+        originalQty: product.openingStock,
+        purchaseRate: Number(product.purchasePrice) || 0,
         salePrice: product.sellingPrice,
         mrp: product.mrp ?? product.sellingPrice,
-        shadeNo: (req.body as any)?.shadeNo || product.shadeCode,
+        shadeNo: shadeNoClean,
         designNo: product.designNo,
         shadeCode: product.shadeCode,
         rack: (req.body as any)?.rack || '',
@@ -105,7 +116,11 @@ export const updateProduct = async (req: AuthRequest, res: Response): Promise<vo
     // ── Opening Stock sync ──────────────────────────────────────────────────
     // If openingStock is being explicitly set, cast it to a number first
     if (update.openingStock !== undefined) {
-      const newOS = Number(update.openingStock) || 0;
+      const newOS = Number(update.openingStock);
+      if (isNaN(newOS) || newOS < 0) {
+        res.status(400).json({ message: 'Opening stock cannot be negative (must be >= 0).' });
+        return;
+      }
       update.openingStock = newOS;
 
       // Sync currentStock only when no transactions have modified it yet.
@@ -129,20 +144,23 @@ export const updateProduct = async (req: AuthRequest, res: Response): Promise<vo
     const isTracked = (update.enableTracking ?? old.enableTracking) === true;
     if (isTracked && update.openingStock !== undefined) {
       const qty = Number(update.openingStock) || 0;
+      const shadeNoClean = String((req.body as any)?.shadeNo || product.shadeCode || '').trim();
 
       await Batch.findOneAndUpdate(
-        { businessId, productId: product._id, batchNo: 'Opening Stock' },
+        { businessId, productId: product._id, batchNo: 'Opening Stock', shadeNo: shadeNoClean },
         {
           $setOnInsert: {
             businessId,
             productId: product._id,
             batchNo: 'Opening Stock',
+            shadeNo: shadeNoClean,
+            originalQty: qty,
           },
           $set: {
             currentStock: qty,
+            purchaseRate: Number(product.purchasePrice) || 0,
             salePrice: product.sellingPrice,
             mrp: product.mrp ?? product.sellingPrice,
-            shadeNo: (req.body as any)?.shadeNo || product.shadeCode,
             designNo: product.designNo,
             shadeCode: product.shadeCode,
             ...( (req.body as any)?.rack !== undefined ? { rack: (req.body as any).rack } : {} ),
@@ -186,10 +204,18 @@ export const createBulkProducts = async (req: AuthRequest, res: Response): Promi
     }
 
     const businessId = req.user!.businessId;
+    for (const p of products) {
+      const os = Number(p.openingStock ?? 0);
+      if (isNaN(os) || os < 0) {
+        res.status(400).json({ message: `Opening stock cannot be negative for item "${p.name || 'Unknown'}".` });
+        return;
+      }
+    }
     const bulkData = products.map((p: any) => ({
       ...p,
       businessId,
-      currentStock: p.openingStock || 0,
+      openingStock: Number(p.openingStock ?? 0),
+      currentStock: Number(p.openingStock ?? 0),
     }));
 
     const inserted = await Product.insertMany(bulkData);

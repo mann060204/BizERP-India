@@ -117,6 +117,7 @@ export const inventoryApi = {
   saveBatch: (data: any) => api.post('/inventory/batches', data),
   updateBatch: (id: string, data: any) => api.put(`/inventory/batches/${id}`, data),
   deleteBatch: (id: string) => api.delete(`/inventory/batches/${id}`),
+  cutBatch: (id: string, data: any) => api.post(`/inventory/batches/${id}/cut`, data),
   bulkImport: (data: any) => api.post('/inventory/bulk-import', data),
 };
 

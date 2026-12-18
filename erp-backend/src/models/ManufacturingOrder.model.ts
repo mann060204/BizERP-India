@@ -8,6 +8,7 @@ export interface IMORawMaterial {
   unit: string;
   costPerUnit: number;
   totalCost: number;
+  batchId?: mongoose.Types.ObjectId;
   batchNo?: string;
   // Dual-Unit audit trail
   enteredUnit?: string;        // 'MAIN' or 'SECOND' — which unit BOM line used
@@ -66,6 +67,7 @@ const MORawMaterialSchema = new Schema<IMORawMaterial>({
   unit: { type: String, default: 'Nos' },
   costPerUnit: { type: Number, default: 0 },
   totalCost: { type: Number, default: 0 },
+  batchId: { type: Schema.Types.ObjectId, ref: 'Batch' },
   batchNo: { type: String },
   // Dual-Unit audit trail
   enteredUnit: { type: String },

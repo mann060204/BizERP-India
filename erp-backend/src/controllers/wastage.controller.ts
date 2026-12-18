@@ -10,6 +10,7 @@ import InventoryAdjustment from '../models/InventoryAdjustment.model';
 import User from '../models/User.model';
 import AuditLog from '../models/AuditLog.model';
 import { computeWastageMetrics, WASTAGE_REASONS, WastageReason, WastageType } from '../utils/wastageCalculator';
+import { formatInsufficientBatchError } from '../utils/inventorySafety';
 
 const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 const round3 = (n: number) => Math.round((Number(n) || 0) * 1000) / 1000;
@@ -305,7 +306,7 @@ export const createWastageEntry = async (req: AuthRequest, res: Response): Promi
 
     if (batchDoc.currentStock + 1e-6 < calc.wastageQty) {
       res.status(400).json({
-        message: `Wastage quantity (${calc.wastageQty} ${product.unit || 'Mtr'}) exceeds available batch stock (${round3(batchDoc.currentStock)}).`,
+        message: formatInsufficientBatchError(batchDoc.currentStock || 0, product.unit || 'Meter'),
       });
       return;
     }

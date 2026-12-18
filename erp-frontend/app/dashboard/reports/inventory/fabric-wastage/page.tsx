@@ -138,8 +138,9 @@ export default function FabricWastageReportPage() {
 
   const availableBatchesForProduct = useMemo(() => {
     if (!selectedProduct) return [];
-    return selectedProduct.availableBatches || selectedProduct.batches || [];
-  }, [selectedProduct]);
+    const list = selectedProduct.availableBatches || selectedProduct.batches || [];
+    return list.filter((b: any) => (b.currentStock || 0) > 0.0001 || (editingEntry && String(b.batchNo) === String(editingEntry.batchNo)));
+  }, [selectedProduct, editingEntry]);
 
   const handleProductSelect = (pid: string) => {
     setFormProductId(pid);
@@ -230,9 +231,11 @@ export default function FabricWastageReportPage() {
     }
     setSaving(true);
     try {
+      const matchedBatch = availableBatchesForProduct.find((b: any) => String(b.batchNo) === String(formBatchNo));
       const payload = {
         date: formDate,
         productId: formProductId,
+        batchId: matchedBatch?._id || undefined,
         batchNo: formBatchNo,
         entryMode,
         issuedQty: Number(issuedQty) || 0,

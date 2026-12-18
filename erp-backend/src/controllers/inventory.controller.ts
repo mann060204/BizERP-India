@@ -6,42 +6,84 @@ import Batch from '../models/Batch.model';
 import BatchLog from '../models/BatchLog.model';
 import Business from '../models/Business.model';
 import mongoose from 'mongoose';
-
-const MIN_POSITIVE_STOCK = 0.0001;
-const normalizeStockQty = (val: number) => {
-  const rounded = Math.round((Number(val) || 0) * 10000) / 10000;
-  return Math.abs(rounded) < MIN_POSITIVE_STOCK ? 0 : rounded;
-};
+import {
+  InventoryValidationError,
+  MIN_POSITIVE_STOCK,
+  atomicAdjustBatchStock,
+  atomicAdjustProductStock,
+  formatInsufficientBatchError,
+  generateAutoBatchCode,
+  isNegativeStockAllowed,
+  normalizeStockQty,
+  resolveStrictExistingBatch,
+  runWithTransactionFallback,
+} from '../utils/inventorySafety';
 
 // GET /api/v1/inventory
 export const getInventoryLevels = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { search, lowStock, page = '1', limit = '50' } = req.query as any;
+    const { search, lowStock, includeZero, stockFilter, page = '1', limit = '50' } = req.query as any;
     const businessId = req.user!.businessId;
+    const showZeroOrNegative =
+      includeZero === 'true' || stockFilter === 'all' || stockFilter === 'negative' || stockFilter === 'zero';
 
-    const positiveBatchProductIds = await Batch.distinct('productId', {
-      businessId,
-      isActive: true,
-      currentStock: { $gt: MIN_POSITIVE_STOCK },
-    });
-
-    const activeStockFilter: any =
-      positiveBatchProductIds.length > 0
-        ? {
-            $or: [
-              { currentStock: { $gt: MIN_POSITIVE_STOCK } },
-              { _id: { $in: positiveBatchProductIds } },
-            ],
-          }
+    const batchStockClause: any =
+      stockFilter === 'negative'
+        ? { currentStock: { $lt: -MIN_POSITIVE_STOCK } }
+        : stockFilter === 'zero'
+        ? { currentStock: { $gte: -MIN_POSITIVE_STOCK, $lte: MIN_POSITIVE_STOCK } }
+        : showZeroOrNegative
+        ? {}
         : { currentStock: { $gt: MIN_POSITIVE_STOCK } };
 
-    const andClauses: any[] = [activeStockFilter];
+    const matchingFilterBatchProductIds = showZeroOrNegative
+      ? await Batch.distinct('productId', {
+          businessId,
+          isActive: true,
+          ...batchStockClause,
+        })
+      : await Batch.distinct('productId', {
+          businessId,
+          isActive: true,
+          currentStock: { $gt: MIN_POSITIVE_STOCK },
+        });
+
+    let activeStockFilter: any = {};
+    if (stockFilter === 'negative') {
+      activeStockFilter =
+        matchingFilterBatchProductIds.length > 0
+          ? { $or: [{ currentStock: { $lt: -MIN_POSITIVE_STOCK } }, { _id: { $in: matchingFilterBatchProductIds } }] }
+          : { currentStock: { $lt: -MIN_POSITIVE_STOCK } };
+    } else if (stockFilter === 'zero') {
+      activeStockFilter =
+        matchingFilterBatchProductIds.length > 0
+          ? {
+              $or: [
+                { currentStock: { $gte: -MIN_POSITIVE_STOCK, $lte: MIN_POSITIVE_STOCK } },
+                { _id: { $in: matchingFilterBatchProductIds } },
+              ],
+            }
+          : { currentStock: { $gte: -MIN_POSITIVE_STOCK, $lte: MIN_POSITIVE_STOCK } };
+    } else if (!showZeroOrNegative) {
+      activeStockFilter =
+        matchingFilterBatchProductIds.length > 0
+          ? {
+              $or: [
+                { currentStock: { $gt: MIN_POSITIVE_STOCK } },
+                { _id: { $in: matchingFilterBatchProductIds } },
+              ],
+            }
+          : { currentStock: { $gt: MIN_POSITIVE_STOCK } };
+    }
+
+    const andClauses: any[] = [];
+    if (Object.keys(activeStockFilter).length > 0) andClauses.push(activeStockFilter);
     if (search) {
       const escaped = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const matchingBatches = await Batch.find({
         businessId,
         isActive: true,
-        currentStock: { $gt: MIN_POSITIVE_STOCK },
+        ...batchStockClause,
         $or: [
           { batchNo: { $regex: escaped, $options: 'i' } },
           { shadeNo: { $regex: escaped, $options: 'i' } },
@@ -73,7 +115,7 @@ export const getInventoryLevels = async (req: AuthRequest, res: Response): Promi
       andClauses.push({ $expr: { $lte: ['$currentStock', '$reorderLevel'] } });
     }
 
-    const query: any = { businessId, type: 'product', isActive: true, $and: andClauses };
+    const query: any = { businessId, type: 'product', isActive: true, ...(andClauses.length ? { $and: andClauses } : {}) };
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const [rawInventory, total] = await Promise.all([
@@ -87,7 +129,7 @@ export const getInventoryLevels = async (req: AuthRequest, res: Response): Promi
           businessId,
           productId: { $in: productIds },
           isActive: true,
-          currentStock: { $gt: MIN_POSITIVE_STOCK },
+          ...batchStockClause,
         })
           .sort({ createdAt: 1 })
           .lean()
@@ -103,110 +145,266 @@ export const getInventoryLevels = async (req: AuthRequest, res: Response): Promi
 
     const inventory = rawInventory.map((p: any) => ({
       ...p,
-      availableBatches: batchesByProduct.get(String(p._id)) || [],
+      availableBatches: (batchesByProduct.get(String(p._id)) || []).map((b: any) => ({
+        ...b,
+        unitCostRate: Number(b.purchaseRate || 0) > 0 ? Number(b.purchaseRate) : Number(p.purchasePrice || 0),
+        batchStockValue:
+          Math.round(
+            Number(b.currentStock || 0) *
+              (Number(b.purchaseRate || 0) > 0 ? Number(b.purchaseRate) : Number(p.purchasePrice || 0)) *
+              100
+          ) / 100,
+      })),
     }));
 
-    // Calculate total stock value across in-stock items only
-    const allProducts = await Product.find(
+    // Calculate total stock value using batch-level purchaseRate where available, falling back to product.purchasePrice
+    const allInStockProducts = await Product.find(
       { businessId, type: 'product', isActive: true, ...activeStockFilter },
       'currentStock purchasePrice reorderLevel',
-    );
-    const totalStockValue = allProducts.reduce((sum, p) => sum + (p.currentStock * (p.purchasePrice || 0)), 0);
-    const lowStockCount = allProducts.filter(p => p.currentStock <= (p.reorderLevel || 0)).length;
+    ).lean();
+    const allInStockProductIds = allInStockProducts.map((p: any) => p._id);
+    const allPosBatches = allInStockProductIds.length
+      ? await Batch.find({
+          businessId,
+          productId: { $in: allInStockProductIds },
+          isActive: true,
+          currentStock: { $gt: MIN_POSITIVE_STOCK },
+        })
+          .select('productId currentStock purchaseRate')
+          .lean()
+      : [];
 
-    res.json({ inventory, total, totalStockValue, lowStockCount, page: parseInt(page), pages: Math.ceil(total / parseInt(limit)) });
+    const batchValByProd = new Map<string, { qtySum: number; valSum: number }>();
+    for (const b of allPosBatches as any[]) {
+      const pid = String(b.productId);
+      const cur = batchValByProd.get(pid) || { qtySum: 0, valSum: 0 };
+      const bQty = Number(b.currentStock || 0);
+      const bRate = Number(b.purchaseRate || 0);
+      cur.qtySum += bQty;
+      cur.valSum += bQty * bRate;
+      batchValByProd.set(pid, cur);
+    }
+
+    const totalStockValue = allInStockProducts.reduce((sum, p: any) => {
+      const pid = String(p._id);
+      const bInfo = batchValByProd.get(pid);
+      if (bInfo && bInfo.qtySum > MIN_POSITIVE_STOCK) {
+        const prodBatches = allPosBatches.filter((b: any) => String(b.productId) === pid);
+        const batchSum = prodBatches.reduce((bs, b: any) => {
+          const rate = Number(b.purchaseRate || 0) > 0 ? Number(b.purchaseRate) : Number(p.purchasePrice || 0);
+          return bs + Number(b.currentStock || 0) * rate;
+        }, 0);
+        return sum + batchSum;
+      }
+      return sum + (Number(p.currentStock || 0) * Number(p.purchasePrice || 0));
+    }, 0);
+    const lowStockCount = allInStockProducts.filter((p: any) => p.currentStock <= (p.reorderLevel || 0)).length;
+
+    res.json({
+      inventory,
+      total,
+      totalStockValue: Math.round(totalStockValue * 100) / 100,
+      lowStockCount,
+      page: parseInt(page),
+      pages: Math.ceil(total / parseInt(limit)),
+    });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
 };
 
 // POST /api/v1/inventory/adjust
 export const adjustInventory = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { productId, type, quantity, reason, notes, batchNo, location, rack, shadeNo, designNo, shadeCode } = req.body;
+    const {
+      productId,
+      type,
+      quantity,
+      reason,
+      notes,
+      batchId,
+      batchNo,
+      location,
+      rack,
+      shadeNo,
+      designNo,
+      shadeCode,
+      purchaseRate,
+    } = req.body;
     if (!productId || !type || !quantity || !reason) {
       res.status(400).json({ message: 'Missing required fields' });
       return;
     }
 
-    const businessId = req.user!.businessId;
-    const product = await Product.findOne({ _id: productId, businessId });
-    if (!product) { res.status(404).json({ message: 'Product not found' }); return; }
-
     const qty = Number(quantity);
-    const incValue = type === 'add' ? qty : -qty;
-
-    if (type === 'subtract' && product.currentStock + MIN_POSITIVE_STOCK < qty) {
-      res.status(400).json({ message: 'Cannot subtract more than current stock' });
+    if (isNaN(qty) || qty <= 0) {
+      res.status(400).json({ message: 'Quantity must be greater than 0' });
       return;
     }
 
-    // Perform product-level adjustment and normalize near-zero float residue to 0
-    product.currentStock = normalizeStockQty(product.currentStock + incValue);
-    if (location && (!batchNo || !batchNo.trim())) {
-      product.location = location.trim();
-    }
-    await product.save();
+    const businessId = req.user!.businessId;
+    const incValue = type === 'add' ? qty : -qty;
 
-    // If batchNo is provided, also adjust batch-level stock
-    if (batchNo && batchNo.trim()) {
-      const batchSet: any = {};
-      if (location) batchSet.location = String(location).trim();
-      if (rack) batchSet.rack = String(rack).trim();
-      if (shadeNo) batchSet.shadeNo = String(shadeNo).trim();
-      if (designNo) batchSet.designNo = String(designNo).trim();
-      if (shadeCode) batchSet.shadeCode = String(shadeCode).trim();
+    const result = await runWithTransactionFallback(async (session) => {
+      const allowNegative = await isNegativeStockAllowed(businessId, session);
+      const productQuery = Product.findOne({ _id: productId, businessId });
+      if (session) productQuery.session(session);
+      const product = await productQuery;
+      if (!product) throw new InventoryValidationError('Product not found', 404);
 
-      const batchUpdate: any = {
-        $inc: { currentStock: incValue },
-        $setOnInsert: {
-          mrp: product.mrp ?? product.sellingPrice ?? 0,
-          salePrice: product.sellingPrice ?? 0,
-          isActive: true,
-        },
-      };
-      if (Object.keys(batchSet).length > 0) {
-        batchUpdate.$set = batchSet;
+      let resolvedBatch: any = null;
+
+      if (type === 'subtract') {
+        if (batchId || (batchNo && String(batchNo).trim()) || product.enableTracking) {
+          const bDoc = await resolveStrictExistingBatch({
+            businessId,
+            productId,
+            batchId,
+            batchNo,
+            shadeNo,
+            session,
+          });
+          resolvedBatch = await atomicAdjustBatchStock({
+            businessId,
+            productId,
+            batchId: bDoc._id,
+            delta: incValue,
+            unit: product.unit || 'Meter',
+            allowNegative,
+            session,
+          });
+        }
+      } else if (type === 'add') {
+        const cleanBatchNo = String(batchNo || '').trim();
+        const shouldUseBatch = Boolean(batchId || (cleanBatchNo && cleanBatchNo !== '-') || product.enableTracking);
+        if (shouldUseBatch) {
+          if (batchId) {
+            const bDoc = await resolveStrictExistingBatch({
+              businessId,
+              productId,
+              batchId,
+              batchNo,
+              shadeNo,
+              session,
+            });
+            resolvedBatch = await atomicAdjustBatchStock({
+              businessId,
+              productId,
+              batchId: bDoc._id,
+              delta: incValue,
+              unit: product.unit || 'Meter',
+              allowNegative: true,
+              session,
+            });
+          } else {
+            const targetBatchNo = (cleanBatchNo && cleanBatchNo !== '-')
+              ? cleanBatchNo
+              : await generateAutoBatchCode(businessId, productId, new Date(), session);
+            const cleanShadeNo = String(shadeNo || '').trim();
+            const rateVal = purchaseRate !== undefined && purchaseRate !== ''
+              ? Math.max(0, Number(purchaseRate) || 0)
+              : Math.max(0, Number(product.purchasePrice) || 0);
+
+            const batchSet: any = { isActive: true };
+            if (location) batchSet.location = String(location).trim();
+            if (rack) batchSet.rack = String(rack).trim();
+            if (designNo) batchSet.designNo = String(designNo).trim();
+            if (shadeCode) batchSet.shadeCode = String(shadeCode).trim();
+
+            let existing = await Batch.findOne({ businessId, productId, batchNo: targetBatchNo, shadeNo: cleanShadeNo }).session(session || null);
+            if (!existing) {
+              existing = await Batch.findOne({ businessId, productId, batchNo: targetBatchNo }).session(session || null);
+            }
+
+            if (existing) {
+              resolvedBatch = await Batch.findByIdAndUpdate(
+                existing._id,
+                {
+                  $inc: { currentStock: qty },
+                  ...(Object.keys(batchSet).length > 0 ? { $set: batchSet } : {}),
+                },
+                { new: true, session: session || undefined }
+              );
+            } else {
+              const [createdBatch] = await Batch.create(
+                [{
+                  businessId,
+                  productId,
+                  batchNo: targetBatchNo,
+                  shadeNo: cleanShadeNo,
+                  designNo: designNo ? String(designNo).trim() : (product.designNo || ''),
+                  shadeCode: shadeCode ? String(shadeCode).trim() : (product.shadeCode || ''),
+                  rack: rack ? String(rack).trim() : '',
+                  location: location ? String(location).trim() : (product.location || ''),
+                  purchaseRate: rateVal,
+                  mrp: product.mrp ?? product.sellingPrice ?? 0,
+                  salePrice: product.sellingPrice ?? 0,
+                  currentStock: qty,
+                  originalQty: qty,
+                  isActive: true,
+                }],
+                session ? { session } : undefined
+              );
+              resolvedBatch = createdBatch;
+            }
+          }
+        }
       }
 
-      const updatedBatch = await Batch.findOneAndUpdate(
-        { businessId, productId, batchNo: batchNo.trim() },
-        batchUpdate,
-        { upsert: true, new: true, setDefaultsOnInsert: true }
+      const updatedProduct = await atomicAdjustProductStock({
+        businessId,
+        productId,
+        delta: incValue,
+        allowNegative: type === 'add' ? true : allowNegative,
+        session,
+      });
+
+      if (location && !resolvedBatch && updatedProduct) {
+        await Product.updateOne(
+          { _id: updatedProduct._id },
+          { $set: { location: String(location).trim() } },
+          session ? { session } : undefined
+        );
+      }
+
+      if (resolvedBatch) {
+        await BatchLog.create(
+          [{
+            businessId,
+            batchId: resolvedBatch._id,
+            productId,
+            action: type === 'add' ? 'STOCK_IN' : 'STOCK_OUT',
+            quantityChanged: incValue,
+            currentStock: resolvedBatch.currentStock,
+            documentType: 'Adjustment',
+            documentNumber: `ADJ-${reason}`,
+            userId: req.user!.userId,
+          }],
+          session ? { session } : undefined
+        );
+      }
+
+      const [adjustment] = await InventoryAdjustment.create(
+        [{
+          businessId,
+          productId,
+          type,
+          quantity: qty,
+          batchId: resolvedBatch?._id,
+          batchNo: resolvedBatch?.batchNo || batchNo?.trim() || undefined,
+          reason,
+          notes,
+          createdBy: req.user!.userId,
+        }],
+        session ? { session } : undefined
       );
 
-      if (updatedBatch) {
-        const cleanBatchStock = normalizeStockQty(updatedBatch.currentStock);
-        if (cleanBatchStock !== updatedBatch.currentStock) {
-          await Batch.updateOne({ _id: updatedBatch._id }, { $set: { currentStock: cleanBatchStock } });
-          updatedBatch.currentStock = cleanBatchStock;
-        }
-        await BatchLog.create({
-          businessId,
-          batchId: updatedBatch._id,
-          productId,
-          action: type === 'add' ? 'STOCK_IN' : 'STOCK_OUT',
-          quantityChanged: incValue,
-          currentStock: updatedBatch.currentStock,
-          documentType: 'Adjustment',
-          documentNumber: `ADJ-${reason}`,
-          userId: req.user!.userId,
-        });
-      }
-    }
-
-    // Log adjustment
-    const adjustment = await InventoryAdjustment.create({
-      businessId,
-      productId,
-      type,
-      quantity: qty,
-      batchNo: batchNo?.trim() || undefined,
-      reason,
-      notes,
-      createdBy: req.user!.userId,
+      return { product: updatedProduct, adjustment, batch: resolvedBatch };
     });
 
-    res.status(201).json({ message: 'Inventory adjusted successfully', product, adjustment });
-  } catch (e: any) { res.status(500).json({ message: e.message }); }
+    res.status(201).json({ message: 'Inventory adjusted successfully', ...result });
+  } catch (e: any) {
+    const code = e instanceof InventoryValidationError ? e.statusCode : 500;
+    res.status(code).json({ message: e.message });
+  }
 };
 
 
@@ -256,8 +454,10 @@ export const autoSequenceBatches = async (req: AuthRequest, res: Response): Prom
 
         const allocQty = Math.min(batch.currentStock, remainingQty);
         allocatedBatches.push({
+          batchId: batch._id,
           batchNo: batch.batchNo,
           allocatedQuantity: allocQty,
+          purchaseRate: batch.purchaseRate || 0,
           mrp: batch.mrp,
           salePrice: batch.salePrice,
           salePrice2: batch.salePrice2 || 0,
@@ -395,6 +595,7 @@ export const saveBatch = async (req: AuthRequest, res: Response): Promise<void> 
       productId,
       batchNo,
       quantity,
+      purchaseRate,
       salePrice,
       salePrice2,
       salePrice3,
@@ -411,8 +612,18 @@ export const saveBatch = async (req: AuthRequest, res: Response): Promise<void> 
     } = req.body;
     const businessId = req.user!.businessId;
 
-    if (!productId || !batchNo) {
-      res.status(400).json({ message: 'Product and Batch No. are required' });
+    if (!productId) {
+      res.status(400).json({ message: 'Product is required' });
+      return;
+    }
+
+    const qty = Number(quantity) || 0;
+    if (qty < 0) {
+      res.status(400).json({ message: 'Batch quantity cannot be negative' });
+      return;
+    }
+    if (purchaseRate !== undefined && purchaseRate !== '' && Number(purchaseRate) < 0) {
+      res.status(400).json({ message: 'Unit cost rate cannot be negative' });
       return;
     }
 
@@ -423,13 +634,23 @@ export const saveBatch = async (req: AuthRequest, res: Response): Promise<void> 
       return;
     }
 
-    const qty = Number(quantity) || 0;
+    let cleanBatchNo = String(batchNo || '').trim();
+    if (!cleanBatchNo || cleanBatchNo === '-') {
+      cleanBatchNo = await generateAutoBatchCode(businessId, productId, manufacturingDate || new Date());
+    }
+
+    const cleanShadeNo = String(shadeNo || '').trim();
     const resolvedShadeCode = shadeCode !== undefined ? shadeCode : colourShadeCode;
+    const effectiveRate = purchaseRate !== undefined && purchaseRate !== ''
+      ? Math.max(0, Number(purchaseRate) || 0)
+      : Math.max(0, Number(product.purchasePrice) || 0);
 
     const updateDoc: any = {
       $set: {
         mrp: Number(mrp) || Number(salePrice) || 0,
         salePrice: Number(salePrice) || 0,
+        purchaseRate: effectiveRate,
+        shadeNo: cleanShadeNo,
         isActive: true,
       }
     };
@@ -439,30 +660,25 @@ export const saveBatch = async (req: AuthRequest, res: Response): Promise<void> 
     if (box !== undefined) updateDoc.$set.box = String(box).trim();
     if (rack !== undefined) updateDoc.$set.rack = String(rack).trim();
     if (location !== undefined) updateDoc.$set.location = String(location).trim();
-    if (shadeNo !== undefined) updateDoc.$set.shadeNo = String(shadeNo).trim();
     if (designNo !== undefined) updateDoc.$set.designNo = String(designNo).trim();
     if (resolvedShadeCode !== undefined) updateDoc.$set.shadeCode = String(resolvedShadeCode).trim();
     if (manufacturingDate) updateDoc.$set.manufacturingDate = new Date(manufacturingDate);
     if (expiryDate) updateDoc.$set.expiryDate = new Date(expiryDate);
 
-    // Check if batch already exists
-    const existingBatch = await Batch.findOne({ businessId, productId, batchNo: batchNo.trim() });
+    // Check if batch already exists on (businessId, productId, batchNo, shadeNo) or legacy (businessId, productId, batchNo)
+    let existingBatch = await Batch.findOne({ businessId, productId, batchNo: cleanBatchNo, shadeNo: cleanShadeNo });
+    if (!existingBatch) {
+      existingBatch = await Batch.findOne({ businessId, productId, batchNo: cleanBatchNo });
+    }
 
     if (existingBatch) {
-      // Update existing batch - add quantity to current stock
       if (qty > 0) updateDoc.$inc = { currentStock: qty };
-      const updatedBatch = await Batch.findOneAndUpdate(
-        { businessId, productId, batchNo: batchNo.trim() },
-        updateDoc,
-        { new: true }
-      );
+      const updatedBatch = await Batch.findByIdAndUpdate(existingBatch._id, updateDoc, { new: true });
 
-      // Also update product stock
       if (qty > 0) {
         await Product.findByIdAndUpdate(productId, { $inc: { currentStock: qty } });
       }
 
-      // Create batch log
       if (updatedBatch && qty > 0) {
         await BatchLog.create({
           businessId,
@@ -472,18 +688,18 @@ export const saveBatch = async (req: AuthRequest, res: Response): Promise<void> 
           quantityChanged: qty,
           currentStock: updatedBatch.currentStock,
           documentType: 'Manual',
-          documentNumber: `BATCH-${batchNo.trim()}`,
+          documentNumber: `BATCH-${cleanBatchNo}`,
           userId: req.user!.userId,
         });
       }
 
       res.json({ message: 'Batch updated', batch: updatedBatch });
     } else {
-      // Create new batch
       const newBatch = await Batch.create({
         businessId,
         productId,
-        batchNo: batchNo.trim(),
+        batchNo: cleanBatchNo,
+        purchaseRate: effectiveRate,
         mrp: Number(mrp) || Number(salePrice) || 0,
         salePrice: Number(salePrice) || 0,
         salePrice2: Number(salePrice2) || 0,
@@ -491,21 +707,20 @@ export const saveBatch = async (req: AuthRequest, res: Response): Promise<void> 
         box: box !== undefined ? String(box).trim() : '',
         rack: rack !== undefined ? String(rack).trim() : '',
         location: location !== undefined ? String(location).trim() : (product.location || ''),
-        shadeNo: shadeNo !== undefined ? String(shadeNo).trim() : '',
+        shadeNo: cleanShadeNo,
         designNo: designNo !== undefined ? String(designNo).trim() : (product.designNo || ''),
         shadeCode: resolvedShadeCode !== undefined ? String(resolvedShadeCode).trim() : (product.shadeCode || ''),
         currentStock: qty,
+        originalQty: qty,
         manufacturingDate: manufacturingDate ? new Date(manufacturingDate) : undefined,
         expiryDate: expiryDate ? new Date(expiryDate) : undefined,
         isActive: true,
       });
 
-      // Also update product stock
       if (qty > 0) {
         await Product.findByIdAndUpdate(productId, { $inc: { currentStock: qty } });
       }
 
-      // Create batch log
       if (qty > 0) {
         await BatchLog.create({
           businessId,
@@ -515,7 +730,7 @@ export const saveBatch = async (req: AuthRequest, res: Response): Promise<void> 
           quantityChanged: qty,
           currentStock: newBatch.currentStock,
           documentType: 'Manual',
-          documentNumber: `BATCH-${batchNo.trim()}`,
+          documentNumber: `BATCH-${cleanBatchNo}`,
           userId: req.user!.userId,
         });
       }
@@ -524,6 +739,150 @@ export const saveBatch = async (req: AuthRequest, res: Response): Promise<void> 
     }
   } catch (error: any) {
     res.status(500).json({ message: error.message });
+  }
+};
+
+// POST /api/v1/inventory/batches/:id/cut
+// Splits/transfers a quantity from parent roll batch into a CUT batch while preserving parent unit_cost_rate (purchaseRate)
+export const cutOrSplitBatch = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { quantity, targetBatchNo, rack, location = 'CUT', notes } = req.body;
+    const businessId = req.user!.businessId;
+    const cutQty = Number(quantity);
+
+    if (!cutQty || cutQty <= 0) {
+      res.status(400).json({ message: 'Cut/transfer quantity must be greater than 0' });
+      return;
+    }
+
+    const result = await runWithTransactionFallback(async (session) => {
+      const parentQ = Batch.findOne({ _id: id, businessId, isActive: true });
+      if (session) parentQ.session(session);
+      const parent = await parentQ;
+      if (!parent) throw new InventoryValidationError('Parent batch not found', 404);
+
+      const prodQ = Product.findById(parent.productId).select('name unit purchasePrice');
+      if (session) prodQ.session(session);
+      const prod: any = await prodQ.lean();
+      const unit = prod?.unit || 'Meter';
+
+      if (Number(parent.currentStock || 0) + MIN_POSITIVE_STOCK < cutQty) {
+        throw new InventoryValidationError(formatInsufficientBatchError(parent.currentStock || 0, unit));
+      }
+
+      const inheritedRate =
+        Number(parent.purchaseRate || 0) > 0
+          ? Number(parent.purchaseRate)
+          : Math.max(0, Number(prod?.purchasePrice || 0));
+
+      const updatedParent = await atomicAdjustBatchStock({
+        businessId,
+        productId: parent.productId,
+        batchId: parent._id,
+        delta: -cutQty,
+        unit,
+        allowNegative: false,
+        session,
+      });
+
+      const desiredCutNo = String(targetBatchNo || '').trim() || `${parent.batchNo}-CUT`;
+      const shadeNoClean = String(parent.shadeNo || '').trim();
+      let cutBatch = await Batch.findOne({
+        businessId,
+        productId: parent.productId,
+        batchNo: desiredCutNo,
+        shadeNo: shadeNoClean,
+      }).session(session || null);
+
+      if (cutBatch) {
+        cutBatch = await Batch.findByIdAndUpdate(
+          cutBatch._id,
+          {
+            $inc: { currentStock: cutQty },
+            $set: {
+              purchaseRate: inheritedRate,
+              parentBatchId: parent._id,
+              parentBatchNo: parent.batchNo,
+              location: String(location || 'CUT').trim(),
+              ...(rack !== undefined ? { rack: String(rack).trim() } : {}),
+              isActive: true,
+            },
+          },
+          { new: true, session: session || undefined }
+        );
+      } else {
+        const [created] = await Batch.create(
+          [{
+            businessId,
+            productId: parent.productId,
+            purchaseBillId: parent.purchaseBillId,
+            batchNo: desiredCutNo,
+            shadeNo: shadeNoClean,
+            designNo: parent.designNo || '',
+            shadeCode: parent.shadeCode || '',
+            rack: rack !== undefined ? String(rack).trim() : (parent.rack || ''),
+            location: String(location || 'CUT').trim(),
+            purchaseRate: inheritedRate,
+            parentBatchId: parent._id,
+            parentBatchNo: parent.batchNo,
+            originalQty: cutQty,
+            currentStock: cutQty,
+            mrp: parent.mrp,
+            salePrice: parent.salePrice,
+            salePrice2: parent.salePrice2,
+            salePrice3: parent.salePrice3,
+            minSalePrice: parent.minSalePrice,
+            supplierId: parent.supplierId,
+            supplierName: parent.supplierName,
+            manufacturingDate: parent.manufacturingDate,
+            expiryDate: parent.expiryDate,
+            qualityStatus: parent.qualityStatus || 'Passed',
+            isActive: true,
+          }],
+          session ? { session } : undefined
+        );
+        cutBatch = created;
+      }
+
+      const cutNumber = `CUT-${parent.batchNo}`;
+      await BatchLog.create(
+        [
+          {
+            businessId,
+            batchId: parent._id,
+            productId: parent.productId,
+            action: 'STOCK_OUT',
+            quantityChanged: -cutQty,
+            currentStock: updatedParent?.currentStock ?? 0,
+            documentType: 'Adjustment',
+            documentNumber: cutNumber,
+            userId: req.user!.userId,
+            notes: notes || `Cut/transferred ${cutQty} ${unit} to ${desiredCutNo} @ ₹${inheritedRate}`,
+          },
+          {
+            businessId,
+            batchId: cutBatch!._id,
+            productId: parent.productId,
+            action: 'STOCK_IN',
+            quantityChanged: cutQty,
+            currentStock: cutBatch!.currentStock,
+            documentType: 'Adjustment',
+            documentNumber: cutNumber,
+            userId: req.user!.userId,
+            notes: notes || `Cut/received ${cutQty} ${unit} from ${parent.batchNo} @ ₹${inheritedRate}`,
+          },
+        ],
+        session ? { session } : undefined
+      );
+
+      return { parentBatch: updatedParent, cutBatch };
+    });
+
+    res.status(201).json({ message: 'Batch cut/transferred cleanly with preserved cost rate', ...result });
+  } catch (e: any) {
+    const code = e instanceof InventoryValidationError ? e.statusCode : 500;
+    res.status(code).json({ message: e.message });
   }
 };
 
@@ -656,17 +1015,26 @@ export const bulkImportInventory = async (req: AuthRequest, res: Response): Prom
           lowLevelLimit: parseFloat(row['Low Level Limit'] || row.lowLevelLimit || '0') || 0,
         };
 
-        const batchNo = (row['Batch No'] || row.batchNo || row['Batch Number'] || '').trim();
+        const rawOpening = parseFloat(row['Stock'] || row.openingStock || '0') || 0;
         const batchStock = parseFloat(row['Batch Stock'] || row.batchStock || '0') || 0;
+        if (rawOpening < 0 || batchStock < 0) {
+          errors.push(`Skipped row (${name}): Opening or batch stock cannot be negative`);
+          continue;
+        }
+        const batchNoRaw = (row['Batch No'] || row.batchNo || row['Batch Number'] || '').trim();
+        const isTracked = String(row['Enable Tracking'] || row.enableTracking || '').toLowerCase() === 'true' || Boolean(product?.enableTracking);
+        const batchNo = (batchNoRaw && batchNoRaw !== '-')
+          ? batchNoRaw
+          : (isTracked && batchStock > 0 && product?._id ? await generateAutoBatchCode(businessId, product._id) : '');
         const hasValidBatch = batchNo.length > 0;
 
         if (!product) {
-          // Create new product
-          const openingStock = hasValidBatch ? 0 : (parseFloat(row['Stock'] || row.openingStock || '0') || 0);
+          const openingStock = hasValidBatch ? 0 : rawOpening;
           const newProduct = await Product.create({
             ...productData,
             businessId,
             type: 'product',
+            enableTracking: isTracked,
             openingStock,
             currentStock: openingStock,
             isActive: true,
@@ -674,24 +1042,26 @@ export const bulkImportInventory = async (req: AuthRequest, res: Response): Prom
           product = newProduct;
           createdProducts++;
         } else {
-          // Update existing product fields (except stock — handled via batches or separately)
           await Product.findByIdAndUpdate(product._id, productData);
           updatedProducts++;
         }
 
         // --- Handle batch ---
-        if (hasValidBatch) {
+        if (hasValidBatch || (isTracked && batchStock > 0)) {
+          const finalBatchNo = hasValidBatch ? batchNo : await generateAutoBatchCode(businessId, product._id);
           const bShadeNo = (row['Shade / Dye Lot No'] || row['Shade / Dye Lot No.'] || row.shadeNo || '').trim();
           const bDesignNo = (row['Design No'] || row['Design No.'] || row['Design No. (D.No.)'] || row.designNo || '').trim();
           const bShadeCode = (row['Colour / Shade Code'] || row['Shade Code'] || row.shadeCode || '').trim();
           const bRack = (row['Rack'] || row.rack || '').trim();
           const bLocation = (row['Batch Location'] || row['Location'] || row.location || '').trim();
+          const bPurchaseRate = Math.max(0, parseFloat(row['Batch Purchase Rate'] || row['Purchase Price'] || row.purchasePrice || String(productData.purchasePrice || 0)) || 0);
 
           const batchUpdate: any = {
             $set: {
+              purchaseRate: bPurchaseRate,
               salePrice: parseFloat(row['Batch Sale Price'] || row['Selling Price'] || row.sellingPrice || '0') || 0,
               mrp: parseFloat(row['Batch MRP'] || row['MRP'] || row.mrp || '0') || 0,
-              ...(bShadeNo ? { shadeNo: bShadeNo } : {}),
+              shadeNo: bShadeNo,
               ...(bDesignNo ? { designNo: bDesignNo } : {}),
               ...(bShadeCode ? { shadeCode: bShadeCode } : {}),
               ...(bRack ? { rack: bRack } : {}),
@@ -704,7 +1074,10 @@ export const bulkImportInventory = async (req: AuthRequest, res: Response): Prom
           if (mfgDate) batchUpdate.$set.manufacturingDate = new Date(mfgDate);
           if (expDate) batchUpdate.$set.expiryDate = new Date(expDate);
 
-          const existingBatch = await Batch.findOne({ businessId, productId: product._id, batchNo });
+          let existingBatch = await Batch.findOne({ businessId, productId: product._id, batchNo: finalBatchNo, shadeNo: bShadeNo });
+          if (!existingBatch) {
+            existingBatch = await Batch.findOne({ businessId, productId: product._id, batchNo: finalBatchNo });
+          }
           if (existingBatch) {
             const diff = batchStock - existingBatch.currentStock;
             if (diff !== 0) batchUpdate.$inc = { currentStock: diff };
@@ -717,8 +1090,10 @@ export const bulkImportInventory = async (req: AuthRequest, res: Response): Prom
             await Batch.create({
               businessId,
               productId: product._id,
-              batchNo,
+              batchNo: finalBatchNo,
               currentStock: batchStock,
+              originalQty: batchStock,
+              purchaseRate: bPurchaseRate,
               salePrice: parseFloat(row['Batch Sale Price'] || row['Selling Price'] || row.sellingPrice || '0') || 0,
               mrp: parseFloat(row['Batch MRP'] || row['MRP'] || row.mrp || '0') || 0,
               shadeNo: bShadeNo,

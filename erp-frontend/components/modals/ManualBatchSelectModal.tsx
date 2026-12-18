@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { convertQuantity, getConversionRate } from '../../lib/unitConversion';
 
 interface BatchInfo {
+  _id?: string;
   batchNo: string;
   mrp: number;
   salePrice: number;
@@ -22,6 +23,7 @@ interface BatchInfo {
 }
 
 interface SelectedBatch {
+  batchId?: string;
   batchNo: string;
   quantity: number; // In selected unit
   mrp: number;
@@ -117,6 +119,7 @@ export default function ManualBatchSelectModal({
         }
         const tier = tierSelections[batch.batchNo] || defaultPriceTier;
         result.push({
+          batchId: batch._id,
           batchNo: batch.batchNo,
           quantity: qty,
           mrp: batch.mrp,
@@ -130,7 +133,8 @@ export default function ManualBatchSelectModal({
     onConfirm(result);
   };
 
-  const totalStock = availableBatches.reduce((a, b) => a + getAvailableStockInSelectedUnit(b), 0);
+  const positiveBatches = availableBatches.filter(b => getAvailableStockInSelectedUnit(b) > 0.0001);
+  const totalStock = positiveBatches.reduce((a, b) => a + getAvailableStockInSelectedUnit(b), 0);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
@@ -160,9 +164,9 @@ export default function ManualBatchSelectModal({
             </div>
           </div>
 
-          {(!availableBatches || availableBatches.length === 0) ? (
+          {(!positiveBatches || positiveBatches.length === 0) ? (
             <div className="text-center py-8 text-slate-500">
-              No available batches found in stock for this item.
+              No available batches with positive stock found for this item.
             </div>
           ) : (
             <table className="w-full text-left border-collapse border border-slate-200">
@@ -181,7 +185,7 @@ export default function ManualBatchSelectModal({
                 </tr>
               </thead>
               <tbody>
-                {availableBatches.map((b) => {
+                {positiveBatches.map((b) => {
                   const entered = selections[b.batchNo] || 0;
                   const maxStockInSelectedUnit = getAvailableStockInSelectedUnit(b);
                   const isOver = entered > maxStockInSelectedUnit;

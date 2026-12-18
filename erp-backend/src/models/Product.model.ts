@@ -78,7 +78,7 @@ const ProductSchema = new Schema<IProduct>(
     minSalePrice: { type: Number, default: 0 },
     mrp: { type: Number },
     conversionRate: { type: Number, default: 1 },
-    openingStock: { type: Number, default: 0 },
+    openingStock: { type: Number, default: 0, min: [0, 'Opening stock cannot be negative'] },
     openingStockValue: { type: Number, default: 0 },
     currentStock: { type: Number, default: 0 },
     reorderLevel: { type: Number, default: 5 },

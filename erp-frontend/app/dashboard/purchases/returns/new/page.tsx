@@ -8,11 +8,12 @@ import { ChevronDown, Loader2, Plus, ArrowRight, X, Edit, Trash2, Search, Save, 
 import toast from 'react-hot-toast';
 import QuickAddItemModal from '../../../../../components/modals/QuickAddItemModal';
 import QuickAddSupplierModal from '../../../../../components/modals/QuickAddSupplierModal';
+import InlineBatchSelect from '../../../../../components/shared/InlineBatchSelect';
 
 interface Supplier { _id: string; name: string; mobile?: string; gstin?: string; address?: string; }
-interface Product { _id: string; name: string; purchaseReturnPrice: number; gstRate: number; hsnCode?: string; unit: string; mrp?: number;  description?: string; printDescription?: boolean; }
+interface Product { _id: string; name: string; purchaseReturnPrice: number; gstRate: number; hsnCode?: string; unit: string; mrp?: number;  description?: string; printDescription?: boolean; batches?: any[]; availableBatches?: any[]; enableTracking?: boolean; }
 interface LineItem { 
-  productId?: string; productName: string; hsnCode: string; batchNo: string; tag: string; description: string;
+  productId?: string; productName: string; hsnCode: string; batchId?: string; batchNo: string; tag: string; description: string;
   quantity: number; unit: string; rate: number; mrp: number; discount: number; discountAmount?: number; discountType?: 'percentage' | 'amount'; gstRate: number; cess: number;
   taxableAmount: number; cgst: number; sgst: number; igst: number; totalAmount: number; 
 }
@@ -221,6 +222,8 @@ export default function NewpurchaseReturnPage() {
       productId: p._id,
       productName: p.name,
       hsnCode: p.hsnCode || '',
+      batchId: undefined,
+      batchNo: '',
       rate: p.purchaseReturnPrice,
       mrp: p.mrp || p.purchaseReturnPrice,
       gstRate: p.gstRate,
@@ -266,6 +269,12 @@ export default function NewpurchaseReturnPage() {
 
   const addItem = () => {
     if (!itemInput.productName) { toast.error('Select an item first'); return; }
+    const prod = products.find(p => p._id === itemInput.productId);
+    const prodBatches = prod?.availableBatches || prod?.batches || [];
+    if ((prod?.enableTracking || prodBatches.length > 0) && !itemInput.batchNo) {
+      toast.error('Please select an active Batch No. from the dropdown');
+      return;
+    }
     const newItem = calculateItem(itemInput);
     setLineItems([...lineItems, newItem]);
     setItemInput({
@@ -479,12 +488,26 @@ export default function NewpurchaseReturnPage() {
             <div className="grid grid-cols-[1fr_2fr_0.8fr_0.8fr_1fr_0.8fr_0.8fr_0.8fr_1fr_auto] gap-2 items-end">
               <div>
                 <label className="erp-label block mb-1">Batch No.</label>
-                <input list="batch-list" value={itemInput.batchNo} onChange={e => setItemInput({...itemInput, batchNo: e.target.value})} className="erp-input w-full" placeholder="||||||" />
-                <datalist id="batch-list">
-                  {itemInput.productId && products.find(p => p._id === itemInput.productId)?.batches?.map((b: any) => (
-                    <option key={b.batchNo} value={b.batchNo}>{b.batchNo} (Qty: {parseFloat((b.currentStock || 0).toFixed(2))})</option>
-                  ))}
-                </datalist>
+                {itemInput.productId ? (() => {
+                  const prod = products.find(p => p._id === itemInput.productId);
+                  const avail = prod?.availableBatches || prod?.batches || [];
+                  return (
+                    <InlineBatchSelect
+                      availableBatches={avail}
+                      selectedBatchNo={itemInput.batchNo}
+                      unit={itemInput.unit}
+                      item={prod}
+                      placeholder="-- Select Batch --"
+                      onChange={(bNo, bObj) => setItemInput(prev => ({
+                        ...prev,
+                        batchId: bObj?._id || undefined,
+                        batchNo: bNo,
+                      }))}
+                    />
+                  );
+                })() : (
+                  <input disabled value="" className="erp-input w-full bg-slate-100 text-slate-400" placeholder="Select item first" />
+                )}
               </div>
               <div>
                 <div className="flex justify-between items-center mb-1">

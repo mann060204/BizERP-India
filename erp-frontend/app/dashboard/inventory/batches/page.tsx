@@ -2,10 +2,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import Topbar from '../../../../components/layout/Topbar';
 import { inventoryApi, productsApi } from '../../../../lib/erp-api';
-import { Search, Loader2, Package, Calendar, Hash, DollarSign, Edit2, X, Save, Tag, Trash2, AlertTriangle } from 'lucide-react';
+import { Search, Loader2, Package, Calendar, Hash, DollarSign, Edit2, X, Save, Tag, Trash2, AlertTriangle, Scissors } from 'lucide-react';
 import toast from 'react-hot-toast';
 
-interface Product { _id: string; name: string; sku?: string; unit: string; designNo?: string; shadeCode?: string; location?: string; sellingPrice?: number; sellingPrice2?: number; sellingPrice3?: number; mrp?: number; }
+interface Product { _id: string; name: string; sku?: string; unit: string; designNo?: string; shadeCode?: string; location?: string; purchasePrice?: number; sellingPrice?: number; sellingPrice2?: number; sellingPrice3?: number; mrp?: number; }
 interface BatchItem {
   _id: string;
   productId: any;
@@ -15,6 +15,7 @@ interface BatchItem {
   shadeCode?: string;
   rack?: string;
   currentStock: number;
+  purchaseRate?: number;
   salePrice: number;
   salePrice2?: number;
   salePrice3?: number;
@@ -36,6 +37,7 @@ const emptyAddForm = {
   rack: '',
   location: '',
   quantity: 1,
+  purchaseRate: 0,
   salePrice: 0,
   salePrice2: 0,
   salePrice3: 0,
@@ -69,6 +71,7 @@ export default function BatchNumbersPage() {
     designNo: '',
     shadeCode: '',
     rack: '',
+    purchaseRate: 0,
     salePrice: 0,
     salePrice2: 0,
     salePrice3: 0,
@@ -79,6 +82,12 @@ export default function BatchNumbersPage() {
     expiryDate: '',
   });
   const [editSaving, setEditSaving] = useState(false);
+
+  // ─── Cut / Split Batch Modal ────────────────────────────────────
+  const [showCutModal, setShowCutModal] = useState(false);
+  const [cuttingBatch, setCuttingBatch] = useState<BatchItem | null>(null);
+  const [cutForm, setCutForm] = useState({ cutQty: 0, cutBatchNo: '', rack: 'CUT', location: '', shadeNo: '', notes: '' });
+  const [cutSaving, setCutSaving] = useState(false);
 
   // ─── Delete Confirm ─────────────────────────────────────────────
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -122,6 +131,7 @@ export default function BatchNumbersPage() {
       designNo: p.designNo || '',
       shadeCode: p.shadeCode || '',
       location: p.location || '',
+      purchaseRate: p.purchasePrice || 0,
       salePrice: p.sellingPrice || 0,
       salePrice2: p.sellingPrice2 || 0,
       salePrice3: p.sellingPrice3 || 0,
@@ -135,6 +145,7 @@ export default function BatchNumbersPage() {
   const handleSave = async () => {
     if (!form.productId) { toast.error('Please select a product'); return; }
     if (!form.batchNo.trim()) { toast.error('Batch No. is required'); return; }
+    if (form.quantity < 0) { toast.error('Quantity cannot be negative'); return; }
     setSaving(true);
     try {
       await inventoryApi.saveBatch(form);
@@ -156,6 +167,7 @@ export default function BatchNumbersPage() {
       designNo: b.designNo || b.productId?.designNo || '',
       shadeCode: b.shadeCode || b.productId?.shadeCode || '',
       rack: b.rack || '',
+      purchaseRate: b.purchaseRate ?? b.productId?.purchasePrice ?? 0,
       salePrice: b.salePrice || 0,
       salePrice2: b.salePrice2 || 0,
       salePrice3: b.salePrice3 || 0,
@@ -181,6 +193,55 @@ export default function BatchNumbersPage() {
     } catch (e: any) {
       toast.error(e.response?.data?.message || 'Failed to update batch');
     } finally { setEditSaving(false); }
+  };
+
+  // ─── Open Cut / Split Modal ─────────────────────────────────────
+  const openCutModal = (b: BatchItem) => {
+    setCuttingBatch(b);
+    setCutForm({
+      cutQty: 0,
+      cutBatchNo: `${b.batchNo}-CUT`,
+      rack: 'CUT',
+      location: b.location || b.productId?.location || '',
+      shadeNo: b.shadeNo || '',
+      notes: '',
+    });
+    setShowCutModal(true);
+  };
+
+  const handleCutSave = async () => {
+    if (!cuttingBatch) return;
+    if (!cutForm.cutQty || cutForm.cutQty <= 0) {
+      toast.error('Enter a valid cut quantity > 0');
+      return;
+    }
+    if (cutForm.cutQty > (cuttingBatch.currentStock || 0) + 1e-6) {
+      toast.error(`Insufficient stock in selected batch (Available: ${parseFloat((cuttingBatch.currentStock || 0).toFixed(2))} ${cuttingBatch.productId?.unit || 'Meter'})`);
+      return;
+    }
+    if (!cutForm.cutBatchNo.trim()) {
+      toast.error('Enter a target CUT Batch No.');
+      return;
+    }
+    setCutSaving(true);
+    try {
+      await inventoryApi.cutBatch(cuttingBatch._id, {
+        cutQty: cutForm.cutQty,
+        cutBatchNo: cutForm.cutBatchNo.trim(),
+        rack: cutForm.rack.trim() || 'CUT',
+        location: cutForm.location.trim() || undefined,
+        shadeNo: cutForm.shadeNo.trim(),
+        notes: cutForm.notes.trim() || undefined,
+      });
+      toast.success(`Transferred ${cutForm.cutQty} to CUT batch "${cutForm.cutBatchNo.trim()}" preserving rate ₹${(cuttingBatch.purchaseRate ?? cuttingBatch.productId?.purchasePrice ?? 0).toFixed(2)}`);
+      setShowCutModal(false);
+      setCuttingBatch(null);
+      fetchBatches();
+    } catch (e: any) {
+      toast.error(e.response?.data?.message || 'Failed to split batch');
+    } finally {
+      setCutSaving(false);
+    }
   };
 
   // ─── Delete Batch ───────────────────────────────────────────────
@@ -275,8 +336,8 @@ export default function BatchNumbersPage() {
               </div>
             </div>
 
-            {/* Row 2: Rack, Location, Qty, Price, Dates, Save */}
-            <div className="grid grid-cols-1 md:grid-cols-7 gap-3 items-end">
+            {/* Row 2: Rack, Location, Qty, Cost Rate, Sale Price, Dates, Save */}
+            <div className="grid grid-cols-1 md:grid-cols-8 gap-3 items-end">
               {/* Rack */}
               <div>
                 <label className="block text-xs font-medium text-slate-500 mb-1">Rack</label>
@@ -296,8 +357,18 @@ export default function BatchNumbersPage() {
               {/* Quantity */}
               <div>
                 <label className="block text-xs font-medium text-slate-500 mb-1">Quantity</label>
-                <input type="number" value={form.quantity} onChange={e => setForm({ ...form, quantity: parseFloat(e.target.value) || 0 })} min="0" step="0.001"
+                <input type="number" value={form.quantity} onChange={e => setForm({ ...form, quantity: Math.max(0, parseFloat(e.target.value) || 0) })} min="0" step="0.001"
                   className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition" />
+              </div>
+
+              {/* Unit Cost Rate */}
+              <div>
+                <label className="block text-xs font-medium text-slate-500 mb-1">Purchase Rate</label>
+                <div className="relative">
+                  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input type="number" value={form.purchaseRate} onChange={e => setForm({ ...form, purchaseRate: Math.max(0, parseFloat(e.target.value) || 0) })} min="0" step="0.01"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition" />
+                </div>
               </div>
 
               {/* Sale Price */}
@@ -305,7 +376,7 @@ export default function BatchNumbersPage() {
                 <label className="block text-xs font-medium text-slate-500 mb-1">Sale Price</label>
                 <div className="relative">
                   <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                  <input type="number" value={form.salePrice} onChange={e => setForm({ ...form, salePrice: parseFloat(e.target.value) || 0 })} min="0" step="0.001"
+                  <input type="number" value={form.salePrice} onChange={e => setForm({ ...form, salePrice: Math.max(0, parseFloat(e.target.value) || 0) })} min="0" step="0.001"
                     className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition" />
                 </div>
               </div>
@@ -364,7 +435,7 @@ export default function BatchNumbersPage() {
                       <th className="w-[48px] min-w-[48px] text-left px-3 py-3 text-slate-500 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 md:left-0 z-30 bg-slate-50">#</th>
                       <th className="w-[190px] min-w-[190px] text-left px-4 py-3 text-slate-500 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 md:left-[48px] z-30 bg-slate-50">Item Name</th>
                       <th className="w-[155px] min-w-[155px] text-left px-4 py-3 text-slate-500 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 md:left-[238px] z-30 bg-slate-50 md:shadow-[3px_0_6px_-2px_rgba(15,23,42,0.08)]">Batch No.</th>
-                      {['Shade / Dye Lot No.', 'Design No.', 'Colour / Shade Code', 'Rack / Location', 'Stock', 'Sale Price', 'MRP', 'Mfg Date', 'Expiry Date', 'Added On'].map(h => (
+                      {['Shade / Dye Lot No.', 'Design No.', 'Colour / Shade Code', 'Rack / Location', 'Stock', 'Unit Cost', 'Sale Price', 'MRP', 'Mfg Date', 'Expiry Date', 'Added On'].map(h => (
                         <th key={h} className="text-left px-4 py-3 text-slate-500 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 z-20 bg-slate-50">{h}</th>
                       ))}
                       <th className="text-left px-4 py-3 text-slate-500 font-medium text-xs uppercase tracking-wider whitespace-nowrap sticky top-0 md:right-0 z-30 bg-slate-50 border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">Actions</th>
@@ -387,18 +458,18 @@ export default function BatchNumbersPage() {
                           <td className="px-4 py-3 text-slate-700 text-xs whitespace-nowrap">{b.designNo || b.productId?.designNo || '—'}</td>
                           <td className="px-4 py-3 text-slate-700 text-xs whitespace-nowrap">{b.shadeCode || b.productId?.shadeCode || '—'}</td>
                           <td className="px-4 py-3 text-slate-700 text-xs whitespace-nowrap">
-                            {b.rack || locVal ? (
-                              <div className="leading-tight">
-                                {b.rack && <div className="font-medium text-slate-800">{b.rack}</div>}
-                                {locVal && <div className="text-[11px] text-slate-500">{locVal}</div>}
-                              </div>
+                            {b.rack?.toUpperCase() === 'CUT' || locVal?.toUpperCase() === 'CUT' ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">CUT</span>
+                            ) : (b.rack || locVal) ? (
+                              <span>{[b.rack, locVal].filter(Boolean).join(' / ')}</span>
                             ) : '—'}
                           </td>
-                          <td className={`px-4 py-3 font-semibold whitespace-nowrap ${b.currentStock <= 0 ? 'text-red-500' : 'text-slate-900'}`}>
-                            {parseFloat((b.currentStock || 0).toFixed(2))} {b.productId?.unit || ''}
+                          <td className={`px-4 py-3 font-semibold whitespace-nowrap text-right ${b.currentStock < 0 ? 'text-[#DC2626]' : 'text-slate-900'}`}>
+                            {Number(b.currentStock || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {b.productId?.unit === 'Meter' ? 'm' : (b.productId?.unit || '')}
                           </td>
-                          <td className="px-4 py-3 text-slate-700 whitespace-nowrap">₹{(b.salePrice || 0).toFixed(2)}</td>
-                          <td className="px-4 py-3 text-slate-700 whitespace-nowrap">₹{(b.mrp || 0).toFixed(2)}</td>
+                          <td className="px-4 py-3 text-slate-700 whitespace-nowrap text-right font-medium">₹{Number(b.purchaseRate ?? b.productId?.purchasePrice ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                          <td className="px-4 py-3 text-slate-700 whitespace-nowrap text-right">₹{Number(b.salePrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                          <td className="px-4 py-3 text-slate-700 whitespace-nowrap text-right">₹{Number(b.mrp || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                           <td className="px-4 py-3 text-slate-600 text-xs whitespace-nowrap">
                             {b.manufacturingDate ? new Date(b.manufacturingDate).toLocaleDateString('en-IN') : '—'}
                           </td>
@@ -415,6 +486,13 @@ export default function BatchNumbersPage() {
                           </td>
                           <td className="px-4 py-3 whitespace-nowrap md:sticky md:right-0 z-10 bg-white group-hover:bg-blue-50 border-l border-slate-200 md:shadow-[-3px_0_6px_-2px_rgba(15,23,42,0.06)]">
                             <div className="flex items-center gap-2 opacity-80 group-hover:opacity-100 transition-opacity">
+                              <button
+                                onClick={() => openCutModal(b)}
+                                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-200 text-amber-700 hover:bg-amber-50 hover:border-amber-400 transition text-xs font-semibold"
+                                title="Split / transfer qty to CUT piece preserving unit cost"
+                              >
+                                <Scissors className="w-3.5 h-3.5" /> Cut
+                              </button>
                               <button
                                 onClick={() => openEdit(b)}
                                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 text-blue-600 hover:bg-blue-50 hover:border-blue-400 transition text-xs font-semibold"
@@ -487,8 +565,22 @@ export default function BatchNumbersPage() {
                 </div>
               </div>
 
-              {/* Sale Price + MRP */}
-              <div className="grid grid-cols-2 gap-4">
+              {/* Unit Cost + Sale Price + MRP */}
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Unit Cost (₹)</label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-medium">₹</span>
+                    <input
+                      type="number"
+                      value={editForm.purchaseRate === 0 ? '' : editForm.purchaseRate}
+                      onChange={e => setEditForm({ ...editForm, purchaseRate: Math.max(0, parseFloat(e.target.value) || 0) })}
+                      min="0" step="0.01"
+                      className="w-full pl-7 pr-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-900 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition"
+                      placeholder="0.00"
+                    />
+                  </div>
+                </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Sale Price - 1 (₹)</label>
                   <div className="relative">
@@ -665,6 +757,86 @@ export default function BatchNumbersPage() {
               >
                 {editSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                 Save Changes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── CUT / SPLIT BATCH MODAL ────────────────────────────────── */}
+      {showCutModal && cuttingBatch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md shadow-2xl">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-gradient-to-r from-amber-50 to-orange-50 rounded-t-2xl">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center">
+                  <Scissors className="w-5 h-5 text-amber-700" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-base">Cut / Split Batch</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">{cuttingBatch.productId?.name} • {cuttingBatch.batchNo}</p>
+                </div>
+              </div>
+              <button onClick={() => setShowCutModal(false)} className="p-2 rounded-xl hover:bg-amber-100 text-slate-500">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="px-6 py-2.5 bg-slate-50 border-b border-slate-100 text-xs text-slate-600 flex justify-between">
+              <span>Available: <strong>{Number(cuttingBatch.currentStock || 0).toFixed(2)} {cuttingBatch.productId?.unit || 'Meter'}</strong></span>
+              <span>Inherited Cost Rate: <strong>₹{Number(cuttingBatch.purchaseRate ?? cuttingBatch.productId?.purchasePrice ?? 0).toFixed(2)}</strong></span>
+            </div>
+            <div className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Quantity to Cut *</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={cutForm.cutQty || ''}
+                  onChange={e => setCutForm({ ...cutForm, cutQty: Math.max(0, parseFloat(e.target.value) || 0) })}
+                  className="w-full px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-sm"
+                  placeholder="Enter meter / qty to split into CUT batch"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Target CUT Batch No. *</label>
+                <input
+                  type="text"
+                  value={cutForm.cutBatchNo}
+                  onChange={e => setCutForm({ ...cutForm, cutBatchNo: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-sm font-mono"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Rack Tag</label>
+                  <input
+                    type="text"
+                    value={cutForm.rack}
+                    onChange={e => setCutForm({ ...cutForm, rack: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Location</label>
+                  <input
+                    type="text"
+                    value={cutForm.location}
+                    onChange={e => setCutForm({ ...cutForm, location: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-sm"
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="flex gap-3 px-6 py-4 border-t border-slate-200 bg-slate-50 rounded-b-2xl">
+              <button onClick={() => setShowCutModal(false)} className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm font-medium">Cancel</button>
+              <button
+                onClick={handleCutSave}
+                disabled={cutSaving}
+                className="flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
+              >
+                {cutSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Scissors className="w-4 h-4" />}
+                Create CUT Batch
               </button>
             </div>
           </div>

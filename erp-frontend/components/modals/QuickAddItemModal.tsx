@@ -407,6 +407,11 @@ export default function QuickAddItemModal({
       for (const f of numFields) {
         payload[f] = parseFloat(payload[f]) || 0;
       }
+      if (payload.openingStock < 0) {
+        toast.error('Opening stock cannot be negative');
+        setSaving(false);
+        return;
+      }
       payload.gstRate =
         form.gstRate === '' || form.gstRate === undefined || form.gstRate === null
           ? 0

@@ -75,6 +75,7 @@ export interface IBusiness extends Document {
   }>;
   enableManufacturing: boolean;
   enableActualQty: boolean;
+  allowNegativeStock?: boolean;
   cashInHand: number;
   defaultInvoiceTaxType?: 'GST' | 'NON-GST' | 'ASK';
   defaultQuotationTaxType?: 'GST' | 'NON-GST' | 'ASK';
@@ -213,6 +214,7 @@ const BusinessSchema = new Schema<IBusiness>(
     },
     enableManufacturing: { type: Boolean, default: false },
     enableActualQty: { type: Boolean, default: false },
+    allowNegativeStock: { type: Boolean, default: false },
     cashInHand: { type: Number, default: 0 },
     isLocked: { type: Boolean, default: false }
   },

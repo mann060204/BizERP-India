@@ -6,6 +6,7 @@ const LineItemSchema = new Schema<ILineItem>({
   productId: { type: Schema.Types.ObjectId, ref: 'Product' },
   productName: { type: String, required: true },
   hsnCode: String,
+  batchId: { type: Schema.Types.ObjectId, ref: 'Batch' },
   batchNo: String,
   tag: String,
   description: String,

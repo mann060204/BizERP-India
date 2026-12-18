@@ -6,7 +6,7 @@ export interface ILineItem {
   printName?: string;
   hsnCode?: string;
   batchNo?: string;
-  batches?: { batchNo: string; quantity: number }[];
+  batches?: { batchId?: mongoose.Types.ObjectId; batchNo: string; quantity: number }[];
   tag?: string;
   description?: string;
   quantity: number;       // qty AS BILLED (in enteredUnit) — shown on invoice face
@@ -98,6 +98,7 @@ const LineItemSchema = new Schema<ILineItem>({
   hsnCode: String,
   batchNo: String,
   batches: [{
+    batchId: { type: Schema.Types.ObjectId, ref: 'Batch' },
     batchNo: { type: String, required: true },
     quantity: { type: Number, required: true }
   }],

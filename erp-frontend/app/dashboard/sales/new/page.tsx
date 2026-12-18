@@ -27,7 +27,8 @@ interface LineItem {
   taxableAmount: number; cgst: number; sgst: number; igst: number; totalAmount: number; 
   primaryUnit?: string; secondaryUnit?: string; primaryRate?: number; sellingPrice2?: number; sellingPrice3?: number; secSalePrice?: number; conversionRate?: number;
   selectedBaseRate?: number;
-  batches?: { batchNo: string; quantity: number }[];
+  batchId?: string;
+  batches?: { batchId?: string; batchNo: string; quantity: number }[];
 }
 
 const PAYMENT_MODES = ['Cash', 'UPI', 'NEFT', 'RTGS', 'Cheque', 'Credit'];
@@ -486,7 +487,7 @@ export default function NewInvoicePage() {
       ...itemInput,
       batches: (itemInput.batches && itemInput.batches.length > 1)
         ? itemInput.batches
-        : (itemInput.batchNo ? [{ batchNo: itemInput.batchNo, quantity: effectiveSingleBatchQty }] : []),
+        : (itemInput.batchNo ? [{ batchId: itemInput.batchId, batchNo: itemInput.batchNo, quantity: effectiveSingleBatchQty }] : []),
       enteredUnit,
       convertedQty,
       conversionRateUsed,
@@ -601,9 +602,10 @@ export default function NewInvoicePage() {
 
       return {
         ...prev,
+        batchId: batchObj?._id || undefined,
         batchNo,
         actualQty: nextActualQty,
-        batches: batchNo ? [{ batchNo, quantity: nextActualQty }] : [],
+        batches: batchNo ? [{ batchId: batchObj?._id, batchNo, quantity: nextActualQty }] : [],
         rate: nextRate,
         mrp: nextMrp,
         primaryRate: nextPrimaryRate,

@@ -6,6 +6,14 @@ import Product from '../models/Product.model';
 import BOM from '../models/BOM.model';
 import Batch from '../models/Batch.model';
 import { convertToMainUnit, getEffectiveConversionRate } from '../utils/conversionUtils';
+import {
+  InventoryValidationError,
+  atomicAdjustBatchStock,
+  atomicAdjustProductStock,
+  formatInsufficientBatchError,
+  isNegativeStockAllowed,
+  resolveStrictExistingBatch,
+} from '../utils/inventorySafety';
 
 const generateMONumber = async (businessId: any, prefix = 'MFG') => {
   const count = await ManufacturingOrder.countDocuments({ businessId });
@@ -152,6 +160,17 @@ export const createDraftProduction = async (req: AuthRequest, res: Response): Pr
         ? (prod?.secondaryUnit || comp.unit)
         : (prod?.unit || comp.unit);
       const scaledQty = comp.quantity * batchMultiplier;
+      const rmBatchSel = rawMaterialBatches?.[String(comp.productId)];
+      let resolvedBatchId: any = undefined;
+      let resolvedBatchNo: string | undefined = undefined;
+      if (rmBatchSel) {
+        if (typeof rmBatchSel === 'object') {
+          resolvedBatchId = rmBatchSel.batchId || undefined;
+          resolvedBatchNo = rmBatchSel.batchNo ? String(rmBatchSel.batchNo).trim() : undefined;
+        } else {
+          resolvedBatchNo = String(rmBatchSel).trim() || undefined;
+        }
+      }
       return {
         productId: comp.productId,
         productName: comp.productName,
@@ -160,7 +179,8 @@ export const createDraftProduction = async (req: AuthRequest, res: Response): Pr
         unit: prod?.unit || comp.unit,   // always store Main Unit here
         costPerUnit: comp.costPerUnit,
         totalCost: scaledQty * comp.costPerUnit,
-        batchNo: rawMaterialBatches?.[String(comp.productId)] || undefined,
+        batchId: resolvedBatchId,
+        batchNo: resolvedBatchNo,
         enteredUnit,                     // unit label used in BOM entry
         // convertedQty populated at confirm time; null until then
         conversionRateUsed: prod?.conversionRate ?? undefined,
@@ -224,8 +244,19 @@ export const confirmProduction = async (req: AuthRequest, res: Response): Promis
     const batchSize = bom.outputQuantity && bom.outputQuantity > 0 ? bom.outputQuantity : 1;
     const batchMultiplier = qty / batchSize;
 
-    // Step 1: VALIDATE all RM stock before any changes (with dual-unit conversion)
-    const shortages: { productName: string; required: number; requiredInMainUnit: number; available: number; short: number }[] = [];
+    const allowNegative = await isNegativeStockAllowed(businessId, session);
+    const existingRmBatchMap = new Map<string, { batchId?: any; batchNo?: string }>();
+    for (const existingRm of mo.rawMaterials || []) {
+      if (existingRm.batchId || existingRm.batchNo) {
+        existingRmBatchMap.set(String(existingRm.productId), {
+          batchId: (existingRm as any).batchId,
+          batchNo: existingRm.batchNo,
+        });
+      }
+    }
+
+    // Step 1: VALIDATE all RM stock & selected batch stock before any changes (with dual-unit conversion)
+    const shortages: { productName: string; required: number; requiredInMainUnit: number; available: number; short: number; message?: string }[] = [];
     for (const comp of bom.components) {
       const prod = await Product.findOne({ _id: comp.productId, businessId }).session(session);
       const rawRequired = comp.quantity * batchMultiplier;
@@ -245,32 +276,62 @@ export const confirmProduction = async (req: AuthRequest, res: Response): Promis
         res.status(400).json({ message: convErr.message }); return;
       }
 
-      const available = prod?.currentStock ?? 0;
-      if (available < requiredInMainUnit) {
-        shortages.push({ productName: comp.productName, required: rawRequired, requiredInMainUnit, available, short: requiredInMainUnit - available });
+      const rmSel = existingRmBatchMap.get(String(comp.productId));
+      if (rmSel?.batchId || rmSel?.batchNo || prod?.enableTracking) {
+        try {
+          const bDoc = await resolveStrictExistingBatch({
+            businessId,
+            productId: comp.productId,
+            batchId: rmSel?.batchId,
+            batchNo: rmSel?.batchNo,
+            session,
+          });
+          if (!allowNegative && Number(bDoc.currentStock || 0) + 0.0001 < requiredInMainUnit) {
+            shortages.push({
+              productName: comp.productName,
+              required: rawRequired,
+              requiredInMainUnit,
+              available: bDoc.currentStock || 0,
+              short: requiredInMainUnit - (bDoc.currentStock || 0),
+              message: formatInsufficientBatchError(bDoc.currentStock || 0, prod?.unit || 'Meter'),
+            });
+          }
+        } catch (batchErr: any) {
+          await session.abortTransaction();
+          res.status(400).json({ message: batchErr.message });
+          return;
+        }
+      } else if (!allowNegative) {
+        const available = prod?.currentStock ?? 0;
+        if (available + 0.0001 < requiredInMainUnit) {
+          shortages.push({
+            productName: comp.productName,
+            required: rawRequired,
+            requiredInMainUnit,
+            available,
+            short: requiredInMainUnit - available,
+            message: formatInsufficientBatchError(available, prod?.unit || 'Meter'),
+          });
+        }
       }
     }
     if (shortages.length > 0) {
       await session.abortTransaction();
-      res.status(422).json({ message: 'Insufficient stock for some raw materials', shortages });
+      res.status(422).json({
+        message: shortages[0].message || 'Insufficient stock for some raw materials',
+        shortages,
+      });
       return;
     }
 
-    // Step 2: Apply stock changes (deduct in Main Unit)
+    // Step 2: Apply stock changes atomically (deduct in Main Unit)
     const consumedLines = [];
     let totalActualCost = 0;
-
-    const existingRmBatchMap = new Map<string, string>();
-    for (const existingRm of mo.rawMaterials || []) {
-      if (existingRm.batchNo) {
-        existingRmBatchMap.set(String(existingRm.productId), existingRm.batchNo);
-      }
-    }
 
     for (const comp of bom.components) {
       const prod = await Product.findOne({ _id: comp.productId, businessId }).session(session);
       const rawRequired = comp.quantity * batchMultiplier;
-      const selectedRmBatchNo = existingRmBatchMap.get(String(comp.productId));
+      const rmSel = existingRmBatchMap.get(String(comp.productId));
 
       const unitSelected = comp.qtyUnitType === 'SECOND'
         ? (prod?.secondaryUnit || comp.unit)
@@ -283,7 +344,39 @@ export const confirmProduction = async (req: AuthRequest, res: Response): Promis
         convRate = getEffectiveConversionRate(prod);
       }
 
-      const amount = rawRequired * comp.costPerUnit;
+      let resolvedBatchDoc: any = null;
+      if (rmSel?.batchId || rmSel?.batchNo) {
+        resolvedBatchDoc = await resolveStrictExistingBatch({
+          businessId,
+          productId: comp.productId,
+          batchId: rmSel.batchId,
+          batchNo: rmSel.batchNo,
+          session,
+        });
+        await atomicAdjustBatchStock({
+          businessId,
+          productId: comp.productId,
+          batchId: resolvedBatchDoc._id,
+          delta: -mainUnitQty,
+          unit: prod?.unit || 'Meter',
+          allowNegative,
+          session,
+        });
+      }
+
+      await atomicAdjustProductStock({
+        businessId,
+        productId: comp.productId,
+        delta: -mainUnitQty,
+        allowNegative,
+        session,
+      });
+
+      const effectiveUnitCost =
+        resolvedBatchDoc && Number(resolvedBatchDoc.purchaseRate || 0) > 0
+          ? Number(resolvedBatchDoc.purchaseRate)
+          : comp.costPerUnit;
+      const amount = rawRequired * effectiveUnitCost;
       totalActualCost += amount;
       consumedLines.push({
         productId: comp.productId,
@@ -291,29 +384,21 @@ export const confirmProduction = async (req: AuthRequest, res: Response): Promis
         quantityRequired: rawRequired,       // entered qty (for display)
         quantityConsumed: rawRequired,       // entered qty
         unit: comp.unit,
-        costPerUnit: comp.costPerUnit,
+        costPerUnit: effectiveUnitCost,
         totalCost: amount,
-        batchNo: selectedRmBatchNo || undefined,
+        batchId: resolvedBatchDoc?._id,
+        batchNo: resolvedBatchDoc?.batchNo || rmSel?.batchNo || undefined,
         enteredUnit: unitSelected,
         convertedQty: mainUnitQty,           // main unit qty (actual deduction)
         conversionRateUsed: convRate ?? undefined,
       });
-
-      // Deduct in MAIN unit from stock
-      await Product.findByIdAndUpdate(comp.productId, { $inc: { currentStock: -mainUnitQty } }, { session });
-      if (selectedRmBatchNo) {
-        await Batch.findOneAndUpdate(
-          { businessId, productId: comp.productId, batchNo: selectedRmBatchNo },
-          { $inc: { currentStock: -mainUnitQty } },
-          { session }
-        );
-      }
     }
 
     // Add overhead/labor cost scaled by batchMultiplier
     const scaledLabor = (bom.directLaborCost || 0) * batchMultiplier;
     const scaledOverhead = (bom.manufacturingOverhead || 0) * batchMultiplier;
     totalActualCost += scaledLabor + scaledOverhead;
+    const fgCostPerUnit = qty > 0 ? Math.round((totalActualCost / qty) * 100) / 100 : 0;
 
     // Add FG stock
     const fgProd = await Product.findByIdAndUpdate(
@@ -324,17 +409,22 @@ export const confirmProduction = async (req: AuthRequest, res: Response): Promis
 
     // If Finished Good batch metadata was provided, create/increment Batch record
     if (mo.batchNoGenerated && fgProd) {
+      const shadeNoClean = String(mo.batchShadeNo ?? fgProd.shadeCode ?? '').trim();
       await Batch.findOneAndUpdate(
-        { businessId, productId: mo.productId, batchNo: mo.batchNoGenerated },
+        { businessId, productId: mo.productId, batchNo: mo.batchNoGenerated, shadeNo: shadeNoClean },
         {
           $inc: { currentStock: qty },
+          $setOnInsert: {
+            originalQty: qty,
+            shadeNo: shadeNoClean,
+          },
           $set: {
+            purchaseRate: fgCostPerUnit > 0 ? fgCostPerUnit : (fgProd.purchasePrice || 0),
             mrp: fgProd.mrp ?? fgProd.sellingPrice ?? 0,
             salePrice: fgProd.sellingPrice ?? 0,
             salePrice2: fgProd.sellingPrice2 ?? 0,
             salePrice3: fgProd.sellingPrice3 ?? 0,
             minSalePrice: fgProd.minSalePrice ?? 0,
-            shadeNo: mo.batchShadeNo ?? (fgProd.shadeCode || ''),
             designNo: mo.batchDesignNo ?? (fgProd.designNo || ''),
             shadeCode: mo.batchShadeCode ?? (fgProd.shadeCode || ''),
             rack: mo.batchRack ?? '',

@@ -4,6 +4,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import Topbar from '../../../components/layout/Topbar';
+import { useAppSelector } from '../../../hooks/useRedux';
 import { businessApi, dataApi, financialYearApi } from '../../../lib/erp-api';
 import { setCachedBusinessProfile } from '../../../lib/report-export';
 import { useGlobalShortcuts } from '../../../hooks/useKeyboardNav';
@@ -113,6 +114,8 @@ const INPUT_CLS =
 const LABEL_CLS = 'block text-xs font-semibold text-slate-600 mb-1.5';
 
 export default function SettingsPage() {
+  const user = useAppSelector((state) => state.auth?.user);
+  const isAdmin = user?.role === 'admin';
   const [form, setForm] = useState<any>(null);
   const [initialSnapshot, setInitialSnapshot] = useState<string>('');
   const [loading, setLoading] = useState(true);
@@ -222,6 +225,7 @@ export default function SettingsPage() {
         defaultPlaceOfSupply: form.defaultPlaceOfSupply || 'Gujarat',
         enableManufacturing: !!form.enableManufacturing,
         enableActualQty: !!form.enableActualQty,
+        ...(isAdmin ? { allowNegativeStock: !!form.allowNegativeStock } : {}),
       };
       const res = await businessApi.updateProfile(payload);
       const updated = res.data?.business || form;
@@ -1338,6 +1342,34 @@ export default function SettingsPage() {
                     />
                   </button>
                 </label>
+
+                {isAdmin && (
+                  <label className="flex items-center justify-between p-3 rounded-xl border border-rose-200 bg-rose-50/40 hover:bg-rose-50 cursor-pointer transition">
+                    <div>
+                      <span className="text-xs sm:text-sm font-semibold text-slate-800 block">
+                        Allow Negative Stock <span className="ml-1 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">Admin Only</span>
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        OFF by default. When disabled, Stock Out, Sales &amp; Cutting strictly block exceeding available batch stock.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm({ ...form, allowNegativeStock: !form.allowNegativeStock })
+                      }
+                      className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${
+                        form.allowNegativeStock ? 'bg-rose-600' : 'bg-slate-300'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                          form.allowNegativeStock ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </label>
+                )}
               </div>
             </section>
 

@@ -497,7 +497,7 @@ export default function EditInvoicePage() {
       ...itemInput,
       batches: (itemInput.batches && itemInput.batches.length > 1)
         ? itemInput.batches
-        : (itemInput.batchNo ? [{ batchNo: itemInput.batchNo, quantity: effectiveSingleBatchQty }] : []),
+        : (itemInput.batchNo ? [{ batchId: (itemInput as any).batchId, batchNo: itemInput.batchNo, quantity: effectiveSingleBatchQty }] : []),
     });
     setLineItems([...lineItems, newItem]);
     // Reset input
@@ -610,9 +610,10 @@ export default function EditInvoicePage() {
 
       return {
         ...prev,
+        batchId: batchObj?._id || undefined,
         batchNo,
         actualQty: nextActualQty,
-        batches: batchNo ? [{ batchNo, quantity: nextActualQty }] : [],
+        batches: batchNo ? [{ batchId: batchObj?._id, batchNo, quantity: nextActualQty }] : [],
         rate: nextRate,
         mrp: nextMrp,
         primaryRate: nextPrimaryRate,
