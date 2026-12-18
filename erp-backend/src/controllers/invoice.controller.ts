@@ -19,6 +19,7 @@ import {
   MIN_POSITIVE_STOCK,
   atomicAdjustBatchStock,
   atomicAdjustProductStock,
+  diffUnchangedStockItems,
   formatInsufficientBatchError,
   isNegativeStockAllowed,
   normalizeStockQty,
@@ -361,16 +362,24 @@ async function validateInvoiceBatchStock(
 
   if (!allowNegative) {
     for (const [bKey, reqInfo] of Array.from(reqByBatch.entries())) {
-      const maxAvail = Number(reqInfo.bDoc.currentStock || 0) + (prevByBatch.get(bKey) || 0);
-      if (reqInfo.qtyMain > maxAvail + MIN_POSITIVE_STOCK) {
-        return formatInsufficientBatchError(maxAvail, reqInfo.unit);
+      const prevQty = prevByBatch.get(bKey) || 0;
+      const additionalRequired = normalizeStockQty(reqInfo.qtyMain - prevQty);
+      if (additionalRequired > MIN_POSITIVE_STOCK) {
+        const availNow = Number(reqInfo.bDoc.currentStock || 0);
+        if (additionalRequired > availNow + MIN_POSITIVE_STOCK) {
+          return formatInsufficientBatchError(Math.max(0, availNow + prevQty), reqInfo.unit);
+        }
       }
     }
     for (const [pKey, reqInfo] of Array.from(reqByProduct.entries())) {
       if (reqInfo.prod.type === 'service') continue;
-      const maxAvail = Number(reqInfo.prod.currentStock || 0) + (prevByProduct.get(pKey) || 0);
-      if (reqInfo.qtyMain > maxAvail + MIN_POSITIVE_STOCK) {
-        return formatInsufficientBatchError(maxAvail, reqInfo.prod.unit || 'Meter');
+      const prevQty = prevByProduct.get(pKey) || 0;
+      const additionalRequired = normalizeStockQty(reqInfo.qtyMain - prevQty);
+      if (additionalRequired > MIN_POSITIVE_STOCK) {
+        const availNow = Number(reqInfo.prod.currentStock || 0);
+        if (additionalRequired > availNow + MIN_POSITIVE_STOCK) {
+          return formatInsufficientBatchError(Math.max(0, availNow + prevQty), reqInfo.prod.unit || 'Meter');
+        }
       }
     }
   }
@@ -799,32 +808,67 @@ export const updateInvoice = async (req: AuthRequest, res: Response): Promise<vo
 
     const updatedInvoice = await runWithTransactionFallback(async (session) => {
       const allowNegative = await isNegativeStockAllowed(businessId, session);
-      const batchStockErr = await validateInvoiceBatchStock(businessId, lineItems, existingInvoice.lineItems || [], session);
-      if (batchStockErr) {
-        throw new InventoryValidationError(batchStockErr, 400);
+      const nextStatus = status || (received + 0.05 >= totals.grandTotal ? 'paid' : received > 0 ? 'partial' : 'draft');
+
+      // Determine only items whose stock allocation actually changed
+      let oldToRestore: any[] = [];
+      let newToDeduct: any[] = [];
+      if (existingInvoice.status === 'cancelled' && nextStatus !== 'cancelled') {
+        newToDeduct = totals.lineItems as any[];
+      } else if (existingInvoice.status !== 'cancelled' && nextStatus === 'cancelled') {
+        oldToRestore = existingInvoice.lineItems as any[];
+      } else if (existingInvoice.status !== 'cancelled' && nextStatus !== 'cancelled') {
+        const diff = diffUnchangedStockItems(existingInvoice.lineItems || [], totals.lineItems || []);
+        oldToRestore = diff.changedOldItems;
+        newToDeduct = diff.changedNewItems as any[];
       }
 
-      // Reverse old stock deductions
-      if (existingInvoice.status !== 'cancelled') {
-        for (const oldItem of existingInvoice.lineItems) {
-          if (oldItem.productId) {
-            await applyInvoiceLineStockChange({
-              businessId,
-              userId: req.user!.userId,
-              invoiceNumber: existingInvoice.invoiceNumber,
-              documentType: 'Invoice',
-              item: oldItem,
-              direction: 'restore',
-              allowNegative: true,
-              session,
-            });
-          }
+      if (newToDeduct.length > 0) {
+        const batchStockErr = await validateInvoiceBatchStock(businessId, newToDeduct, oldToRestore, session);
+        if (batchStockErr) {
+          throw new InventoryValidationError(batchStockErr, 400);
         }
       }
 
-      // Apply new stock deductions
-      for (const item of totals.lineItems as any[]) {
+      // Compute old vs new quantities on changed items so net reductions never block on pre-existing negative stock
+      const oldQtyByProd = new Map<string, number>();
+      for (const oi of oldToRestore) {
+        if (!oi?.productId) continue;
+        const k = String(oi.productId);
+        const q = Number(oi.convertedQty) > 0
+          ? Number(oi.convertedQty)
+          : (oi.actualQty !== undefined && oi.actualQty !== null && Number(oi.actualQty) > 0 ? Number(oi.actualQty) : Number(oi.quantity || 0));
+        oldQtyByProd.set(k, (oldQtyByProd.get(k) || 0) + q);
+      }
+      const newQtyByProd = new Map<string, number>();
+      for (const ni of newToDeduct) {
+        if (!ni?.productId) continue;
+        const k = String(ni.productId);
+        const q = ni.actualQty !== undefined && ni.actualQty !== null && Number(ni.actualQty) > 0 ? Number(ni.actualQty) : Number(ni.quantity || 0);
+        newQtyByProd.set(k, (newQtyByProd.get(k) || 0) + q);
+      }
+
+      // Reverse only changed/removed stock deductions
+      for (const oldItem of oldToRestore) {
+        if (oldItem.productId) {
+          await applyInvoiceLineStockChange({
+            businessId,
+            userId: req.user!.userId,
+            invoiceNumber: existingInvoice.invoiceNumber,
+            documentType: 'Invoice',
+            item: oldItem,
+            direction: 'restore',
+            allowNegative: true,
+            session,
+          });
+        }
+      }
+
+      // Apply only changed/added stock deductions
+      for (const item of newToDeduct) {
         if (item.productId) {
+          const pKey = String(item.productId);
+          const isNetDecreaseOrSame = (newQtyByProd.get(pKey) || 0) <= (oldQtyByProd.get(pKey) || 0) + MIN_POSITIVE_STOCK;
           await applyInvoiceLineStockChange({
             businessId,
             userId: req.user!.userId,
@@ -833,7 +877,7 @@ export const updateInvoice = async (req: AuthRequest, res: Response): Promise<vo
             item,
             direction: 'deduct',
             attachAudit: true,
-            allowNegative,
+            allowNegative: allowNegative || isNetDecreaseOrSame,
             session,
           });
         }

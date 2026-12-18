@@ -9,7 +9,9 @@ import Business from '../models/Business.model';
 import Product from '../models/Product.model';
 import Batch from '../models/Batch.model';
 import BatchLog from '../models/BatchLog.model';
+import Invoice from '../models/Invoice.model';
 import { getStockItemDetailReport } from '../controllers/reports.inventoryCustomer.controller';
+import { updateInvoice } from '../controllers/invoice.controller';
 import {
   InventoryValidationError,
   atomicAdjustBatchStock,
@@ -366,10 +368,167 @@ async function runQA() {
       });
     }
 
+    // ─── TC9: updateInvoice Non-Stock Edit (Date Only) on Invoice With Legacy Negative Stock ───
+    const prodLegacyNeg: any = await Product.create({
+      businessId: testBusinessId,
+      name: 'QA LEGACY NEG PRODUCT',
+      unit: 'Pat',
+      purchasePrice: 100,
+      sellingPrice: 200,
+      currentStock: -53,
+      openingStock: 0,
+      enableTracking: false,
+    });
+    const invLegacy: any = await Invoice.create({
+      businessId: testBusinessId,
+      createdBy: new mongoose.Types.ObjectId(),
+      invoiceNumber: 'QA-INV-NEG-01',
+      invoiceType: 'NON-GST',
+      invoiceDate: new Date('2026-12-15'),
+      customerSnapshot: { name: 'QA Customer' },
+      placeOfSupply: 'Gujarat',
+      lineItems: [
+        {
+          productId: prodLegacyNeg._id,
+          productName: prodLegacyNeg.name,
+          quantity: 26,
+          actualQty: 0,
+          unit: 'Pat',
+          rate: 200,
+          gstRate: 0,
+          taxableAmount: 5200,
+          totalAmount: 5200,
+          batches: [],
+        },
+        {
+          productId: prod1._id,
+          productName: prod1.name,
+          quantity: 5,
+          actualQty: 5,
+          unit: 'Meter',
+          rate: 280,
+          gstRate: 0,
+          taxableAmount: 1400,
+          totalAmount: 1400,
+          batchId: b1._id,
+          batchNo: b1.batchNo,
+          batches: [{ batchId: b1._id, batchNo: b1.batchNo, quantity: 5 }],
+        },
+      ],
+      subtotal: 6600,
+      totalDiscount: 0,
+      totalTaxableAmount: 6600,
+      totalCGST: 0,
+      totalSGST: 0,
+      totalIGST: 0,
+      totalGST: 0,
+      grandTotal: 6600,
+      amountReceived: 0,
+      balance: 6600,
+      status: 'draft',
+    });
+
+    // 9a: Date-only update MUST succeed even though prodLegacyNeg.currentStock === -53
+    let updateStatus = 200;
+    let updateBody: any = null;
+    await updateInvoice(
+      {
+        params: { id: String(invLegacy._id) },
+        user: { businessId: String(testBusinessId), userId: String(new mongoose.Types.ObjectId()) },
+        body: {
+          invoiceType: 'NON-GST',
+          invoiceDate: '2026-12-18',
+          placeOfSupply: 'Gujarat',
+          customerSnapshot: { name: 'QA Customer' },
+          lineItems: invLegacy.lineItems.map((it: any) => ({
+            productId: String(it.productId),
+            productName: it.productName,
+            quantity: it.quantity,
+            actualQty: it.actualQty,
+            unit: it.unit,
+            rate: it.rate,
+            gstRate: it.gstRate,
+            taxableAmount: it.taxableAmount,
+            totalAmount: it.totalAmount,
+            batchNo: it.batchNo || '',
+            batches: (it.batches || []).map((b: any) => ({ batchNo: b.batchNo, quantity: b.quantity })),
+          })),
+        },
+      } as any,
+      {
+        status(code: number) {
+          updateStatus = code;
+          return this;
+        },
+        json(body: any) {
+          updateBody = body;
+          return this;
+        },
+      } as any
+    );
+    assert(updateStatus === 200, `Date-only update failed with status ${updateStatus}: ${updateBody?.message}`);
+    assert(
+      new Date(updateBody?.invoice?.invoiceDate).toISOString().startsWith('2026-12-18'),
+      `Date was not updated: ${updateBody?.invoice?.invoiceDate}`
+    );
+    const negProdAfterDate: any = await Product.findById(prodLegacyNeg._id).lean();
+    assert(negProdAfterDate.currentStock === -53, 'Untouched product stock changed on date-only update');
+
+    // 9b: Increasing stock beyond available MUST still reject!
+    let overStatus = 200;
+    let overBody: any = null;
+    const plainItems = invLegacy.lineItems.map((it: any) => (typeof it.toObject === 'function' ? it.toObject() : it));
+    await updateInvoice(
+      {
+        params: { id: String(invLegacy._id) },
+        user: { businessId: String(testBusinessId), userId: String(new mongoose.Types.ObjectId()) },
+        body: {
+          invoiceType: 'NON-GST',
+          invoiceDate: '2026-12-18',
+          placeOfSupply: 'Gujarat',
+          customerSnapshot: { name: 'QA Customer' },
+          lineItems: [
+            {
+              ...plainItems[0],
+              productId: String(plainItems[0].productId),
+            },
+            {
+              ...plainItems[1],
+              productId: String(plainItems[1].productId),
+              quantity: 999,
+              actualQty: 999,
+              batches: [{ batchId: String(b1._id), batchNo: b1.batchNo, quantity: 999 }],
+            },
+          ],
+        },
+      } as any,
+      {
+        status(code: number) {
+          overStatus = code;
+          return this;
+        },
+        json(body: any) {
+          overBody = body;
+          return this;
+        },
+      } as any
+    );
+    assert(overStatus === 400, `Expected 400 on over-deduction, got ${overStatus}`);
+    assert(
+      String(overBody?.message || '').includes('Insufficient stock in selected batch'),
+      `Unexpected over-deduction error: ${overBody?.message}`
+    );
+    results.push({
+      tc: 'TC9: Invoice Date-Only Update vs Stock Increase Validation',
+      status: 'PASS',
+      details: `Date-only edit succeeded (status=${updateStatus}) with legacy -53 stock untouched; over-deduction rejected (status=${overStatus}): "${overBody?.message}"`,
+    });
+
     console.log('=== QA INTEGRATION SUITE RESULTS ===');
     console.log(JSON.stringify(results, null, 2));
   } finally {
     if (testBusinessId) {
+      await Invoice.deleteMany({ businessId: testBusinessId });
       await BatchLog.deleteMany({ businessId: testBusinessId });
       await Batch.deleteMany({ businessId: testBusinessId });
       await Product.deleteMany({ businessId: testBusinessId });

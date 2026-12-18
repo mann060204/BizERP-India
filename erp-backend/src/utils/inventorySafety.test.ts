@@ -1,5 +1,6 @@
 import {
   InventoryValidationError,
+  diffUnchangedStockItems,
   formatInsufficientBatchError,
   normalizeStockQty,
   round2,
@@ -32,5 +33,64 @@ describe('inventorySafety helpers', () => {
     expect(err.name).toBe('InventoryValidationError');
     expect(err.statusCode).toBe(400);
     expect(err.message).toBe('Opening stock cannot be negative');
+  });
+
+  it('matches unchanged line items and preserves batch/unit metadata even when frontend omits batchId', () => {
+    const oldItems = [
+      {
+        productId: 'p1',
+        quantity: 52,
+        actualQty: 46,
+        unit: 'Meter',
+        enteredUnit: 'Meter',
+        convertedQty: 46,
+        batchId: 'b1_id',
+        batchNo: 'PF-D-COFFEE',
+        batches: [{ batchId: 'b1_id', batchNo: 'PF-D-COFFEE', quantity: 46 }],
+      },
+      {
+        productId: 'p2',
+        quantity: 26,
+        actualQty: 0,
+        unit: 'Pat',
+        batches: [],
+      },
+    ];
+    const newItems: any[] = [
+      {
+        productId: 'p1',
+        quantity: 52,
+        actualQty: 46,
+        unit: 'Meter',
+        batchNo: 'PF-D-COFFEE',
+        batches: [{ batchNo: 'PF-D-COFFEE', quantity: 46 }],
+      },
+      {
+        productId: 'p2',
+        quantity: 26,
+        actualQty: 0,
+        unit: 'Pat',
+        batches: [],
+      },
+    ];
+
+    const diff = diffUnchangedStockItems(oldItems, newItems);
+    expect(diff.hasStockChanges).toBe(false);
+    expect(diff.changedOldItems).toHaveLength(0);
+    expect(diff.changedNewItems).toHaveLength(0);
+    expect(newItems[0].batchId).toBe('b1_id');
+    expect(newItems[0].batches[0].batchId).toBe('b1_id');
+    expect(newItems[0].convertedQty).toBe(46);
+
+    const modifiedItems = [
+      { ...newItems[0], actualQty: 48, batches: [{ batchNo: 'PF-D-COFFEE', quantity: 48 }] },
+      newItems[1],
+    ];
+    const diff2 = diffUnchangedStockItems(oldItems, modifiedItems);
+    expect(diff2.hasStockChanges).toBe(true);
+    expect(diff2.changedOldItems).toHaveLength(1);
+    expect(diff2.changedOldItems[0].productId).toBe('p1');
+    expect(diff2.changedNewItems).toHaveLength(1);
+    expect(diff2.changedNewItems[0].productId).toBe('p1');
   });
 });

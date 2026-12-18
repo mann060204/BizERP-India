@@ -13,6 +13,7 @@ import {
   InventoryValidationError,
   atomicAdjustBatchStock,
   atomicAdjustProductStock,
+  diffUnchangedStockItems,
   generateAutoBatchCode,
   isNegativeStockAllowed,
   runWithTransactionFallback,
@@ -449,117 +450,165 @@ export const updatePurchase = async (req: AuthRequest, res: Response): Promise<v
 
     const newBatchesArray = Array.isArray(batches) ? [...batches] : [];
 
+    const serializeBatches = (arr: any[]) =>
+      JSON.stringify(
+        (arr || [])
+          .filter((b: any) => b?.productId && (b?.batchNo || b?.batchId))
+          .map((b: any) => ({
+            productId: String(b.productId),
+            batchNo: String(b.batchNo || '').trim(),
+            shadeNo: String(b.shadeNo || '').trim(),
+            quantity: Number(b.quantity || 0),
+            purchaseRate: Number(b.purchaseRate || 0),
+            salePrice: Number(b.salePrice || 0),
+            salePrice2: Number(b.salePrice2 || 0),
+            salePrice3: Number(b.salePrice3 || 0),
+            mrp: Number(b.mrp || 0),
+            rack: String(b.rack || '').trim(),
+            location: String(b.location || '').trim(),
+          }))
+      );
+
     const updatedPurchase = await runWithTransactionFallback(async (session) => {
       const allowNegative = await isNegativeStockAllowed(businessId, session);
+      const { hasStockChanges } = diffUnchangedStockItems(existingPurchase.lineItems || [], totals.lineItems || []);
+      const batchesChanged = serializeBatches(existingPurchase.batches || []) !== serializeBatches(newBatchesArray);
+      const billDateChanged = updatedBillDate.getTime() !== new Date(existingPurchase.billDate).getTime();
 
-      if (existingPurchase.status !== 'cancelled') {
-        // Compute net change per product and batch so editing a purchase batch qty doesn't fail if remaining qty >= new qty
+      if (!hasStockChanges && !batchesChanged && !billDateChanged && existingPurchase.status !== 'cancelled') {
+        // Non-stock edit (payment, notes, due date, shipping, etc.): preserve batch links untouched
+        for (let i = 0; i < (existingPurchase.batches || []).length && i < newBatchesArray.length; i++) {
+          if ((existingPurchase.batches as any[])[i]?.batchId && !newBatchesArray[i].batchId) {
+            newBatchesArray[i].batchId = (existingPurchase.batches as any[])[i].batchId;
+          }
+        }
+      } else {
+        const preProdStocks = new Map<string, number>();
+        const preBatchStocks = new Map<string, number>();
         for (const item of existingPurchase.lineItems as any[]) {
-          const oldStockQty = getEffectiveStockQty(item);
-          if (item.productId && oldStockQty > 0) {
+          if (!item.productId) continue;
+          const pPre: any = await Product.findById(item.productId).select('currentStock').session(session || null).lean();
+          if (pPre) preProdStocks.set(String(item.productId), Number(pPre.currentStock || 0));
+        }
+        for (const b of (existingPurchase.batches || []) as any[]) {
+          if (!b.productId || !b.batchNo) continue;
+          const bf = b.batchId ? { _id: b.batchId, businessId, productId: b.productId } : { businessId, productId: b.productId, batchNo: b.batchNo };
+          const bPre: any = await Batch.findOne(bf).select('currentStock').session(session || null).lean();
+          if (bPre) preBatchStocks.set(String(bPre._id), Number(bPre.currentStock || 0));
+        }
+
+        if (existingPurchase.status !== 'cancelled') {
+          for (const item of existingPurchase.lineItems as any[]) {
+            const oldStockQty = getEffectiveStockQty(item);
+            if (item.productId && oldStockQty > 0) {
+              await atomicAdjustProductStock({
+                businessId,
+                productId: item.productId,
+                delta: -oldStockQty,
+                allowNegative: true,
+                session,
+              });
+            }
+          }
+
+          const hasBatchQuantities = (existingPurchase.batches || []).some((b: any) => Number(b.quantity) > 0);
+          if (hasBatchQuantities) {
+            for (const batch of (existingPurchase.batches || []) as any[]) {
+              const bQty = Number(batch.quantity || 0);
+              if (batch.productId && (batch.batchId || batch.batchNo) && bQty > 0) {
+                const bf = batch.batchId
+                  ? { _id: batch.batchId, businessId, productId: batch.productId }
+                  : { businessId, productId: batch.productId, batchNo: batch.batchNo };
+                const existingBatchDoc = await Batch.findOne(bf).session(session || null);
+                if (existingBatchDoc) {
+                  await atomicAdjustBatchStock({
+                    businessId,
+                    productId: batch.productId,
+                    batchId: existingBatchDoc._id,
+                    delta: -bQty,
+                    allowNegative: true,
+                    session,
+                  });
+                }
+              }
+            }
+          } else {
+            for (const item of existingPurchase.lineItems as any[]) {
+              const oldStockQty = getEffectiveStockQty(item);
+              if (item.productId && (item.batchId || item.batchNo) && oldStockQty > 0) {
+                const bf = item.batchId
+                  ? { _id: item.batchId, businessId, productId: item.productId }
+                  : { businessId, productId: item.productId, batchNo: item.batchNo };
+                const existingBatchDoc = await Batch.findOne(bf).session(session || null);
+                if (existingBatchDoc) {
+                  await atomicAdjustBatchStock({
+                    businessId,
+                    productId: item.productId,
+                    batchId: existingBatchDoc._id,
+                    delta: -oldStockQty,
+                    allowNegative: true,
+                    session,
+                  });
+                }
+              }
+            }
+          }
+        }
+
+        // Add new stock
+        for (const item of totals.lineItems as any[]) {
+          const newStockQty = getEffectiveStockQty(item);
+          if (item.productId && newStockQty > 0) {
             await atomicAdjustProductStock({
               businessId,
               productId: item.productId,
-              delta: -oldStockQty,
+              delta: newStockQty,
               allowNegative: true,
               session,
             });
           }
         }
 
-        const hasBatchQuantities = (existingPurchase.batches || []).some((b: any) => Number(b.quantity) > 0);
-        if (hasBatchQuantities) {
-          for (const batch of (existingPurchase.batches || []) as any[]) {
-            const bQty = Number(batch.quantity || 0);
-            if (batch.productId && (batch.batchId || batch.batchNo) && bQty > 0) {
-              const bf = batch.batchId
-                ? { _id: batch.batchId, businessId, productId: batch.productId }
-                : { businessId, productId: batch.productId, batchNo: batch.batchNo };
-              const existingBatchDoc = await Batch.findOne(bf).session(session || null);
-              if (existingBatchDoc) {
-                await atomicAdjustBatchStock({
-                  businessId,
-                  productId: batch.productId,
-                  batchId: existingBatchDoc._id,
-                  delta: -bQty,
-                  allowNegative: true,
-                  session,
-                });
-              }
-            }
-          }
-        } else {
+        // Sync new batches inside the same transaction
+        await syncPurchaseBatches({
+          businessId,
+          userId: req.user!.userId,
+          billNumber,
+          billDate: updatedBillDate,
+          purchaseBillId: purchaseId,
+          supplierId,
+          supplierName: supplierSnapshot?.name,
+          batchesArray: newBatchesArray,
+          lineItems: totals.lineItems,
+          session,
+        });
+
+        // Only reject if this edit *reduced* stock below 0 (not if stock stayed >= pre-edit balance)
+        if (!allowNegative) {
           for (const item of existingPurchase.lineItems as any[]) {
-            const oldStockQty = getEffectiveStockQty(item);
-            if (item.productId && (item.batchId || item.batchNo) && oldStockQty > 0) {
-              const bf = item.batchId
-                ? { _id: item.batchId, businessId, productId: item.productId }
-                : { businessId, productId: item.productId, batchNo: item.batchNo };
-              const existingBatchDoc = await Batch.findOne(bf).session(session || null);
-              if (existingBatchDoc) {
-                await atomicAdjustBatchStock({
-                  businessId,
-                  productId: item.productId,
-                  batchId: existingBatchDoc._id,
-                  delta: -oldStockQty,
-                  allowNegative: true,
-                  session,
-                });
-              }
+            if (!item.productId) continue;
+            const pCheck: any = await Product.findById(item.productId).select('name unit currentStock').session(session || null).lean();
+            const preVal = preProdStocks.get(String(item.productId)) ?? 0;
+            const postVal = Number(pCheck?.currentStock || 0);
+            if (pCheck && postVal < -0.0001 && postVal < preVal - 0.0001) {
+              throw new InventoryValidationError(
+                `Cannot reduce stock for "${pCheck.name}" because ${Math.abs(Math.round(pCheck.currentStock * 100) / 100)} ${pCheck.unit || 'Meter'} has already been sold/consumed.`
+              );
             }
           }
-        }
-      }
-
-      // Add new stock
-      for (const item of totals.lineItems as any[]) {
-        const newStockQty = getEffectiveStockQty(item);
-        if (item.productId && newStockQty > 0) {
-          await atomicAdjustProductStock({
-            businessId,
-            productId: item.productId,
-            delta: newStockQty,
-            allowNegative: true,
-            session,
-          });
-        }
-      }
-
-      // Sync new batches inside the same transaction
-      await syncPurchaseBatches({
-        businessId,
-        userId: req.user!.userId,
-        billNumber,
-        billDate: updatedBillDate,
-        purchaseBillId: purchaseId,
-        supplierId,
-        supplierName: supplierSnapshot?.name,
-        batchesArray: newBatchesArray,
-        lineItems: totals.lineItems,
-        session,
-      });
-
-      // Verify no batch or product referenced by old purchase dropped negative due to removed/renamed already-sold batches
-      if (!allowNegative) {
-        for (const item of existingPurchase.lineItems as any[]) {
-          if (!item.productId) continue;
-          const pCheck: any = await Product.findById(item.productId).select('name unit currentStock').session(session || null).lean();
-          if (pCheck && Number(pCheck.currentStock || 0) < -0.0001) {
-            throw new InventoryValidationError(
-              `Cannot reduce stock for "${pCheck.name}" because ${Math.abs(Math.round(pCheck.currentStock * 100) / 100)} ${pCheck.unit || 'Meter'} has already been sold/consumed.`
-            );
-          }
-        }
-        for (const b of (existingPurchase.batches || []) as any[]) {
-          if (!b.productId || !b.batchNo) continue;
-          const bf = b.batchId
-            ? { _id: b.batchId, businessId, productId: b.productId }
-            : { businessId, productId: b.productId, batchNo: b.batchNo };
-          const bCheck: any = await Batch.findOne(bf).select('batchNo currentStock').session(session || null).lean();
-          if (bCheck && Number(bCheck.currentStock || 0) < -0.0001) {
-            throw new InventoryValidationError(
-              `Cannot rename/reduce batch "${bCheck.batchNo}" because it has already been sold or issued (${bCheck.currentStock} short). Update or unlink the dependent sales invoice first.`
-            );
+          for (const b of (existingPurchase.batches || []) as any[]) {
+            if (!b.productId || !b.batchNo) continue;
+            const bf = b.batchId
+              ? { _id: b.batchId, businessId, productId: b.productId }
+              : { businessId, productId: b.productId, batchNo: b.batchNo };
+            const bCheck: any = await Batch.findOne(bf).select('batchNo currentStock').session(session || null).lean();
+            const preVal = bCheck ? (preBatchStocks.get(String(bCheck._id)) ?? 0) : 0;
+            const postVal = Number(bCheck?.currentStock || 0);
+            if (bCheck && postVal < -0.0001 && postVal < preVal - 0.0001) {
+              throw new InventoryValidationError(
+                `Cannot rename/reduce batch "${bCheck.batchNo}" because it has already been sold or issued (${bCheck.currentStock} short). Update or unlink the dependent sales invoice first.`
+              );
+            }
           }
         }
       }

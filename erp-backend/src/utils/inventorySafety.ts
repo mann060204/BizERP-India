@@ -233,3 +233,93 @@ export async function atomicAdjustProductStock(params: {
   }
   return updated;
 }
+
+/**
+ * Produces a deterministic canonical signature of a line item's inventory/batch footprint.
+ * Two line items with identical signatures require zero net stock adjustments when a bill is updated.
+ */
+export function getLineItemStockSignature(item: any): string {
+  const pid = item?.productId ? String(item.productId) : '';
+  const unit = String(item?.enteredUnit || item?.unit || '').trim().toLowerCase();
+  const qty = normalizeStockQty(Number(item?.quantity || 0));
+  const actualQty = normalizeStockQty(Number(item?.actualQty || 0));
+  const batchKey = String(item?.batchNo || item?.batchId || '').trim();
+  const batches = Array.isArray(item?.batches)
+    ? item.batches
+        .filter((b: any) => Number(b?.quantity || 0) > 0 && (b?.batchNo || b?.batchId))
+        .map((b: any) => ({
+          k: String(b?.batchNo || b?.batchId || '').trim(),
+          q: normalizeStockQty(Number(b?.quantity || 0)),
+        }))
+        .sort((a: any, b: any) => a.k.localeCompare(b.k))
+    : [];
+
+  // Normalize single batch array vs top-level batchNo when actualQty matches
+  const effectiveBatches =
+    batches.length > 0
+      ? batches
+      : batchKey && (actualQty > 0 ? actualQty : qty) > 0
+      ? [{ k: batchKey, q: actualQty > 0 ? actualQty : qty }]
+      : [];
+
+  return JSON.stringify({
+    pid,
+    unit,
+    qty,
+    actualQty,
+    batches: effectiveBatches,
+  });
+}
+
+/**
+ * Splits old and new line items into changed-only subsets using 1-to-1 signature matching.
+ * Copies existing stock audit metadata (batchId, convertedQty, enteredUnit) onto unchanged new items
+ * so non-stock updates (e.g. changing date, notes, payment) never re-validate or mutate stock.
+ */
+export function diffUnchangedStockItems<T = any>(
+  oldItems: any[] = [],
+  newItems: T[] = []
+): { changedOldItems: any[]; changedNewItems: T[]; hasStockChanges: boolean } {
+  const oldBuckets = new Map<string, any[]>();
+  for (const oldItem of oldItems || []) {
+    const sig = getLineItemStockSignature(oldItem);
+    const list = oldBuckets.get(sig) || [];
+    list.push(oldItem);
+    oldBuckets.set(sig, list);
+  }
+
+  const changedNewItems: T[] = [];
+  for (const newItem of newItems || []) {
+    const sig = getLineItemStockSignature(newItem);
+    const bucket = oldBuckets.get(sig);
+    if (bucket && bucket.length > 0) {
+      const matchedOld = bucket.shift()!;
+      const ni: any = newItem;
+      if (matchedOld.enteredUnit && !ni.enteredUnit) ni.enteredUnit = matchedOld.enteredUnit;
+      if (matchedOld.convertedQty !== undefined && ni.convertedQty === undefined) ni.convertedQty = matchedOld.convertedQty;
+      if (matchedOld.conversionRateUsed !== undefined && ni.conversionRateUsed === undefined) ni.conversionRateUsed = matchedOld.conversionRateUsed;
+      if (matchedOld.batchId && !ni.batchId) ni.batchId = matchedOld.batchId;
+      if (matchedOld.batchNo && !ni.batchNo) ni.batchNo = matchedOld.batchNo;
+      if (Array.isArray(matchedOld.batches) && Array.isArray(ni.batches)) {
+        for (let i = 0; i < ni.batches.length; i++) {
+          const nb = ni.batches[i];
+          const matchedB = matchedOld.batches.find((ob: any) => String(ob.batchNo || '') === String(nb.batchNo || ''));
+          if (matchedB?.batchId && !nb.batchId) nb.batchId = matchedB.batchId;
+        }
+      }
+    } else {
+      changedNewItems.push(newItem);
+    }
+  }
+
+  const changedOldItems: any[] = [];
+  for (const leftover of oldBuckets.values()) {
+    for (const item of leftover) changedOldItems.push(item);
+  }
+
+  return {
+    changedOldItems,
+    changedNewItems,
+    hasStockChanges: changedOldItems.length > 0 || changedNewItems.length > 0,
+  };
+}

@@ -12,6 +12,7 @@ import {
   InventoryValidationError,
   atomicAdjustBatchStock,
   atomicAdjustProductStock,
+  diffUnchangedStockItems,
   generateAutoBatchCode,
   isNegativeStockAllowed,
   runWithTransactionFallback,
@@ -259,28 +260,41 @@ export const updateSalesReturn = async (req: AuthRequest, res: Response): Promis
 
     const updatedSR = await runWithTransactionFallback(async (session) => {
       const allowNegative = await isNegativeStockAllowed(businessId, session);
+      const { changedOldItems, changedNewItems } =
+        existingSR.status !== 'cancelled'
+          ? diffUnchangedStockItems(existingSR.lineItems || [], totals.lineItems || [])
+          : { changedOldItems: [], changedNewItems: totals.lineItems || [] };
 
-      // Reverse old stock additions safely
-      if (existingSR.status !== 'cancelled') {
-        for (const oldItem of existingSR.lineItems as any[]) {
-          if (!oldItem.productId) continue;
-          const qty = Number(oldItem.quantity || 0);
-          if (qty <= 0) continue;
-          await atomicAdjustProductStock({ businessId, productId: oldItem.productId, delta: -qty, allowNegative, session });
-          if (oldItem.batchId || oldItem.batchNo) {
-            const batchFilter = oldItem.batchId
-              ? { _id: oldItem.batchId, businessId, productId: oldItem.productId }
-              : { businessId, productId: oldItem.productId, batchNo: oldItem.batchNo };
-            const batchDoc = await Batch.findOne(batchFilter).session(session || null);
-            if (batchDoc) {
-              await atomicAdjustBatchStock({ businessId, productId: oldItem.productId, batchId: batchDoc._id, delta: -qty, allowNegative, session });
-            }
+      const prevByProd = new Map<string, number>();
+      for (const oi of changedOldItems as any[]) {
+        if (oi?.productId) prevByProd.set(String(oi.productId), (prevByProd.get(String(oi.productId)) || 0) + Number(oi.quantity || 0));
+      }
+      const nextByProd = new Map<string, number>();
+      for (const ni of changedNewItems as any[]) {
+        if (ni?.productId) nextByProd.set(String(ni.productId), (nextByProd.get(String(ni.productId)) || 0) + Number(ni.quantity || 0));
+      }
+
+      // Reverse only changed old stock additions safely
+      for (const oldItem of changedOldItems as any[]) {
+        if (!oldItem.productId) continue;
+        const qty = Number(oldItem.quantity || 0);
+        if (qty <= 0) continue;
+        const pKey = String(oldItem.productId);
+        const isNetIncreaseOrSame = (nextByProd.get(pKey) || 0) >= (prevByProd.get(pKey) || 0) - 0.0001;
+        await atomicAdjustProductStock({ businessId, productId: oldItem.productId, delta: -qty, allowNegative: allowNegative || isNetIncreaseOrSame, session });
+        if (oldItem.batchId || oldItem.batchNo) {
+          const batchFilter = oldItem.batchId
+            ? { _id: oldItem.batchId, businessId, productId: oldItem.productId }
+            : { businessId, productId: oldItem.productId, batchNo: oldItem.batchNo };
+          const batchDoc = await Batch.findOne(batchFilter).session(session || null);
+          if (batchDoc) {
+            await atomicAdjustBatchStock({ businessId, productId: oldItem.productId, batchId: batchDoc._id, delta: -qty, allowNegative: allowNegative || isNetIncreaseOrSame, session });
           }
         }
       }
 
-      // Apply new stock additions
-      for (const item of totals.lineItems as any[]) {
+      // Apply only changed new stock additions
+      for (const item of changedNewItems as any[]) {
         if (!item.productId) continue;
         const qty = Number(item.quantity || 0);
         if (qty <= 0) continue;
