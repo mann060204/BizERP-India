@@ -22,6 +22,7 @@ function Supplier360Content() {
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [selected, setSelected] = useState<any>(null);
   const [ledger, setLedger] = useState<any[]>([]);
+  const [ledgerBalance, setLedgerBalance] = useState<number | null>(null);
   const [purchases, setPurchases] = useState<any[]>([]);
   const [loadingSuppliers, setLoadingSuppliers] = useState(true);
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -47,6 +48,8 @@ function Supplier360Content() {
         reportsApi.getPurchasesBillwise({ supplierId: s._id }),
       ]);
       setLedger(extractArray((ledgerRes as any).data?.ledger || (ledgerRes as any).data || ledgerRes));
+      const balVal = (ledgerRes as any).data?.currentBalance;
+      setLedgerBalance(balVal !== undefined && balVal !== null ? Number(balVal) : null);
       // Backend returns { success, data: { summary, data: [...] } }
       const purchData = (purchRes as any)?.data?.data || (purchRes as any)?.data || purchRes;
       setPurchases(extractArray(purchData));
@@ -109,11 +112,16 @@ function Supplier360Content() {
   const safePurchases = (Array.isArray(purchases) ? purchases : []).filter(p => p.status !== 'cancelled');
   const safeLedger = Array.isArray(ledger) ? ledger : [];
 
-  // ── CANONICAL CALCULATIONS using correct PurchaseBill field names ───────────
+  // ── CANONICAL CALCULATIONS using correct PurchaseBill field names + authoritative Ledger balance ──
   const totalPurchases = safePurchases.reduce((s, i) => s + (i.grandTotal || 0), 0);
   // PurchaseBill model field is `amountPaid` — NOT `amountReceived` or `paidAmount`
   const totalPaid = safePurchases.reduce((s, i) => s + (i.amountPaid || 0), 0);
-  const outstanding = Math.max(0, totalPurchases - totalPaid);
+  const totalBillReturns = safePurchases.reduce((s, i) => s + (i.returnedAmount || 0), 0);
+  // Authoritative Supplier Ledger balance (negative means payable; 0 or positive means settled / advance)
+  const outstanding =
+    ledgerBalance !== null
+      ? Math.max(0, Math.round(-ledgerBalance * 100) / 100)
+      : Math.max(0, Math.round((totalPurchases - totalPaid - totalBillReturns) * 100) / 100);
 
   const exportSupplierReport = (mode: 'excel' | 'pdf') => {
     if (!selected) return;
@@ -405,9 +413,26 @@ function Supplier360Content() {
                             </td>
                             <td className="px-4 py-2.5 text-slate-500 text-xs">{p.billDate ? new Date(p.billDate).toLocaleDateString('en-IN') : '—'}</td>
                             <td className="px-4 py-2.5 text-right">{INR(p.grandTotal)}</td>
-                            <td className="px-4 py-2.5 text-right text-emerald-600">{INR(paid)}</td>
+                            <td className="px-4 py-2.5 text-right text-emerald-600">
+                              {INR(paid)}
+                              {Number(p.returnedAmount || 0) > 0 && (
+                                <span className="block text-[10px] text-teal-600 font-medium">
+                                  Return: {INR(p.returnedAmount)}
+                                </span>
+                              )}
+                            </td>
                             <td className="px-4 py-2.5 text-right text-amber-600">{INR(bal)}</td>
-                            <td className="px-4 py-2.5 text-center"><span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${p.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : p.status === 'partial' ? 'bg-amber-50 text-amber-700' : 'bg-red-50 text-red-700'}`}>{p.status || '—'}</span></td>
+                            <td className="px-4 py-2.5 text-center">
+                              <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
+                                p.status === 'paid'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : p.status === 'returned'
+                                  ? 'bg-teal-50 text-teal-700'
+                                  : p.status === 'partial'
+                                  ? 'bg-amber-50 text-amber-700'
+                                  : 'bg-red-50 text-red-700'
+                              }`}>{p.status || '—'}</span>
+                            </td>
                           </tr>
                         );})}
 
@@ -463,12 +488,19 @@ function Supplier360Content() {
                   <div className="space-y-3">
                     {(() => {
                       const now = Date.now();
+                      const accountSettled = outstanding <= 0.05;
+                      const isUnpaidBill = (p: any) => {
+                        if (accountSettled) return false;
+                        if (p.paymentStatus === 'PAID' || p.status === 'paid' || p.status === 'returned') return false;
+                        const bal = p.balance ?? Math.max(0, (p.grandTotal || 0) - (p.amountPaid || 0));
+                        return bal > 0.05;
+                      };
                       const buckets = [
-                        { label: 'Current (0–30 days)', filter: (p: any) => (p.paymentStatus !== 'PAID' && p.status !== 'paid') && (now - new Date(p.billDate).getTime()) <= 30 * 86400000 },
-                        { label: '31–60 days', filter: (p: any) => (p.paymentStatus !== 'PAID' && p.status !== 'paid') && (now - new Date(p.billDate).getTime()) > 30 * 86400000 && (now - new Date(p.billDate).getTime()) <= 60 * 86400000 },
-                        { label: '61–90 days', filter: (p: any) => (p.paymentStatus !== 'PAID' && p.status !== 'paid') && (now - new Date(p.billDate).getTime()) > 60 * 86400000 && (now - new Date(p.billDate).getTime()) <= 90 * 86400000 },
-                        { label: '91–180 days', filter: (p: any) => (p.paymentStatus !== 'PAID' && p.status !== 'paid') && (now - new Date(p.billDate).getTime()) > 90 * 86400000 && (now - new Date(p.billDate).getTime()) <= 180 * 86400000 },
-                        { label: '180+ days (Overdue)', filter: (p: any) => (p.paymentStatus !== 'PAID' && p.status !== 'paid') && (now - new Date(p.billDate).getTime()) > 180 * 86400000 },
+                        { label: 'Current (0–30 days)', filter: (p: any) => isUnpaidBill(p) && (now - new Date(p.billDate).getTime()) <= 30 * 86400000 },
+                        { label: '31–60 days', filter: (p: any) => isUnpaidBill(p) && (now - new Date(p.billDate).getTime()) > 30 * 86400000 && (now - new Date(p.billDate).getTime()) <= 60 * 86400000 },
+                        { label: '61–90 days', filter: (p: any) => isUnpaidBill(p) && (now - new Date(p.billDate).getTime()) > 60 * 86400000 && (now - new Date(p.billDate).getTime()) <= 90 * 86400000 },
+                        { label: '91–180 days', filter: (p: any) => isUnpaidBill(p) && (now - new Date(p.billDate).getTime()) > 90 * 86400000 && (now - new Date(p.billDate).getTime()) <= 180 * 86400000 },
+                        { label: '180+ days (Overdue)', filter: (p: any) => isUnpaidBill(p) && (now - new Date(p.billDate).getTime()) > 180 * 86400000 },
                       ];
                       const colors = ['text-emerald-700 bg-emerald-50', 'text-amber-700 bg-amber-50', 'text-orange-700 bg-orange-50', 'text-red-700 bg-red-50', 'text-red-900 bg-red-100'];
                       return buckets.map((b, i) => {

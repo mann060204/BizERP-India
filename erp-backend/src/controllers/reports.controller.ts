@@ -8,6 +8,8 @@ import Batch from '../models/Batch.model';
 import InventoryAdjustment from '../models/InventoryAdjustment.model';
 import Invoice from '../models/Invoice.model';
 import PurchaseBill from '../models/PurchaseBill.model';
+import SalesReturn from '../models/SalesReturn.model';
+import PurchaseReturn from '../models/PurchaseReturn.model';
 import Expense from '../models/Expense.model';
 import Customer from '../models/Customer.model';
 import Supplier from '../models/Supplier.model';
@@ -1202,23 +1204,48 @@ export const getSalesInvoicewise = async (req: AuthRequest, res: Response) => {
       };
     }
 
-    const invoices = await Invoice.find(query).sort({ invoiceDate: -1 }).lean();
+    const returnQuery: any = {
+      businessId,
+      status: { $ne: 'cancelled' },
+      originalInvoiceNumber: { $exists: true, $ne: '' },
+    };
+    if (customerId) {
+      returnQuery.customerId = new mongoose.Types.ObjectId(customerId);
+    }
+
+    const [invoices, salesReturns] = await Promise.all([
+      Invoice.find(query).sort({ invoiceDate: -1 }).lean(),
+      SalesReturn.find(returnQuery).select('originalInvoiceNumber grandTotal').lean(),
+    ]);
+
+    const returnByInvNo = new Map<string, number>();
+    for (const sr of salesReturns as any[]) {
+      const key = String(sr.originalInvoiceNumber || '').trim().toLowerCase();
+      if (!key) continue;
+      returnByInvNo.set(key, (returnByInvNo.get(key) || 0) + Number(sr.grandTotal || 0));
+    }
 
     let totalInvoices = invoices.length;
     let totalSalesValue = 0;
     let totalAmountReceived = 0;
+    let totalReturned = 0;
     let paidInvoices = 0;
     let unpaidInvoices = 0;
 
     const transformed = invoices.map((inv: any) => {
       const grandTotal = inv.grandTotal || 0;
       const amountReceived = inv.amountReceived || 0;
-      // Use stored balance, or compute as fallback
-      const balance = inv.balance != null ? inv.balance : Math.max(0, grandTotal - amountReceived);
+      const rawBalance = inv.balance != null ? inv.balance : Math.max(0, grandTotal - amountReceived);
+      const invKey = String(inv.invoiceNumber || '').trim().toLowerCase();
+      const matchedReturn = invKey ? (returnByInvNo.get(invKey) || 0) : 0;
+      const appliedReturn = Math.min(rawBalance, matchedReturn);
+      const balance = Math.max(0, Math.round((rawBalance - appliedReturn) * 100) / 100);
+      const effectiveStatus = balance <= 0.05 && appliedReturn > 0 && inv.status !== 'paid' ? 'returned' : inv.status;
 
       totalSalesValue += grandTotal;
       totalAmountReceived += amountReceived;
-      if (inv.status === 'paid') paidInvoices++;
+      totalReturned += appliedReturn;
+      if (effectiveStatus === 'paid' || effectiveStatus === 'returned' || balance <= 0.05) paidInvoices++;
       else unpaidInvoices++;
 
       return {
@@ -1230,16 +1257,17 @@ export const getSalesInvoicewise = async (req: AuthRequest, res: Response) => {
         dueDate: inv.dueDate || null,
         customerId: inv.customerId,
         customer: inv.customerSnapshot?.name || 'Unknown',
-        status: inv.status,
+        status: effectiveStatus,
         // ── Amounts (canonical) ──────────────────────────────────────────────
         grandTotal,
         amountReceived,
+        returnedAmount: appliedReturn,
         balance,
         // ── Legacy aliases (for backward compatibility) ───────────────────────
         totalAmount: grandTotal,
         paidAmount: amountReceived,
         balanceAmount: balance,
-        paymentStatus: inv.status,
+        paymentStatus: effectiveStatus,
         // ── Tax detail ───────────────────────────────────────────────────────
         invoiceAmount: inv.totalTaxableAmount || 0,
         taxAmount: inv.totalGST || 0,
@@ -1262,7 +1290,8 @@ export const getSalesInvoicewise = async (req: AuthRequest, res: Response) => {
           totalInvoices,
           totalSalesValue,
           totalAmountReceived,
-          outstanding: Math.max(0, totalSalesValue - totalAmountReceived),
+          totalReturned,
+          outstanding: Math.max(0, totalSalesValue - totalAmountReceived - totalReturned),
           paidInvoices,
           unpaidInvoices,
         },
@@ -2294,10 +2323,30 @@ export const getPurchasesBillwise = async (req: AuthRequest, res: Response) => {
       };
     }
 
-    const bills = await PurchaseBill.find(query).sort({ billDate: -1 }).lean();
+    const returnQuery: any = {
+      businessId,
+      status: { $ne: 'cancelled' },
+      originalBillNumber: { $exists: true, $ne: '' },
+    };
+    if (supplierId) {
+      returnQuery.supplierId = new mongoose.Types.ObjectId(supplierId);
+    }
+
+    const [bills, purchaseReturns] = await Promise.all([
+      PurchaseBill.find(query).sort({ billDate: -1 }).lean(),
+      PurchaseReturn.find(returnQuery).select('originalBillNumber grandTotal').lean(),
+    ]);
+
+    const returnByBillNo = new Map<string, number>();
+    for (const pr of purchaseReturns as any[]) {
+      const key = String(pr.originalBillNumber || '').trim().toLowerCase();
+      if (!key) continue;
+      returnByBillNo.set(key, (returnByBillNo.get(key) || 0) + Number(pr.grandTotal || 0));
+    }
 
     let totalPurchaseValue = 0;
     let totalAmountPaid = 0;
+    let totalReturned = 0;
     let paidBills = 0;
     let unpaidBills = 0;
 
@@ -2307,21 +2356,26 @@ export const getPurchasesBillwise = async (req: AuthRequest, res: Response) => {
     const transformed = bills.map((b: any) => {
       const grandTotal = b.grandTotal || 0;
       const amountPaid = b.amountPaid || 0;
-      // Use stored balance, or compute as fallback
-      const balance = b.balance != null ? b.balance : Math.max(0, grandTotal - amountPaid);
+      const rawBalance = b.balance != null ? b.balance : Math.max(0, grandTotal - amountPaid);
+      const billKey = String(b.billNumber || '').trim().toLowerCase();
+      const matchedReturn = billKey ? (returnByBillNo.get(billKey) || 0) : 0;
+      const appliedReturn = Math.min(rawBalance, matchedReturn);
+      const balance = Math.max(0, Math.round((rawBalance - appliedReturn) * 100) / 100);
+      const effectiveStatus = balance <= 0.05 && appliedReturn > 0 && b.status !== 'paid' ? 'returned' : b.status;
 
       totalPurchaseValue += grandTotal;
       totalAmountPaid += amountPaid;
-      if (b.status === 'paid') paidBills++;
+      totalReturned += appliedReturn;
+      if (effectiveStatus === 'paid' || effectiveStatus === 'returned' || balance <= 0.05) paidBills++;
       else unpaidBills++;
 
       const effectiveDue = b.dueDate ? new Date(b.dueDate) : new Date(b.billDate);
       const dueMid = new Date(effectiveDue);
       dueMid.setHours(0, 0, 0, 0);
-      const isSettled = b.status === 'paid' || balance <= 0.05;
+      const isSettled = effectiveStatus === 'paid' || effectiveStatus === 'returned' || balance <= 0.05;
       const daysLeft = isSettled ? null : Math.round((dueMid.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
       const dueStatusLabel = isSettled
-        ? 'Paid'
+        ? (effectiveStatus === 'returned' ? 'Returned' : 'Paid')
         : daysLeft! < 0
           ? `Overdue by ${Math.abs(daysLeft!)} day${Math.abs(daysLeft!) === 1 ? '' : 's'}`
           : daysLeft === 0
@@ -2339,16 +2393,17 @@ export const getPurchasesBillwise = async (req: AuthRequest, res: Response) => {
         dueStatusLabel,
         supplierId: b.supplierId,
         supplier: b.supplierSnapshot?.name || 'Unknown',
-        status: b.status,
+        status: effectiveStatus,
         // ── Amounts (canonical) ──────────────────────────────────────────────
         grandTotal,
         amountPaid,
+        returnedAmount: appliedReturn,
         balance,
         // ── Legacy aliases (for backward compatibility) ───────────────────────
         totalBillAmount: grandTotal,
         paidAmount: amountPaid,
         balanceAmount: balance,
-        paymentStatus: b.status,
+        paymentStatus: effectiveStatus,
         // ── Tax detail ───────────────────────────────────────────────────────
         taxableAmount: b.totalTaxableAmount || 0,
         gstAmount: b.totalGST || 0,
@@ -2371,7 +2426,8 @@ export const getPurchasesBillwise = async (req: AuthRequest, res: Response) => {
           totalPurchaseBills: bills.length,
           totalPurchaseValue,
           totalAmountPaid,
-          outstanding: Math.max(0, totalPurchaseValue - totalAmountPaid),
+          totalReturned,
+          outstanding: Math.max(0, totalPurchaseValue - totalAmountPaid - totalReturned),
           paidBills,
           unpaidBills,
         },

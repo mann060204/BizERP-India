@@ -50,6 +50,7 @@ function Customer360Content() {
   const [customers, setCustomers] = useState<any[]>([]);
   const [selected, setSelected] = useState<any>(null);
   const [ledger, setLedger] = useState<any[]>([]);
+  const [ledgerBalance, setLedgerBalance] = useState<number | null>(null);
   const [invoices, setInvoices] = useState<any[]>([]);
   const [loadingCustomers, setLoadingCustomers] = useState(true);
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -76,6 +77,8 @@ function Customer360Content() {
         reportsApi.getSalesInvoicewise({ customerId: c._id }),
       ]);
       setLedger(extractArray((ledgerRes as any).data?.ledger || (ledgerRes as any).data || ledgerRes));
+      const balVal = (ledgerRes as any).data?.currentBalance;
+      setLedgerBalance(balVal !== undefined && balVal !== null ? Number(balVal) : null);
       // Backend returns { success, data: { summary, data: [...] } }
       const invData = (invRes as any)?.data?.data || (invRes as any)?.data || invRes;
       setInvoices(extractArray(invData));
@@ -138,10 +141,15 @@ function Customer360Content() {
   const safeInvoices = (Array.isArray(invoices) ? invoices : []).filter(i => i.status !== 'cancelled');
   const safeLedger = Array.isArray(ledger) ? ledger : [];
 
-  // ── CANONICAL CALCULATIONS using correct field names ────────────────────────
+  // ── CANONICAL CALCULATIONS using correct field names + authoritative Ledger balance ──
   const totalSales = safeInvoices.reduce((s, i) => s + (i.grandTotal || 0), 0);
   const totalPaid = safeInvoices.reduce((s, i) => s + (i.amountReceived || 0), 0);
-  const outstanding = Math.max(0, totalSales - totalPaid);
+  const totalInvReturns = safeInvoices.reduce((s, i) => s + (i.returnedAmount || 0), 0);
+  // Authoritative Customer Ledger balance (positive means receivable; 0 or negative Cr means cleared/advance)
+  const outstanding =
+    ledgerBalance !== null
+      ? Math.max(0, Math.round(ledgerBalance * 100) / 100)
+      : Math.max(0, Math.round((totalSales - totalPaid - totalInvReturns) * 100) / 100);
   const invoiceCount = safeInvoices.length;
 
   const itemSummary = buildItemSummary(safeInvoices);
@@ -519,9 +527,26 @@ function Customer360Content() {
                               </td>
                               <td className="px-4 py-2.5 text-slate-500 text-xs">{inv.invoiceDate ? new Date(inv.invoiceDate).toLocaleDateString('en-IN') : '—'}</td>
                               <td className="px-4 py-2.5 text-right">{INR(inv.grandTotal)}</td>
-                              <td className="px-4 py-2.5 text-right text-emerald-600">{INR(inv.amountReceived)}</td>
+                              <td className="px-4 py-2.5 text-right text-emerald-600">
+                                {INR(inv.amountReceived)}
+                                {Number(inv.returnedAmount || 0) > 0 && (
+                                  <span className="block text-[10px] text-teal-600 font-medium">
+                                    Return: {INR(inv.returnedAmount)}
+                                  </span>
+                                )}
+                              </td>
                               <td className="px-4 py-2.5 text-right text-amber-600">{INR(bal)}</td>
-                              <td className="px-4 py-2.5 text-center"><span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${inv.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : inv.status === 'partial' ? 'bg-amber-50 text-amber-700' : 'bg-red-50 text-red-700'}`}>{inv.status}</span></td>
+                              <td className="px-4 py-2.5 text-center">
+                                <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
+                                  inv.status === 'paid'
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : inv.status === 'returned'
+                                    ? 'bg-teal-50 text-teal-700'
+                                    : inv.status === 'partial'
+                                    ? 'bg-amber-50 text-amber-700'
+                                    : 'bg-red-50 text-red-700'
+                                }`}>{inv.status}</span>
+                              </td>
                             </tr>
                           );
                         })}
@@ -586,11 +611,11 @@ function Customer360Content() {
                       ];
                       const colors = ['text-emerald-700 bg-emerald-50', 'text-amber-700 bg-amber-50', 'text-orange-700 bg-orange-50', 'text-red-700 bg-red-50', 'text-red-900 bg-red-100'];
                       return buckets.map((b, i) => {
-                        // Only show unpaid/partial invoices with a real pending balance
-                        const invs = safeInvoices.filter(inv => {
-                          if (inv.status === 'paid') return false;
+                        // Only show unpaid/partial invoices with a real pending balance (and 0 if customer ledger is cleared)
+                        const invs = outstanding <= 0.05 ? [] : safeInvoices.filter(inv => {
+                          if (inv.status === 'paid' || inv.status === 'returned') return false;
                           const pendingBal = inv.balance ?? Math.max(0, (inv.grandTotal||0) - (inv.amountReceived||0));
-                          if (pendingBal <= 0) return false;
+                          if (pendingBal <= 0.05) return false;
                           const ageMs = now - new Date(inv.invoiceDate).getTime();
                           return b.test(ageMs);
                         });
