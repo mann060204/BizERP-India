@@ -20,7 +20,12 @@ export interface ICutPieceInventory extends Document {
   unit: string;
   purchaseRate: number;
   storageLocation: string;
-  wastageEntryId: mongoose.Types.ObjectId;
+  wastageEntryId?: mongoose.Types.ObjectId;
+  cuttingJobId?: mongoose.Types.ObjectId;
+  sourceType?: 'wastage' | 'cutting_optimizer';
+  initialLengthMm?: number;
+  remainingLengthMm?: number;
+  materialCategory?: string;
   status: 'Available' | 'Partial' | 'Consumed';
   usageLogs: ICutPieceUsageLog[];
   createdBy: mongoose.Types.ObjectId;
@@ -41,7 +46,17 @@ const CutPieceInventorySchema = new Schema<ICutPieceInventory>(
     unit: { type: String, default: 'Mtr' },
     purchaseRate: { type: Number, default: 0, min: 0 },
     storageLocation: { type: String, trim: true, default: 'Cut-Piece Rack' },
-    wastageEntryId: { type: Schema.Types.ObjectId, ref: 'FabricWastage', required: true, index: true },
+    wastageEntryId: { type: Schema.Types.ObjectId, ref: 'FabricWastage', required: false, index: true },
+    cuttingJobId: { type: Schema.Types.ObjectId, ref: 'CuttingJob', required: false, index: true },
+    sourceType: {
+      type: String,
+      enum: ['wastage', 'cutting_optimizer'],
+      default: 'wastage',
+      index: true,
+    },
+    initialLengthMm: { type: Number, min: 0 },
+    remainingLengthMm: { type: Number, min: 0 },
+    materialCategory: { type: String, trim: true },
     status: {
       type: String,
       enum: ['Available', 'Partial', 'Consumed'],

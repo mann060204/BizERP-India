@@ -450,3 +450,17 @@ export const quotationConversionApi = {
   markLost: (id: string, data: { status: 'Rejected' | 'Cancelled'; lostReason: string; lostRemarks?: string }) =>
     api.post(`/quotations/${id}/lost`, data).then(res => res.data),
 };
+
+// ─── 1D Cutting Stock Optimizer ──────────────────────────────────────────────
+export const cuttingOptimizerApi = {
+  getSettings: () => api.get('/cutting-optimizer/settings').then(res => res.data),
+  updateSettings: (data: any) => api.put('/cutting-optimizer/settings', data).then(res => res.data),
+  getResources: () => api.get('/cutting-optimizer/resources').then(res => res.data),
+  preview: (data: any) => api.post('/cutting-optimizer/preview', data).then(res => res.data),
+  recalculate: (data: any) => api.post('/cutting-optimizer/recalculate', data).then(res => res.data),
+  listJobsAndReport: (params?: any) => api.get('/cutting-optimizer/jobs', { params }).then(res => res.data),
+  getJob: (id: string) => api.get(`/cutting-optimizer/jobs/${id}`).then(res => res.data),
+  createJob: (data: any) => api.post('/cutting-optimizer/jobs', data).then(res => res.data),
+  confirmJob: (id: string) => api.post(`/cutting-optimizer/jobs/${id}/confirm`).then(res => res.data),
+  cancelJob: (id: string) => api.post(`/cutting-optimizer/jobs/${id}/cancel`).then(res => res.data),
+};

@@ -55,6 +55,7 @@ import reminderRoutes from './routes/reminder.routes';
 import estimationRoutes from './routes/estimation.routes';
 import reconciliationRoutes from './routes/reconciliation.routes';
 import wastageRoutes from './routes/wastage.routes';
+import cuttingOptimizerRoutes from './routes/cuttingOptimizer.routes';
 
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/customers', customerRoutes);
@@ -81,6 +82,7 @@ app.use('/api/v1/reminders', reminderRoutes);
 app.use('/api/v1/estimations', estimationRoutes);
 app.use('/api/v1/reconciliation', reconciliationRoutes);
 app.use('/api/v1/wastage', wastageRoutes);
+app.use('/api/v1/cutting-optimizer', cuttingOptimizerRoutes);
 
 app.get('/api/health', (req: Request, res: Response) => {
   res.status(200).json({ status: 'OK', message: 'ERP API is running' });

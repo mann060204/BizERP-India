@@ -76,6 +76,19 @@ export interface IBusiness extends Document {
   enableManufacturing: boolean;
   enableActualQty: boolean;
   allowNegativeStock?: boolean;
+  cuttingOptimizerSettings?: {
+    defaultUnit: 'mm' | 'cm' | 'm' | 'in' | 'ft';
+    defaultPrecision: number;
+    defaultKerfMm: number;
+    reusableThresholdMm: number;
+    categoryDefaults: Array<{
+      category: string;
+      defaultUnit: 'mm' | 'cm' | 'm' | 'in' | 'ft';
+      precision: number;
+      defaultKerfMm: number;
+      reusableThresholdMm: number;
+    }>;
+  };
   cashInHand: number;
   defaultInvoiceTaxType?: 'GST' | 'NON-GST' | 'ASK';
   defaultQuotationTaxType?: 'GST' | 'NON-GST' | 'ASK';
@@ -215,6 +228,31 @@ const BusinessSchema = new Schema<IBusiness>(
     enableManufacturing: { type: Boolean, default: false },
     enableActualQty: { type: Boolean, default: false },
     allowNegativeStock: { type: Boolean, default: false },
+    cuttingOptimizerSettings: {
+      type: {
+        defaultUnit: { type: String, enum: ['mm', 'cm', 'm', 'in', 'ft'], default: 'ft' },
+        defaultPrecision: { type: Number, default: 2, min: 0, max: 4 },
+        defaultKerfMm: { type: Number, default: 3, min: 0 },
+        reusableThresholdMm: { type: Number, default: 914.4, min: 0 },
+        categoryDefaults: {
+          type: [{
+            category: { type: String, required: true, trim: true },
+            defaultUnit: { type: String, enum: ['mm', 'cm', 'm', 'in', 'ft'], default: 'ft' },
+            precision: { type: Number, default: 2, min: 0, max: 4 },
+            defaultKerfMm: { type: Number, default: 3, min: 0 },
+            reusableThresholdMm: { type: Number, default: 914.4, min: 0 },
+          }],
+          default: [],
+        },
+      },
+      default: {
+        defaultUnit: 'ft',
+        defaultPrecision: 2,
+        defaultKerfMm: 3,
+        reusableThresholdMm: 914.4,
+        categoryDefaults: [],
+      },
+    },
     cashInHand: { type: Number, default: 0 },
     isLocked: { type: Boolean, default: false }
   },

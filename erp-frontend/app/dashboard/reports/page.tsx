@@ -78,6 +78,7 @@ const REPORTS: ReportSection[] = [
       { name: 'Stock Movement',        desc: 'Historical log of all stock in/out',           icon: History,          href: '/dashboard/reports/advanced-inventory/stock-movement', badge: 'IMPROVED' },
       { name: 'Item Batch / Stock Report', desc: 'Opening, In/Out, Closing qty, shade, rack & movement history', icon: Layers, href: '/dashboard/reports/inventory/stock-item-detail', badge: 'NEW' },
       { name: 'Fabric Wastage & Cut-Piece', desc: 'Track fabric cutting loss, reusable cut-pieces & batch deductions', icon: Scissors, href: '/dashboard/reports/inventory/fabric-wastage', badge: 'NEW' },
+      { name: '1D Cutting & Utilization', desc: 'Rod/track 1D cutting plans, kerf loss, reusable remnants & wastage %', icon: Scissors, href: '/dashboard/manufacturing/cutting-optimizer?tab=reports', badge: 'NEW' },
       { name: 'Discount Report',       desc: 'Customer sales discounts vs supplier purchase discounts', icon: Tag,     href: '/dashboard/reports/inventory/discount-report', badge: 'NEW' },
       { name: 'Warehouse-wise Stock',  desc: 'Inventory by physical location',               icon: Boxes,            href: '/dashboard/reports/advanced-inventory/warehouse-stock' },
       { name: 'Dead Stock Analysis',   desc: 'Unsold capital & liquidation recommendations', icon: TrendingDown,     href: '/dashboard/reports/advanced-inventory/dead-stock-advanced', badge: 'CONSOLIDATED' },
