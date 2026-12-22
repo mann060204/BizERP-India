@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { customersApi, reportsApi } from '../../../../../lib/erp-api';
 import { safeINR, extractArray, getBillHref } from '../../../../../lib/report-utils';
 import { exportReportExcel, exportReportPDF, fmtDate, ExportColumn } from '../../../../../lib/report-export';
+import { formatAccountingBalance } from '@/lib/utils';
 
 const INR = safeINR;
 
@@ -86,7 +87,7 @@ function Customer360Content() {
   const filtered = customers.filter(c =>
     (c.name || '').toLowerCase().includes(search.toLowerCase()) ||
     (c.mobile || c.phone || '').includes(search) ||
-    (c.city || '').toLowerCase().includes(search.toLowerCase())
+    (c.billingAddress?.city || c.city || '').toLowerCase().includes(search.toLowerCase())
   );
 
   useEffect(() => {
@@ -134,7 +135,7 @@ function Customer360Content() {
     }
   }, [qCustomerId, qCustomerName, customers, loadingCustomers, loadCustomerDetail]);
 
-  const safeInvoices = Array.isArray(invoices) ? invoices : [];
+  const safeInvoices = (Array.isArray(invoices) ? invoices : []).filter(i => i.status !== 'cancelled');
   const safeLedger = Array.isArray(ledger) ? ledger : [];
 
   // ── CANONICAL CALCULATIONS using correct field names ────────────────────────
@@ -240,7 +241,7 @@ function Customer360Content() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold text-slate-800 text-sm truncate">{c.name}</p>
-                  <p className="text-xs text-slate-400 mt-0.5 truncate">{c.phone || c.city || 'No details'}</p>
+                  <p className="text-xs text-slate-400 mt-0.5 truncate">{c.mobile || c.phone || c.billingAddress?.city || c.city || 'No details'}</p>
                 </div>
               </button>
             ))}
@@ -275,10 +276,10 @@ function Customer360Content() {
                   <div className="flex-1">
                     <h2 className="text-xl font-bold text-slate-900">{selected.name}</h2>
                     <div className="flex flex-wrap gap-4 mt-2 text-sm text-slate-500">
-                      {selected.phone && <span>📞 {selected.phone}</span>}
+                      {(selected.mobile || selected.phone) && <span>📞 {selected.mobile || selected.phone}</span>}
                       {selected.email && <span>✉ {selected.email}</span>}
-                      {selected.city && <span>📍 {selected.city}, {selected.state}</span>}
-                      {selected.gstNumber && <span>🏛 GST: {selected.gstNumber}</span>}
+                      {(selected.billingAddress?.city || selected.city) && <span>📍 {selected.billingAddress?.city || selected.city}, {selected.billingAddress?.state || selected.state}</span>}
+                      {(selected.gstin || selected.gstNumber) && <span>🏛 GST: {selected.gstin || selected.gstNumber}</span>}
                     </div>
                   </div>
                 </div>
@@ -320,11 +321,16 @@ function Customer360Content() {
                     <h3 className="font-semibold text-slate-800 mb-4">Customer Information</h3>
                     <div className="grid grid-cols-2 gap-4 text-sm">
                       {[
-                        ['Name', selected.name], ['Phone', selected.phone], ['Email', selected.email],
-                        ['City', selected.city], ['State', selected.state], ['Pincode', selected.pincode],
-                        ['GST Number', selected.gstNumber], ['Credit Limit', INR(selected.creditLimit)],
-                        ['Credit Days', selected.creditDays ? `${selected.creditDays} days` : '—'],
-                        ['Balance', INR(selected.balance)],
+                        ['Name', selected.name],
+                        ['Phone', selected.mobile || selected.phone],
+                        ['Email', selected.email],
+                        ['City', selected.billingAddress?.city || selected.city],
+                        ['State', selected.billingAddress?.state || selected.state],
+                        ['Pincode', selected.billingAddress?.pinCode || selected.pincode],
+                        ['GST Number', selected.gstin || selected.gstNumber],
+                        ['Credit Limit', selected.creditLimit ? INR(selected.creditLimit) : ''],
+                        ['Credit Days', selected.creditDays ? `${selected.creditDays} days` : ''],
+                        ['Current Balance', formatAccountingBalance(selected.currentBalance ?? selected.balance ?? outstanding, 'customer').text],
                       ].filter(([,v]) => v).map(([label, value], i) => (
                         <div key={i}><div className="text-xs text-slate-400 mb-0.5">{label}</div><div className="font-medium text-slate-800">{value || '—'}</div></div>
                       ))}
@@ -401,10 +407,38 @@ function Customer360Content() {
                           </td>
                           <td className="px-4 py-2.5 text-right text-red-600">{e.debit ? INR(e.debit) : ''}</td>
                           <td className="px-4 py-2.5 text-right text-emerald-600">{e.credit ? INR(e.credit) : ''}</td>
-                          <td className="px-4 py-2.5 text-right font-semibold">{INR(e.balance || e.runningBalance)}</td>
+                          <td className="px-4 py-2.5 text-right font-semibold">
+                            {(() => {
+                              const rawBal = e.closingBalance ?? e.balance ?? e.runningBalance ?? 0;
+                              const fmtBal = formatAccountingBalance(rawBal, 'customer');
+                              return <span className={fmtBal.colorClass}>{fmtBal.text}</span>;
+                            })()}
+                          </td>
                         </tr>
                       );})}
                     </tbody>
+                    {safeLedger.length > 0 && (
+                      <tfoot className="bg-slate-50 border-t-2 border-slate-200 font-bold text-slate-800">
+                        <tr>
+                          <td colSpan={2} className="px-4 py-2.5 text-xs uppercase tracking-wider text-slate-500">
+                            Total ({safeLedger.length} entries)
+                          </td>
+                          <td className="px-4 py-2.5 text-right text-red-600">
+                            {INR(safeLedger.reduce((s: number, e: any) => s + Number(e.debit || 0), 0))}
+                          </td>
+                          <td className="px-4 py-2.5 text-right text-emerald-600">
+                            {INR(safeLedger.reduce((s: number, e: any) => s + Number(e.credit || 0), 0))}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            {(() => {
+                              const latestBal = safeLedger[0]?.closingBalance ?? safeLedger[0]?.balance ?? safeLedger[0]?.runningBalance ?? 0;
+                              const fmtBal = formatAccountingBalance(latestBal, 'customer');
+                              return <span className={fmtBal.colorClass}>{fmtBal.text}</span>;
+                            })()}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               )}

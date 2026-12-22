@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { suppliersApi, reportsApi } from '../../../../../lib/erp-api';
 import { safeINR, safeNum, extractArray, getBillHref } from '../../../../../lib/report-utils';
 import { exportReportExcel, exportReportPDF, fmtDate, ExportColumn } from '../../../../../lib/report-export';
+import { formatAccountingBalance } from '@/lib/utils';
 
 const INR = safeINR;
 
@@ -105,7 +106,7 @@ function Supplier360Content() {
   }, [qSupplierId, qSupplierName, suppliers, loadingSuppliers, loadDetail]);
 
   // Always-safe arrays — never crash on .reduce/.map/.filter
-  const safePurchases = Array.isArray(purchases) ? purchases : [];
+  const safePurchases = (Array.isArray(purchases) ? purchases : []).filter(p => p.status !== 'cancelled');
   const safeLedger = Array.isArray(ledger) ? ledger : [];
 
   // ── CANONICAL CALCULATIONS using correct PurchaseBill field names ───────────
@@ -200,7 +201,7 @@ function Supplier360Content() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold text-slate-800 text-sm truncate">{s.name}</p>
-                  <p className="text-xs text-slate-400 mt-0.5 truncate">{s.phone || s.city || 'No details'}</p>
+                  <p className="text-xs text-slate-400 mt-0.5 truncate">{s.mobile || s.phone || s.address?.city || s.city || 'No details'}</p>
                 </div>
               </button>
             ))}
@@ -235,10 +236,12 @@ function Supplier360Content() {
                   <div className="flex-1">
                     <h2 className="text-xl font-bold text-slate-900">{selected.name}</h2>
                     <div className="flex flex-wrap gap-4 mt-2 text-sm text-slate-500">
-                      {selected.phone && <span>📞 {selected.phone}</span>}
+                      {(selected.mobile || selected.phone) && <span>📞 {selected.mobile || selected.phone}</span>}
                       {selected.email && <span>✉ {selected.email}</span>}
-                      {selected.city && <span>📍 {selected.city}, {selected.state}</span>}
-                      {selected.gstNumber && <span>🏛 GST: {selected.gstNumber}</span>}
+                      {(selected.address?.city || selected.billingAddress?.city || selected.city) && (
+                        <span>📍 {selected.address?.city || selected.billingAddress?.city || selected.city}, {selected.address?.state || selected.billingAddress?.state || selected.state}</span>
+                      )}
+                      {(selected.gstin || selected.gstNumber) && <span>🏛 GST: {selected.gstin || selected.gstNumber}</span>}
                     </div>
                   </div>
                 </div>
@@ -269,7 +272,15 @@ function Supplier360Content() {
                 <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
                   <h3 className="font-semibold text-slate-800 mb-4">Supplier Information</h3>
                   <div className="grid grid-cols-2 gap-4 text-sm">
-                    {[['Name', selected.name], ['Phone', selected.phone], ['Email', selected.email], ['City', selected.city], ['State', selected.state], ['GST Number', selected.gstNumber], ['Balance', INR(selected.balance)]].filter(([,v]) => v).map(([label, value], i) => (
+                    {[
+                      ['Name', selected.name],
+                      ['Phone', selected.mobile || selected.phone],
+                      ['Email', selected.email],
+                      ['City', selected.address?.city || selected.billingAddress?.city || selected.city],
+                      ['State', selected.address?.state || selected.billingAddress?.state || selected.state],
+                      ['GST Number', selected.gstin || selected.gstNumber],
+                      ['Current Balance', formatAccountingBalance(selected.currentBalance ?? selected.balance ?? -outstanding, 'supplier').text],
+                    ].filter(([,v]) => v).map(([label, value], i) => (
                       <div key={i}><div className="text-xs text-slate-400 mb-0.5">{label}</div><div className="font-medium text-slate-800">{value || '—'}</div></div>
                     ))}
                   </div>
@@ -300,11 +311,39 @@ function Supplier360Content() {
                             </td>
                             <td className="px-4 py-2.5 text-right text-red-600">{e.debit ? INR(e.debit) : ''}</td>
                             <td className="px-4 py-2.5 text-right text-emerald-600">{e.credit ? INR(e.credit) : ''}</td>
-                            <td className="px-4 py-2.5 text-right font-semibold">{INR(e.balance || e.runningBalance)}</td>
+                            <td className="px-4 py-2.5 text-right font-semibold">
+                              {(() => {
+                                const rawBal = e.closingBalance ?? e.balance ?? e.runningBalance ?? 0;
+                                const fmtBal = formatAccountingBalance(rawBal, 'supplier');
+                                return <span className={fmtBal.colorClass}>{fmtBal.text}</span>;
+                              })()}
+                            </td>
                           </tr>
                         );})
                       }
                     </tbody>
+                    {safeLedger.length > 0 && (
+                      <tfoot className="bg-slate-50 border-t-2 border-slate-200 font-bold text-slate-800">
+                        <tr>
+                          <td colSpan={2} className="px-4 py-2.5 text-xs uppercase tracking-wider text-slate-500">
+                            Total ({safeLedger.length} entries)
+                          </td>
+                          <td className="px-4 py-2.5 text-right text-red-600">
+                            {INR(safeLedger.reduce((s: number, e: any) => s + Number(e.debit || 0), 0))}
+                          </td>
+                          <td className="px-4 py-2.5 text-right text-emerald-600">
+                            {INR(safeLedger.reduce((s: number, e: any) => s + Number(e.credit || 0), 0))}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            {(() => {
+                              const latestBal = safeLedger[0]?.closingBalance ?? safeLedger[0]?.balance ?? safeLedger[0]?.runningBalance ?? 0;
+                              const fmtBal = formatAccountingBalance(latestBal, 'supplier');
+                              return <span className={fmtBal.colorClass}>{fmtBal.text}</span>;
+                            })()}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               )}

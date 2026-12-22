@@ -82,7 +82,11 @@ export async function syncPendingQuotationReminders(businessId: string, fallback
 
 export const getQuotations = async (req: Request, res: Response) => {
   try {
-    const quotations = await Quotation.find({ businessId: (req as any).user.businessId }).sort({ quotationDate: -1, createdAt: -1 }).populate('customerId', 'name');
+    const query: any = { businessId: (req as any).user.businessId };
+    if (req.query.customerId) {
+      query.customerId = req.query.customerId;
+    }
+    const quotations = await Quotation.find(query).sort({ quotationDate: -1, createdAt: -1 }).populate('customerId', 'name');
     res.json({ quotations });
   } catch (error: any) {
     res.status(500).json({ message: error.message });

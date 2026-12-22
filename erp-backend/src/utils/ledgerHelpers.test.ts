@@ -1,4 +1,4 @@
-import { formatLedgerPaymentDetails } from './ledgerHelpers';
+import { findDuplicatePartyPaymentLedgerIds, formatLedgerPaymentDetails } from './ledgerHelpers';
 
 describe('formatLedgerPaymentDetails for Customer & Supplier Ledgers', () => {
   it('returns "-" for zero-rupee bill/invoice rows even if paymentMode defaults to Cash', () => {
@@ -95,5 +95,52 @@ describe('formatLedgerPaymentDetails for Customer & Supplier Ledgers', () => {
         partyKind: 'supplier',
       })
     ).toBe('PurchaseReturn');
+  });
+});
+
+describe('findDuplicatePartyPaymentLedgerIds', () => {
+  it('detects legacy customer "Payment against Invoice" rows duplicated alongside canonical UPI receipts', () => {
+    const ids = findDuplicatePartyPaymentLedgerIds(
+      'customer',
+      [
+        { _id: 'l1', referenceType: 'Invoice', referenceId: 'inv1', description: 'Sales Invoice #INV/0250-26-27', debit: 12551, credit: 0 },
+        { _id: 'l2', referenceType: 'Payment', referenceId: 'inv1', description: 'Payment Received (Inv #INV/0250-26-27) - UPI', debit: 0, credit: 2000 },
+        { _id: 'l3', referenceType: 'Payment', referenceId: 'inv1', description: 'Payment Received (Inv #INV/0250-26-27) - UPI', debit: 0, credit: 3000 },
+        { _id: 'l4', referenceType: 'Payment', referenceId: 'UTR999', description: 'Payment against Invoice #INV/0250-26-27', debit: 0, credit: 3000 },
+        { _id: 'l5', referenceType: 'Payment', referenceId: 'INV/0250-26-27', description: 'Payment against Invoice #INV/0250-26-27', debit: 0, credit: 2000 },
+        { _id: 'l6', referenceType: 'Payment', referenceId: 'ADV1', description: 'Advance Cash Receipt', debit: 0, credit: 1000 },
+      ],
+      [{ _id: 'inv1', docNumber: 'INV/0250-26-27', settledAmount: 5000 }]
+    );
+
+    expect(ids).toEqual(['l4', 'l5']);
+  });
+
+  it('keeps "Payment against Invoice" rows when no canonical Payment Received rows exist', () => {
+    const ids = findDuplicatePartyPaymentLedgerIds(
+      'customer',
+      [
+        { _id: 'l1', referenceType: 'Invoice', referenceId: 'inv2', description: 'Sales Invoice #INV/0021-26-27', debit: 8992, credit: 0 },
+        { _id: 'l2', referenceType: 'Payment', referenceId: 'INV/0021-26-27', description: 'Payment against Invoice #INV/0021-26-27', debit: 0, credit: 8992 },
+      ],
+      [{ _id: 'inv2', docNumber: 'INV/0021-26-27', settledAmount: 8992 }]
+    );
+
+    expect(ids).toEqual([]);
+  });
+
+  it('detects legacy supplier "Payment against Bill" rows duplicated alongside lumped Payment Made rows', () => {
+    const ids = findDuplicatePartyPaymentLedgerIds(
+      'supplier',
+      [
+        { _id: 's1', referenceType: 'Purchase', referenceId: 'bill1', description: 'Purchase Bill #CUT/1094/26-27', debit: 0, credit: 5000 },
+        { _id: 's2', referenceType: 'Payment', referenceId: 'bill1', description: 'Payment Made (Bill #CUT/1094/26-27) - UPI', debit: 5000, credit: 0 },
+        { _id: 's3', referenceType: 'Payment', referenceId: 'CUT/1094/26-27', description: 'Payment against Bill #CUT/1094/26-27', debit: 2000, credit: 0 },
+        { _id: 's4', referenceType: 'Payment', referenceId: 'CUT/1094/26-27', description: 'Payment against Bill #CUT/1094/26-27', debit: 3000, credit: 0 },
+      ],
+      [{ _id: 'bill1', docNumber: 'CUT/1094/26-27', settledAmount: 5000 }]
+    );
+
+    expect(ids).toEqual(['s3', 's4']);
   });
 });

@@ -275,26 +275,32 @@ export default function CustomerManagementWorkspace({
     refreshLedger();
 
     invoicesApi
-      .list()
+      .list({ customerId, limit: 1000 })
       .then((res) => {
         const all = res.data?.invoices || [];
-        setInvoices(all.filter((inv: any) => inv.customerId === customerId || inv.customerId?._id === customerId));
+        setInvoices(
+          all.filter((inv: any) => String(inv.customerId?._id || inv.customerId || '') === String(customerId))
+        );
       })
       .catch(() => {});
 
     quotationsApi
-      .getAll()
+      .getAll({ customerId })
       .then((res) => {
         const all = res?.quotations || [];
-        setQuotations(all.filter((q: any) => q.customerId === customerId || q.customerId?._id === customerId));
+        setQuotations(
+          all.filter((q: any) => String(q.customerId?._id || q.customerId || '') === String(customerId))
+        );
       })
       .catch(() => {});
 
     estimationsApi
-      .list({ limit: 100 })
+      .list({ customerId, limit: 200 })
       .then((res) => {
         const all = res.data?.estimations || [];
-        setEstimations(all.filter((e: any) => e.customerId === customerId || e.customerId?._id === customerId));
+        setEstimations(
+          all.filter((e: any) => String(e.customerId?._id || e.customerId || '') === String(customerId))
+        );
       })
       .catch(() => {});
   }, [customerId, isNew, refreshLedger, router]);

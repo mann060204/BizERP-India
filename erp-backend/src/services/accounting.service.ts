@@ -5,14 +5,93 @@ import Customer from '../models/Customer.model';
 import Supplier from '../models/Supplier.model';
 import Business from '../models/Business.model';
 import PaymentMode from '../models/PaymentMode.model';
+import { escapeLedgerRegex, findDuplicatePartyPaymentLedgerIds } from '../utils/ledgerHelpers';
 
 export class AccountingService {
+  /**
+   * Safely removes duplicate legacy "Payment against Invoice/Bill" ledger rows
+   * whenever the corresponding document already has canonical "Payment Received/Made" rows.
+   */
+  static async deduplicatePartyLedgerPayments(
+    businessId: string,
+    partyKind: 'customer' | 'supplier',
+    entityId: string
+  ): Promise<number> {
+    if (!entityId) return 0;
+    const filter =
+      partyKind === 'customer'
+        ? { businessId, customerId: entityId, referenceType: 'Payment' }
+        : { businessId, supplierId: entityId, referenceType: 'Payment' };
+
+    const paymentLedgers = await AccountLedger.find(filter)
+      .select('_id description referenceType referenceId voucherNo debit credit')
+      .lean();
+    if (paymentLedgers.length <= 1) return 0;
+
+    let docSummaries: Array<{ _id: string; docNumber: string; settledAmount: number }> = [];
+    if (partyKind === 'customer') {
+      const InvoiceModel = mongoose.models.Invoice || mongoose.model('Invoice');
+      const docs = await InvoiceModel.find({ businessId, customerId: entityId, status: { $ne: 'cancelled' } })
+        .select('_id invoiceNumber amountReceived')
+        .lean();
+      docSummaries = docs.map((d: any) => ({
+        _id: String(d._id),
+        docNumber: String(d.invoiceNumber || ''),
+        settledAmount: Number(d.amountReceived || 0),
+      }));
+    } else {
+      const PurchaseBillModel = mongoose.models.PurchaseBill || mongoose.model('PurchaseBill');
+      const docs = await PurchaseBillModel.find({ businessId, supplierId: entityId, status: { $ne: 'cancelled' } })
+        .select('_id billNumber amountPaid')
+        .lean();
+      docSummaries = docs.map((d: any) => ({
+        _id: String(d._id),
+        docNumber: String(d.billNumber || ''),
+        settledAmount: Number(d.amountPaid || 0),
+      }));
+    }
+
+    const dupIds = findDuplicatePartyPaymentLedgerIds(
+      partyKind,
+      paymentLedgers.map((l: any) => ({ ...l, _id: String(l._id) })),
+      docSummaries
+    );
+    if (dupIds.length === 0) return 0;
+
+    await AccountLedger.deleteMany({ businessId, _id: { $in: dupIds } });
+    return dupIds.length;
+  }
+
+  /**
+   * Deduplicates all customer or supplier ledger payment duplicates across a business.
+   */
+  static async deduplicateBusinessLedgerPayments(
+    businessId: string,
+    partyKind: 'customer' | 'supplier'
+  ): Promise<number> {
+    const field = partyKind === 'customer' ? 'customerId' : 'supplierId';
+    const distinctIds = await AccountLedger.distinct(field, {
+      businessId,
+      referenceType: 'Payment',
+      [field]: { $exists: true, $ne: null },
+    });
+    let removed = 0;
+    for (const id of distinctIds) {
+      if (id) {
+        removed += await this.deduplicatePartyLedgerPayments(businessId, partyKind, String(id));
+      }
+    }
+    return removed;
+  }
+
   /**
    * Recalculates and updates the real-time balance of a Customer based on their Ledger
    */
   static async updateCustomerBalance(customerId: string | mongoose.Types.ObjectId, businessId: string) {
     const customer = await Customer.findOne({ _id: customerId, businessId });
     if (!customer) return 0;
+
+    await this.deduplicatePartyLedgerPayments(businessId, 'customer', customer._id.toString());
 
     const ledgers = await AccountLedger.find({ customerId, businessId }).sort({ date: 1, createdAt: 1 });
     
@@ -41,6 +120,8 @@ export class AccountingService {
   static async updateSupplierBalance(supplierId: string | mongoose.Types.ObjectId, businessId: string) {
     const supplier = await Supplier.findOne({ _id: supplierId, businessId });
     if (!supplier) return 0;
+
+    await this.deduplicatePartyLedgerPayments(businessId, 'supplier', supplier._id.toString());
 
     const ledgers = await AccountLedger.find({ supplierId, businessId }).sort({ date: 1, createdAt: 1 });
     
@@ -291,10 +372,18 @@ export class AccountingService {
    */
   static async reverseInvoice(invoice: any) {
     if (!invoice.customerId) return;
+    const invNoPattern = invoice.invoiceNumber
+      ? new RegExp(`^Payment against Invoice #${escapeLedgerRegex(invoice.invoiceNumber)}(\\s|$)`, 'i')
+      : null;
+
     await AccountLedger.deleteMany({
       businessId: invoice.businessId,
-      referenceId: invoice._id.toString(),
-      referenceType: { $in: ['Invoice', 'Payment'] }
+      customerId: invoice.customerId,
+      referenceType: { $in: ['Invoice', 'Payment'] },
+      $or: [
+        { referenceId: invoice._id.toString() },
+        ...(invNoPattern ? [{ referenceType: 'Payment', description: { $regex: invNoPattern } }] : []),
+      ],
     });
     
     // Reverse Cash/Bank
@@ -371,10 +460,18 @@ export class AccountingService {
    */
   static async reversePurchaseBill(bill: any) {
     if (!bill.supplierId) return;
+    const billNoPattern = bill.billNumber
+      ? new RegExp(`^Payment against Bill #${escapeLedgerRegex(bill.billNumber)}(\\s|$)`, 'i')
+      : null;
+
     await AccountLedger.deleteMany({
       businessId: bill.businessId,
-      referenceId: bill._id.toString(),
-      referenceType: { $in: ['Purchase', 'Payment'] }
+      supplierId: bill.supplierId,
+      referenceType: { $in: ['Purchase', 'Payment'] },
+      $or: [
+        { referenceId: bill._id.toString() },
+        ...(billNoPattern ? [{ referenceType: 'Payment', description: { $regex: billNoPattern } }] : []),
+      ],
     });
     
     const billDate = bill.billDate ? new Date(bill.billDate) : new Date();
@@ -536,7 +633,17 @@ export class AccountingService {
   /**
    * Records a generic Payment Received from a Customer
    */
-  static async recordCustomerPayment(businessId: string, customerId: string, amount: number, paymentMode: string, date: Date, referenceNo: string, notes: string, bankId?: string) {
+  static async recordCustomerPayment(
+    businessId: string,
+    customerId: string,
+    amount: number,
+    paymentMode: string,
+    date: Date,
+    referenceNo: string,
+    notes: string,
+    bankId?: string,
+    ledgerReferenceId?: string
+  ) {
     const customerDoc = await Customer.findOne({ _id: customerId, businessId });
     await AccountLedger.create({
       businessId,
@@ -546,13 +653,13 @@ export class AccountingService {
       debit: 0,
       credit: amount, // Credit customer because they paid us
       referenceType: 'Payment',
-      referenceId: referenceNo,
+      referenceId: ledgerReferenceId || referenceNo,
       voucherType: 'Receipt',
       voucherNo: referenceNo || undefined,
       partyName: customerDoc?.name || ''
     });
     await this.updateCashOrBankBalance(businessId, amount, paymentMode || 'Cash', bankId, true,
-      `Payment Received from ${customerDoc?.name || 'Customer'}`, 'Payment', referenceNo,
+      `Payment Received from ${customerDoc?.name || 'Customer'}`, 'Payment', ledgerReferenceId || referenceNo,
       date
     );
     return await this.updateCustomerBalance(customerId, businessId);
@@ -561,7 +668,17 @@ export class AccountingService {
   /**
    * Records a generic Payment Made to a Supplier
    */
-  static async recordSupplierPayment(businessId: string, supplierId: string, amount: number, paymentMode: string, date: Date, referenceNo: string, notes: string, bankId?: string) {
+  static async recordSupplierPayment(
+    businessId: string,
+    supplierId: string,
+    amount: number,
+    paymentMode: string,
+    date: Date,
+    referenceNo: string,
+    notes: string,
+    bankId?: string,
+    ledgerReferenceId?: string
+  ) {
     const supplierDoc = await Supplier.findOne({ _id: supplierId, businessId });
     await AccountLedger.create({
       businessId,
@@ -571,13 +688,13 @@ export class AccountingService {
       debit: amount, // Debit supplier because we paid them
       credit: 0,
       referenceType: 'Payment',
-      referenceId: referenceNo,
+      referenceId: ledgerReferenceId || referenceNo,
       voucherType: 'Payment',
       voucherNo: referenceNo || undefined,
       partyName: supplierDoc?.name || ''
     });
     await this.updateCashOrBankBalance(businessId, amount, paymentMode || 'Cash', bankId, false,
-      `Payment Made to ${supplierDoc?.name || 'Supplier'}`, 'Payment', referenceNo,
+      `Payment Made to ${supplierDoc?.name || 'Supplier'}`, 'Payment', ledgerReferenceId || referenceNo,
       date
     );
     return await this.updateSupplierBalance(supplierId, businessId);

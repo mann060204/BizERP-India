@@ -77,3 +77,87 @@ export function formatLedgerPaymentDetails(input: LedgerPaymentDetailInput): str
 
   return input.voucherType || input.referenceType || '-';
 }
+
+export interface PartyLedgerDocSummary {
+  _id: string;
+  docNumber: string;
+  settledAmount: number;
+}
+
+export interface PartyLedgerEntryLike {
+  _id: string;
+  description?: string;
+  referenceType?: string;
+  referenceId?: string;
+  voucherNo?: string;
+  debit?: number;
+  credit?: number;
+}
+
+export function escapeLedgerRegex(str: string): string {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Detects duplicate payment ledger entries caused when a quick status payment
+ * ("Payment against Invoice #<no>" / "Payment against Bill #<no>") was stored under
+ * a non-document referenceId (e.g. UTR or bill/invoice number) and later an
+ * invoice/bill update ran reverse + re-record ("Payment Received (Inv #<no>)" /
+ * "Payment Made (Bill #<no>)") from paymentHistory/amountPaid without removing
+ * the legacy status payment rows.
+ */
+export function findDuplicatePartyPaymentLedgerIds(
+  partyKind: 'customer' | 'supplier',
+  ledgers: PartyLedgerEntryLike[],
+  docs: PartyLedgerDocSummary[]
+): string[] {
+  const dupIds: string[] = [];
+  const prefix = partyKind === 'customer' ? 'Payment against Invoice #' : 'Payment against Bill #';
+  const canonicalPrefix = partyKind === 'customer' ? 'Payment Received (Inv #' : 'Payment Made (Bill #';
+
+  for (const doc of docs) {
+    const docId = String(doc._id || '');
+    const docNo = String(doc.docNumber || '').trim();
+    const settled = Number(doc.settledAmount || 0);
+    if (!docId || !docNo || settled <= 0) continue;
+
+    const getAmt = (entry: PartyLedgerEntryLike) =>
+      partyKind === 'customer' ? Number(entry.credit || 0) : Number(entry.debit || 0);
+
+    const legacyTag = `${prefix}${docNo}`.toLowerCase();
+    const canonicalTag = `${canonicalPrefix}${docNo}`.toLowerCase();
+
+    const canonicalEntries = ledgers.filter((l) => {
+      if (l.referenceType !== 'Payment') return false;
+      const amt = getAmt(l);
+      if (amt <= 0) return false;
+      const descLower = String(l.description || '').toLowerCase();
+      return String(l.referenceId || '') === docId && descLower.includes(canonicalTag);
+    });
+
+    if (canonicalEntries.length === 0) continue;
+
+    const canonicalSum = canonicalEntries.reduce((s, l) => s + getAmt(l), 0);
+    if (canonicalSum + 0.05 < settled) continue;
+
+    const orphanedStatusEntries = ledgers.filter((l) => {
+      if (l.referenceType !== 'Payment') return false;
+      const amt = getAmt(l);
+      if (amt <= 0) return false;
+      if (String(l.referenceId || '') === docId) return false;
+      const descLower = String(l.description || '').trim().toLowerCase();
+      return descLower === legacyTag;
+    });
+
+    let remainingBudget = canonicalSum + 0.05;
+    for (const orphan of orphanedStatusEntries) {
+      const amt = getAmt(orphan);
+      if (amt <= remainingBudget) {
+        dupIds.push(String(orphan._id));
+        remainingBudget -= amt;
+      }
+    }
+  }
+
+  return Array.from(new Set(dupIds));
+}

@@ -678,7 +678,7 @@ export const updatePurchaseStatus = async (req: AuthRequest, res: Response): Pro
       if (purchase.amountPaid + 0.05 >= purchase.grandTotal) purchase.status = 'paid';
       else if (purchase.amountPaid > 0) purchase.status = 'partial';
       
-      // Record the specific payment in the ledger
+      // Record the specific payment in the ledger tied to purchase._id so edits/reversals stay deduplicated
       if (purchase.supplierId) {
         await AccountingService.recordSupplierPayment(
           purchase.businessId.toString(),
@@ -688,7 +688,8 @@ export const updatePurchaseStatus = async (req: AuthRequest, res: Response): Pro
           paymentDate ? new Date(paymentDate) : new Date(),
           purchase.billNumber,
           `Payment against Bill #${purchase.billNumber}`,
-          paymentBankId
+          paymentBankId,
+          purchase._id.toString()
         );
       }
     } else if (amountPaid !== undefined) {

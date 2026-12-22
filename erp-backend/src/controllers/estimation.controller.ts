@@ -145,9 +145,10 @@ export const getNextEstimateNumber = async (req: AuthRequest, res: Response): Pr
 export const getEstimations = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const businessId = req.user!.businessId;
-    const { search, status, limit = '50' } = req.query as Record<string, string>;
+    const { search, status, customerId, limit = '50' } = req.query as Record<string, string>;
     const query: any = { businessId };
     if (status && status !== 'ALL') query.status = status;
+    if (customerId) query.customerId = customerId;
     if (search && search.trim()) {
       const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const regex = { $regex: escaped, $options: 'i' };

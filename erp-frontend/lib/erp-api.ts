@@ -411,7 +411,7 @@ export const remindersApi = {
 // ─── Estimation Book ──────────────────────────────────────────────────────────
 export const estimationsApi = {
   nextNumber: () => api.get('/estimations/next-number'),
-  list: (params?: { search?: string; status?: string; limit?: number }) => api.get('/estimations', { params }),
+  list: (params?: { search?: string; status?: string; customerId?: string; limit?: number }) => api.get('/estimations', { params }),
   get: (id: string) => api.get(`/estimations/${id}`),
   create: (data: any) => api.post('/estimations', data),
   update: (id: string, data: any) => api.put(`/estimations/${id}`, data),

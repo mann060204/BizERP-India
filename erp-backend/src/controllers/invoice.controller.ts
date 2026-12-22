@@ -1039,7 +1039,7 @@ export const updateInvoiceStatus = async (req: AuthRequest, res: Response): Prom
         bankId: paymentBankId || undefined,
       });
       
-      // Record the specific payment in the ledger
+      // Record the specific payment in the ledger tied to invoice._id so edits/reversals stay deduplicated
       await AccountingService.recordCustomerPayment(
         invoice.businessId.toString(),
         invoice.customerId!.toString(),
@@ -1048,7 +1048,8 @@ export const updateInvoiceStatus = async (req: AuthRequest, res: Response): Prom
         paymentDate ? new Date(paymentDate) : new Date(),
         cleanRef || invoice.invoiceNumber,
         `Payment against Invoice #${invoice.invoiceNumber}`,
-        paymentBankId
+        paymentBankId,
+        invoice._id.toString()
       );
 
       if (String(paymentMode || '').toLowerCase().includes('upi')) {

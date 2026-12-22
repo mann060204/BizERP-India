@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import Invoice from '../models/Invoice.model';
 import PurchaseBill from '../models/PurchaseBill.model';
 import Product from '../models/Product.model';
+import { AccountingService } from '../services/accounting.service';
 
 // --- HELPER FUNCTION TO GET PRODUCTS WITH REAL COST DATA ---
 const getProductsMap = async (businessId: mongoose.Types.ObjectId) => {
@@ -1575,10 +1576,11 @@ export const getCityWiseCustomerReport = async (req: AuthRequest, res: Response)
 export const getCustomerLedgerReport = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
+    await AccountingService.deduplicateBusinessLedgerPayments(req.user!.businessId, 'customer');
     const AccountLedger = mongoose.model('AccountLedger');
     // Fix: Query by customerId existence, not entityType
     const ledgers = await AccountLedger.find({ businessId, customerId: { $exists: true, $ne: null } })
-      .sort({ date: 1 })
+      .sort({ date: 1, createdAt: 1 })
       .lean();
 
     let totalDebit = 0, totalCredit = 0;
@@ -1851,9 +1853,10 @@ export const getCustomerWiseItemSales = async (req: AuthRequest, res: Response) 
 export const getSupplierLedgerReport = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
+    await AccountingService.deduplicateBusinessLedgerPayments(req.user!.businessId, 'supplier');
     const AccountLedger = mongoose.model('AccountLedger');
     // Fix: Query by supplierId existence, not entityType
-    const ledgers = await AccountLedger.find({ businessId, supplierId: { $exists: true, $ne: null } }).sort({ date: 1 }).lean();
+    const ledgers = await AccountLedger.find({ businessId, supplierId: { $exists: true, $ne: null } }).sort({ date: 1, createdAt: 1 }).lean();
 
     let totalDebit = 0, totalCredit = 0, balance = 0;
 
