@@ -52,6 +52,10 @@ export interface ICuttingPlanPiece {
   kerfLossMm: number;
   remainingLengthMm: number;
   leftoverType: 'Reusable Remnant' | 'Scrap' | 'Exact Fit';
+  manualOverrideStatus?: 'reusable' | 'non-usable';
+  autoStatus?: 'none' | 'reusable' | 'non-usable';
+  createdBatchId?: mongoose.Types.ObjectId;
+  createdBatchNo?: string;
   createdCutPieceId?: mongoose.Types.ObjectId;
   createdCutPieceCode?: string;
 }
@@ -65,13 +69,19 @@ export interface ICuttingPlanSummary {
   totalAssignedCutLengthMm: number;
   totalCutsCompleted: number;
   totalKerfLossMm: number;
+  totalCuttingOperations?: number;
   totalReusableRemnantMm: number;
+  reusablePiecesCount?: number;
   totalScrapMm: number;
+  nonUsablePiecesCount?: number;
   totalWastageMm: number;
   utilizationPct: number;
   effectiveUtilizationPct: number;
   wastagePct: number;
   estimatedStockCost: number;
+  unusedStockMm?: number;
+  unusedStockPiecesCount?: number;
+  totalSelectedStockMm?: number;
 }
 
 export interface ICuttingJob extends Document {
@@ -81,11 +91,13 @@ export interface ICuttingJob extends Document {
   customerId?: mongoose.Types.ObjectId;
   customerName?: string;
   referenceNo?: string;
+  isManualMode?: boolean;
   quotationId?: mongoose.Types.ObjectId;
   invoiceId?: mongoose.Types.ObjectId;
   productId?: mongoose.Types.ObjectId;
   materialName: string;
   materialCategory?: string;
+  inputUnit?: CuttingUnitType;
   displayUnit: CuttingUnitType;
   precision: number;
   kerfMm: number;
@@ -149,6 +161,10 @@ const CuttingPlanPieceSchema = new Schema<ICuttingPlanPiece>(
       enum: ['Reusable Remnant', 'Scrap', 'Exact Fit'],
       default: 'Exact Fit',
     },
+    manualOverrideStatus: { type: String, enum: ['reusable', 'non-usable'] },
+    autoStatus: { type: String, enum: ['none', 'reusable', 'non-usable'] },
+    createdBatchId: { type: Schema.Types.ObjectId, ref: 'Batch' },
+    createdBatchNo: { type: String, trim: true },
     createdCutPieceId: { type: Schema.Types.ObjectId, ref: 'CuttingStock' },
     createdCutPieceCode: { type: String, trim: true },
   },
@@ -163,11 +179,13 @@ const CuttingJobSchema = new Schema<ICuttingJob>(
     customerId: { type: Schema.Types.ObjectId, ref: 'Customer', index: true },
     customerName: { type: String, trim: true },
     referenceNo: { type: String, trim: true },
+    isManualMode: { type: Boolean, default: false },
     quotationId: { type: Schema.Types.ObjectId, ref: 'Quotation' },
     invoiceId: { type: Schema.Types.ObjectId, ref: 'Invoice' },
     productId: { type: Schema.Types.ObjectId, ref: 'Product', index: true },
     materialName: { type: String, required: true, trim: true },
     materialCategory: { type: String, trim: true },
+    inputUnit: { type: String, enum: ['mm', 'cm', 'm', 'in', 'ft'], default: 'ft' },
     displayUnit: { type: String, enum: ['mm', 'cm', 'm', 'in', 'ft'], default: 'ft' },
     precision: { type: Number, default: 2, min: 0, max: 4 },
     kerfMm: { type: Number, default: 3, min: 0 },
@@ -230,13 +248,19 @@ const CuttingJobSchema = new Schema<ICuttingJob>(
         totalAssignedCutLengthMm: { type: Number, default: 0 },
         totalCutsCompleted: { type: Number, default: 0 },
         totalKerfLossMm: { type: Number, default: 0 },
+        totalCuttingOperations: { type: Number, default: 0 },
         totalReusableRemnantMm: { type: Number, default: 0 },
+        reusablePiecesCount: { type: Number, default: 0 },
         totalScrapMm: { type: Number, default: 0 },
+        nonUsablePiecesCount: { type: Number, default: 0 },
         totalWastageMm: { type: Number, default: 0 },
         utilizationPct: { type: Number, default: 0 },
         effectiveUtilizationPct: { type: Number, default: 0 },
         wastagePct: { type: Number, default: 0 },
         estimatedStockCost: { type: Number, default: 0 },
+        unusedStockMm: { type: Number, default: 0 },
+        unusedStockPiecesCount: { type: Number, default: 0 },
+        totalSelectedStockMm: { type: Number, default: 0 },
       },
       required: true,
     },

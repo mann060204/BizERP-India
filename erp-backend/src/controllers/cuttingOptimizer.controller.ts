@@ -8,6 +8,7 @@ import BatchLog from '../models/BatchLog.model';
 import Customer from '../models/Customer.model';
 import CuttingStock from '../models/CuttingStock.model';
 import CuttingJob from '../models/CuttingJob.model';
+import CuttingWaste from '../models/CuttingWaste.model';
 import InventoryAdjustment from '../models/InventoryAdjustment.model';
 import {
   CuttingUnit,
@@ -21,11 +22,12 @@ import {
   roundMm,
 } from '../utils/cuttingMeasurement';
 import {
-  AllocatedStockPiecePlan,
+  ChannelPlanBarPiece,
   CutRequirementInput,
   StockSourceInput,
   optimizeCuttingStock1D,
-  recalculateCuttingPlan,
+  recalculateChannelPlan,
+  solveChannelCuttingPlans,
 } from '../utils/cuttingOptimizer';
 import {
   InventoryValidationError,
@@ -92,22 +94,83 @@ async function generateCuttingStockCode(
   return `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
 }
 
-function getStockDeductionQtyPerPiece(stockLengthMm: number, productUnit?: string): number {
+async function generateReusablePieceAndBatchCodes(
+  businessId: any,
+  productId: any,
+  parentBatchNo: string,
+  session: mongoose.ClientSession | null = null
+): Promise<{ pieceId: string; batchNo: string }> {
+  const now = new Date();
+  const yyyymmdd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+  const piecePrefix = `PC-${yyyymmdd}-`;
+
+  const q = Batch.find({
+    businessId,
+    cuttingPieceId: { $regex: `^${piecePrefix}` },
+  })
+    .select('cuttingPieceId')
+    .sort({ cuttingPieceId: -1 })
+    .limit(50);
+  if (session) q.session(session);
+  const existing = await q.lean();
+
+  let seq = 1;
+  for (const b of existing as any[]) {
+    const tail = parseInt(String(b.cuttingPieceId || '').slice(piecePrefix.length), 10);
+    if (!isNaN(tail) && tail >= seq) seq = tail + 1;
+  }
+
+  const cleanParent = String(parentBatchNo || 'CH')
+    .replace(/[^A-Za-z0-9]/g, '')
+    .slice(0, 12) || 'CH';
+
+  // Ensure Batch uniqueness on (businessId, productId, batchNo, shadeNo)
+  let candidateSeq = seq;
+  while (candidateSeq < seq + 200) {
+    const seqPad = String(candidateSeq).padStart(3, '0');
+    const pieceId = `${piecePrefix}${seqPad}`;
+    const batchNo = `RB-${cleanParent}-${seqPad}`;
+    const dupQ = Batch.findOne({ businessId, productId, batchNo, shadeNo: '' }).select('_id').lean();
+    if (session) dupQ.session(session);
+    const dup = await dupQ;
+    if (!dup) return { pieceId, batchNo };
+    candidateSeq++;
+  }
+  const fallback = `${Date.now().toString().slice(-4)}`;
+  return { pieceId: `${piecePrefix}${fallback}`, batchNo: `RB-${cleanParent}-${fallback}` };
+}
+
+function getStockQuantityInProductUnit(stockLengthMm: number, productUnit?: string): number {
   if (!isLengthUnit(productUnit)) {
     return 1;
   }
   const norm = normalizeCuttingUnit(productUnit);
-  const perPiece = convertFromMm(stockLengthMm, norm, 4);
-  return Math.max(0.0001, perPiece);
+  const qty = convertFromMm(stockLengthMm, norm, 4);
+  return Math.max(0.0001, qty);
 }
 
-function normalizeIncomingStocks(rawStocks: any[], defaultUnit: CuttingUnit): Array<StockSourceInput & { cuttingStockId?: string }> {
-  const list: Array<StockSourceInput & { cuttingStockId?: string }> = [];
+function inferProductLengthMm(product: any): number {
+  const candidates = [product?.sizeDimension, product?.rollLength];
+  for (const c of candidates) {
+    if (!c) continue;
+    const parsed = parseMeasurementToMm(String(c), isLengthUnit(product?.unit) ? normalizeCuttingUnit(product.unit) : 'ft');
+    if (parsed.valid && parsed.mm > 0) return parsed.mm;
+  }
+  return 0;
+}
+
+function normalizeIncomingStocks(
+  rawStocks: any[],
+  defaultUnit: CuttingUnit
+): Array<StockSourceInput & { cuttingStockId?: string; pieceId?: string }> {
+  const list: Array<StockSourceInput & { cuttingStockId?: string; pieceId?: string }> = [];
   for (const row of Array.isArray(rawStocks) ? rawStocks : []) {
-    const qty = Math.max(0, Math.floor(Number(row?.quantity ?? row?.availableQuantity) || 0));
+    const qty = Math.max(0, Math.floor(Number(row?.quantity ?? row?.useQty ?? row?.availableQuantity) || 0));
     if (qty <= 0) continue;
 
-    let lengthMm = Number(row?.lengthMm || 0);
+    let lengthMm = Number(row?.lengthMm ?? row?.lengthMM ?? 0);
     if (!(lengthMm > 0) && row?.rawInput !== undefined) {
       const parsed = parseMeasurementToMm(row.rawInput, row.unit || defaultUnit);
       if (parsed.valid) lengthMm = parsed.mm;
@@ -119,13 +182,14 @@ function normalizeIncomingStocks(rawStocks: any[], defaultUnit: CuttingUnit): Ar
 
     list.push({
       id: row?.id ? String(row.id) : undefined,
-      sourceType: row?.sourceType === 'Remnant' ? 'Remnant' : 'NewStock',
+      sourceType: row?.sourceType === 'Remnant' || row?.isReusable ? 'Remnant' : 'NewStock',
       productId: row?.productId ? String(row.productId) : undefined,
-      productName: String(row?.productName || row?.label || 'Cutting Material').trim(),
+      productName: String(row?.productName || row?.label || 'Channel Material').trim(),
       batchId: row?.batchId ? String(row.batchId) : undefined,
       batchNo: row?.batchNo ? String(row.batchNo).trim() : undefined,
       cutPieceId: row?.cutPieceId ? String(row.cutPieceId) : undefined,
       cuttingStockId: row?.cuttingStockId ? String(row.cuttingStockId) : undefined,
+      pieceId: row?.pieceId ? String(row.pieceId) : undefined,
       stockCode: String(row?.stockCode || row?.batchNo || row?.label || '').trim() || undefined,
       lengthMm,
       quantity: qty,
@@ -139,10 +203,10 @@ function normalizeIncomingRequirements(rawReqs: any[], defaultUnit: CuttingUnit)
   const list: CutRequirementInput[] = [];
   for (let i = 0; i < (Array.isArray(rawReqs) ? rawReqs.length : 0); i++) {
     const row = rawReqs[i];
-    const qty = Math.max(0, Math.floor(Number(row?.quantity) || 0));
+    const qty = Math.max(0, Math.floor(Number(row?.quantity ?? row?.qty) || 0));
     if (qty <= 0) continue;
 
-    let lengthMm = Number(row?.lengthMm || 0);
+    let lengthMm = Number(row?.lengthMm ?? row?.lengthMM ?? 0);
     if (!(lengthMm > 0) && row?.rawInput !== undefined) {
       const parsed = parseMeasurementToMm(row.rawInput, row.unit || defaultUnit);
       if (parsed.valid) lengthMm = parsed.mm;
@@ -157,66 +221,12 @@ function normalizeIncomingRequirements(rawReqs: any[], defaultUnit: CuttingUnit)
       label: String(row?.label || '').trim() || `Cut #${i + 1}`,
       lengthMm,
       quantity: qty,
-      rawInput: String(row?.rawInput || '').trim() || `${row?.length || ''} ${row?.unit || defaultUnit}`.trim(),
+      rawInput:
+        String(row?.rawInput || '').trim() ||
+        `${row?.length || ''} ${row?.unit || defaultUnit}`.trim(),
     });
   }
   return list;
-}
-
-async function resolveCuttingRemnantsForJob(
-  businessId: any,
-  productId: string | undefined,
-  prioritizeRemnants: boolean,
-  explicitStocks: Array<StockSourceInput & { cuttingStockId?: string }>
-): Promise<Array<StockSourceInput & { cuttingStockId?: string }>> {
-  if (!prioritizeRemnants) {
-    return explicitStocks;
-  }
-
-  const alreadyIncludedIds = new Set(
-    explicitStocks
-      .filter((s) => s.sourceType === 'Remnant' && (s.cutPieceId || s.cuttingStockId))
-      .map((s) => String(s.cutPieceId || s.cuttingStockId))
-  );
-
-  // Strict 1D Cutting Remnants only (NEVER FabricWastage / CutPieceInventory)
-  const q: any = {
-    businessId,
-    stockType: 'Remnant',
-    status: { $in: ['Available', 'Partial'] },
-    remainingLengthMm: { $gt: 0 },
-    quantity: { $gt: 0 },
-  };
-  if (productId && mongoose.Types.ObjectId.isValid(productId)) {
-    q.productId = productId;
-  } else {
-    return explicitStocks;
-  }
-
-  const remnants = await CuttingStock.find(q).sort({ remainingLengthMm: 1 }).lean();
-  const merged = [...explicitStocks];
-
-  for (const rem of remnants as any[]) {
-    const idStr = String(rem._id);
-    if (alreadyIncludedIds.has(idStr)) continue;
-    const lenMm = roundMm(Number(rem.remainingLengthMm || rem.lengthMm || 0));
-    if (!(lenMm > 0)) continue;
-    merged.push({
-      id: idStr,
-      sourceType: 'Remnant',
-      productId: rem.productId ? String(rem.productId) : undefined,
-      productName: rem.materialName || 'Reusable Remnant',
-      batchId: rem.batchId ? String(rem.batchId) : undefined,
-      batchNo: rem.batchNo,
-      cutPieceId: idStr,
-      cuttingStockId: idStr,
-      stockCode: rem.stockCode,
-      lengthMm: lenMm,
-      quantity: Math.max(1, Math.floor(Number(rem.quantity) || 1)),
-      unitCost: Number(rem.unitCost || 0),
-    });
-  }
-  return merged;
 }
 
 // ─── Settings ─────────────────────────────────────────────────────────────────
@@ -246,7 +256,14 @@ export const getSettings = async (req: AuthRequest, res: Response) => {
 
 export const updateSettings = async (req: AuthRequest, res: Response) => {
   try {
-    const { defaultUnit, defaultPrecision, defaultKerfMm, reusableThresholdMm, quickStockPresets, categoryDefaults } = req.body;
+    const {
+      defaultUnit,
+      defaultPrecision,
+      defaultKerfMm,
+      reusableThresholdMm,
+      quickStockPresets,
+      categoryDefaults,
+    } = req.body;
     const defUnit = normalizeCuttingUnit(defaultUnit || 'ft');
     const cleanPresets = Array.isArray(quickStockPresets)
       ? quickStockPresets
@@ -288,7 +305,7 @@ export const updateSettings = async (req: AuthRequest, res: Response) => {
   }
 };
 
-// ─── Dedicated Cutting Stock & Remnants CRUD (Separate from Fabric Wastage) ─
+// ─── Dedicated Cutting Stock CRUD ────────────────────────────────────────────
 
 export const listCuttingStock = async (req: AuthRequest, res: Response) => {
   try {
@@ -313,8 +330,12 @@ export const listCuttingStock = async (req: AuthRequest, res: Response) => {
       .sort({ status: 1, stockType: 1, createdAt: -1 })
       .lean();
 
-    const availableFull = (items as any[]).filter((x) => x.stockType === 'FullStock' && x.status !== 'Consumed' && x.quantity > 0);
-    const availableRem = (items as any[]).filter((x) => x.stockType === 'Remnant' && x.status !== 'Consumed' && x.quantity > 0);
+    const availableFull = (items as any[]).filter(
+      (x) => x.stockType === 'FullStock' && x.status !== 'Consumed' && x.quantity > 0
+    );
+    const availableRem = (items as any[]).filter(
+      (x) => x.stockType === 'Remnant' && x.status !== 'Consumed' && x.quantity > 0
+    );
 
     res.json({
       success: true,
@@ -362,7 +383,9 @@ export const createCuttingStock = async (req: AuthRequest, res: Response) => {
       if (parsed.valid) lenMm = parsed.mm;
     }
     if (!(lenMm > 0)) {
-      return res.status(400).json({ success: false, message: 'Enter a valid positive length (e.g. 12 ft, 4 ft 6 in, 1500 mm).' });
+      return res
+        .status(400)
+        .json({ success: false, message: 'Enter a valid positive length (e.g. 12 ft, 4 ft 6 in, 1500 mm).' });
     }
 
     const qty = Math.max(1, Math.floor(Number(quantity) || 1));
@@ -492,21 +515,22 @@ export const deleteCuttingStock = async (req: AuthRequest, res: Response) => {
   }
 };
 
-// ─── Optimizer Resources (Zero Fabric Wastage Records!) ─────────────────────
+// ─── ERP Resources for Channel Cutting Optimizer ─────────────────────────────
 
 export const getOptimizerResources = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = req.user!.businessId;
-    const [products, batches, cuttingStocks, customers, biz] = await Promise.all([
+    const [products, batches, cuttingStocks, customers, biz, wasteRegister, cuttingBatchLogs] = await Promise.all([
       Product.find({ businessId, isActive: { $ne: false } })
-        .select('name sku category unit purchasePrice salePrice currentStock sizeDimension rollLength materialType location')
+        .select('name sku hsnCode barcode category unit purchasePrice sellingPrice currentStock sizeDimension rollLength materialType location')
         .sort({ name: 1 })
         .lean(),
       Batch.find({ businessId, isActive: { $ne: false }, currentStock: { $gt: 0 } })
-        .select('productId batchNo currentStock purchaseRate salePrice rack location shadeNo designNo shadeCode')
-        .sort({ createdAt: -1 })
+        .select(
+          'productId batchNo currentStock purchaseRate salePrice mrp rack location box shadeNo designNo shadeCode actualLength lengthMm isReusableCuttingPiece cuttingPieceId parentBatchNo sourceCuttingJobNo'
+        )
+        .sort({ isReusableCuttingPiece: -1, createdAt: -1 })
         .lean(),
-      // Only dedicated 1D CuttingStock records — never FabricWastage / CutPieceInventory
       CuttingStock.find({
         businessId,
         status: { $in: ['Available', 'Partial'] },
@@ -515,12 +539,45 @@ export const getOptimizerResources = async (req: AuthRequest, res: Response) => 
       })
         .sort({ stockType: -1, createdAt: -1 })
         .lean(),
-      Customer.find({ businessId })
-        .select('name phone customerCode')
-        .sort({ name: 1 })
-        .lean(),
+      Customer.find({ businessId }).select('name phone customerCode').sort({ name: 1 }).lean(),
       Business.findById(businessId).select('cuttingOptimizerSettings').lean(),
+      CuttingWaste.find({ businessId }).sort({ date: -1, createdAt: -1 }).limit(150).lean(),
+      BatchLog.find({ businessId, documentNumber: { $regex: '^CUT-' } })
+        .populate('productId', 'name sku')
+        .populate('batchId', 'batchNo')
+        .sort({ createdAt: -1 })
+        .limit(150)
+        .lean(),
     ]);
+
+    const productMap = new Map<string, any>();
+    for (const p of products as any[]) productMap.set(String(p._id), p);
+
+    // Enrich each live ERP Batch with inferred lengthMm when not explicitly stored
+    const enrichedBatches = (batches as any[]).map((b) => {
+      const prod = productMap.get(String(b.productId));
+      let lenMm = Number(b.lengthMm || 0);
+      if (!(lenMm > 0) && Number(b.actualLength || 0) > 0) {
+        const u = prod?.unit && isLengthUnit(prod.unit) ? normalizeCuttingUnit(prod.unit) : 'ft';
+        lenMm = convertToMm(Number(b.actualLength), u);
+      }
+      if (!(lenMm > 0) && prod) {
+        lenMm = inferProductLengthMm(prod);
+      }
+      // Compute piece availability cleanly
+      const availPcs =
+        prod && isLengthUnit(prod.unit)
+          ? lenMm > 0
+            ? Math.max(1, Math.floor(convertToMm(Number(b.currentStock || 0), prod.unit) / lenMm))
+            : Math.max(0, Math.floor(Number(b.currentStock || 0)))
+          : Math.max(0, Math.floor(Number(b.currentStock || 0)));
+
+      return {
+        ...b,
+        lengthMm: roundMm(lenMm),
+        availablePieces: availPcs,
+      };
+    });
 
     const remnants = (cuttingStocks as any[]).filter((x) => x.stockType === 'Remnant');
     const savedStocks = (cuttingStocks as any[]).filter((x) => x.stockType === 'FullStock');
@@ -530,11 +587,13 @@ export const getOptimizerResources = async (req: AuthRequest, res: Response) => 
       success: true,
       data: {
         products,
-        batches,
+        batches: enrichedBatches,
         remnants,
         savedStocks,
         cuttingStocks,
         customers,
+        wasteRegister,
+        auditLogs: cuttingBatchLogs,
         settings: {
           defaultUnit: s.defaultUnit || 'ft',
           defaultPrecision: s.defaultPrecision ?? 2,
@@ -553,16 +612,16 @@ export const getOptimizerResources = async (req: AuthRequest, res: Response) => 
   }
 };
 
+// ─── Exact Multi-Plan Branch-and-Bound Preview & Recalculation ───────────────
+
 export const previewCuttingPlan = async (req: AuthRequest, res: Response) => {
   try {
-    const businessId = req.user!.businessId;
     const {
-      productId,
       displayUnit = 'ft',
       kerfMm = DEFAULT_KERF_MM,
       reusableThresholdMm = DEFAULT_REUSABLE_THRESHOLD_MM,
       prioritizeRemnants = true,
-      autoIncludeRemnants = true,
+      multiPlan = true,
       stocks = [],
       requirements = [],
     } = req.body;
@@ -574,24 +633,50 @@ export const previewCuttingPlan = async (req: AuthRequest, res: Response) => {
     }
 
     let parsedStocks = normalizeIncomingStocks(stocks, unit);
-    if (autoIncludeRemnants && prioritizeRemnants && productId) {
-      parsedStocks = await resolveCuttingRemnantsForJob(businessId, productId, true, parsedStocks);
-    }
     if (!prioritizeRemnants) {
       parsedStocks = parsedStocks.filter((s) => s.sourceType !== 'Remnant');
     }
     if (parsedStocks.length === 0) {
-      return res.status(400).json({ success: false, message: 'Add at least one valid stock length or reusable remnant.' });
+      return res
+        .status(400)
+        .json({ success: false, message: 'Select at least one stock batch or enter stock length.' });
     }
 
-    const result = optimizeCuttingStock1D({
+    if (multiPlan) {
+      const multi = solveChannelCuttingPlans({
+        stocks: parsedStocks,
+        cuts: parsedReqs,
+        kerfMm: Math.max(0, Number(kerfMm) || 0),
+        reusableThresholdMm: Math.max(0, Number(reusableThresholdMm) || 0),
+      });
+
+      if (multi.error || multi.plans.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: multi.error || 'No feasible cutting plan found.',
+          data: multi,
+        });
+      }
+
+      return res.json({
+        success: true,
+        data: {
+          ...multi,
+          stockPlan: multi.plans[0].stockPlan,
+          summary: multi.plans[0].summary,
+          unfulfilledCuts: [],
+        },
+      });
+    }
+
+    const legacy = optimizeCuttingStock1D({
       stocks: parsedStocks,
       cuts: parsedReqs,
       kerfMm: Math.max(0, Number(kerfMm) || 0),
       reusableThresholdMm: Math.max(0, Number(reusableThresholdMm) || 0),
     });
 
-    res.json({ success: true, data: result });
+    res.json({ success: true, data: legacy });
   } catch (err: any) {
     res.status(500).json({ success: false, message: err.message });
   }
@@ -599,20 +684,31 @@ export const previewCuttingPlan = async (req: AuthRequest, res: Response) => {
 
 export const recalculateManualPlan = async (req: AuthRequest, res: Response) => {
   try {
-    const { stockPlan = [], kerfMm = DEFAULT_KERF_MM, reusableThresholdMm = DEFAULT_REUSABLE_THRESHOLD_MM, requirements = [], displayUnit = 'ft' } = req.body;
+    const {
+      stockPlan = [],
+      kerfMm = DEFAULT_KERF_MM,
+      reusableThresholdMm = DEFAULT_REUSABLE_THRESHOLD_MM,
+      requirements = [],
+      totalSelectedStockMm,
+      totalSelectedPieces,
+      displayUnit = 'ft',
+    } = req.body;
+
     const unit = normalizeCuttingUnit(displayUnit);
     const parsedReqs = normalizeIncomingRequirements(requirements, unit);
     const expandedReqList: Array<{ lengthMm: number }> = [];
     for (const r of parsedReqs) {
-      for (let i = 0; i < r.quantity; i++) {
-        expandedReqList.push({ lengthMm: r.lengthMm });
-      }
+      for (let i = 0; i < r.quantity; i++) expandedReqList.push({ lengthMm: r.lengthMm });
     }
 
-    const recalc = recalculateCuttingPlan({
-      stockPlan: stockPlan as AllocatedStockPiecePlan[],
+    const fallbackTotalMm = (stockPlan as any[]).reduce((s, b) => s + Number(b.stockLengthMm || 0), 0);
+
+    const recalc = recalculateChannelPlan({
+      stockPlan: stockPlan as ChannelPlanBarPiece[],
       kerfMm: Math.max(0, Number(kerfMm) || 0),
       reusableThresholdMm: Math.max(0, Number(reusableThresholdMm) || 0),
+      totalSelectedStockMm: Number(totalSelectedStockMm || fallbackTotalMm),
+      totalSelectedPieces: Number(totalSelectedPieces || stockPlan.length),
       allRequiredCuts: expandedReqList.length > 0 ? expandedReqList : undefined,
     });
 
@@ -626,6 +722,8 @@ export const recalculateManualPlan = async (req: AuthRequest, res: Response) => 
   }
 };
 
+// ─── Transactional Inventory Integration & Confirmation (Section 10 & 11) ────
+
 async function deductInventoryForConfirmedJob(
   job: any,
   businessId: any,
@@ -636,65 +734,32 @@ async function deductInventoryForConfirmedJob(
     throw new InventoryValidationError('Inventory has already been deducted for this cutting job', 409);
   }
 
+  // Manual Calculation Mode MUST NOT touch ERP Inventory!
+  if (job.isManualMode || !job.productId) {
+    job.status = 'Confirmed';
+    job.isInventoryDeducted = false;
+    job.confirmedAt = new Date();
+    job.confirmedBy = userId;
+    return;
+  }
+
   const allowNegative = await isNegativeStockAllowed(businessId, session);
 
-  // Auto-save any unsaved NewStock entries in job.stocks to CuttingStock so remaining unused bars persist for future cuts
+  const prodQ = Product.findOne({ _id: job.productId, businessId }).select(
+    'name unit currentStock purchasePrice sellingPrice mrp'
+  );
+  if (session) prodQ.session(session);
+  const mainProduct: any = await prodQ.lean();
+  if (!mainProduct) {
+    throw new InventoryValidationError('Linked ERP product no longer exists.');
+  }
+
+  const prodIsLengthBased = isLengthUnit(mainProduct.unit);
+  const normProdUnit = prodIsLengthBased ? normalizeCuttingUnit(mainProduct.unit) : 'ft';
+
+  // Map managed CuttingStock references if any came from saved stock pool
   const stockRefLookup = new Map<string, string>();
   for (const s of job.stocks || []) {
-    if (s.sourceType === 'NewStock' && !s.cuttingStockId && Number(s.quantity || 0) > 0 && Number(s.lengthMm || 0) > 0) {
-      const matName = String(s.productName || job.materialName || 'Cutting Material').trim();
-      const existingQuery: any = {
-        businessId,
-        stockType: 'FullStock',
-        materialName: matName,
-        lengthMm: { $gte: Number(s.lengthMm) - 0.1, $lte: Number(s.lengthMm) + 0.1 },
-        status: { $ne: 'Consumed' },
-      };
-      if (s.batchId) existingQuery.batchId = s.batchId;
-
-      const existingQ = CuttingStock.findOne(existingQuery);
-      if (session) existingQ.session(session);
-      let csDoc: any = await existingQ;
-
-      if (!csDoc) {
-        const newCode = await generateCuttingStockCode(businessId, 'FullStock', session);
-        const [createdCs] = await CuttingStock.create(
-          [
-            {
-              businessId,
-              stockCode: newCode,
-              stockType: 'FullStock',
-              materialName: matName,
-              materialCategory: job.materialCategory || undefined,
-              productId: s.productId || job.productId || undefined,
-              batchId: s.batchId || undefined,
-              batchNo: s.batchNo || undefined,
-              lengthMm: roundMm(Number(s.lengthMm)),
-              remainingLengthMm: roundMm(Number(s.lengthMm)),
-              displayUnit: job.displayUnit || 'ft',
-              rawLengthInput: s.rawInput || formatMmInUnit(Number(s.lengthMm), job.displayUnit || 'ft', job.precision ?? 2),
-              quantity: Math.max(1, Math.floor(Number(s.quantity) || 1)),
-              unitCost: Math.max(0, Number(s.unitCost || 0)),
-              storageLocation: s.storageLocation || 'Cutting Rack',
-              status: 'Available',
-              usageLogs: [],
-              createdBy: userId,
-            },
-          ],
-          session ? { session } : {}
-        );
-        csDoc = createdCs;
-      } else if (Number(s.quantity || 0) > Number(csDoc.quantity || 0)) {
-        csDoc.quantity = Math.max(Number(csDoc.quantity || 0), Math.floor(Number(s.quantity)));
-        csDoc.status = 'Available';
-        await csDoc.save(session ? { session } : {});
-      }
-
-      if (csDoc) {
-        s.cuttingStockId = csDoc._id;
-      }
-    }
-
     if (s.cuttingStockId && s.stockCode) {
       const scaledKey = `${s.sourceType}__${s.stockCode}__${Math.round(Number(s.lengthMm || 0) * 100)}`;
       stockRefLookup.set(scaledKey, String(s.cuttingStockId));
@@ -704,167 +769,246 @@ async function deductInventoryForConfirmedJob(
 
   for (let i = 0; i < job.stockPlan.length; i++) {
     const bin = job.stockPlan[i];
+    const targetProductId = bin.productId || job.productId;
+    const deductQty = getStockQuantityInProductUnit(bin.stockLengthMm, mainProduct.unit);
 
-    // 1) Remnant consumption strictly in CuttingStock
-    if (bin.sourceType === 'Remnant' && (bin.cutPieceId || bin.cuttingStockId)) {
-      const remId = String(bin.cuttingStockId || bin.cutPieceId);
-      const remQuery = CuttingStock.findOne({ _id: remId, businessId });
-      if (session) remQuery.session(session);
-      const remDoc: any = await remQuery;
-
-      if (!remDoc || remDoc.status === 'Consumed' || Number(remDoc.quantity || 0) <= 0) {
-        throw new InventoryValidationError(`Reusable remnant ${bin.stockCode} is no longer available.`);
-      }
-
-      remDoc.quantity = Math.max(0, Number(remDoc.quantity || 1) - 1);
-      if (remDoc.quantity === 0) {
-        remDoc.remainingLengthMm = 0;
-        remDoc.status = 'Consumed';
-      }
-      remDoc.usageLogs.push({
-        jobId: job._id,
-        jobNumber: job.jobNumber,
-        usedQuantity: 1,
-        usedLengthMm: bin.totalCutLengthMm,
-        date: new Date(),
-        notes: `Used in 1D Cutting Job ${job.jobNumber}`,
-        usedBy: userId,
+    // 1) Deduct original stock channel from selected ERP Batch & Product
+    let sourceBatchDoc: any = null;
+    if (bin.batchId && mongoose.Types.ObjectId.isValid(String(bin.batchId))) {
+      const updatedBatch = await atomicAdjustBatchStock({
+        businessId,
+        productId: targetProductId,
+        batchId: bin.batchId,
+        delta: -deductQty,
+        unit: mainProduct.unit || 'Pcs',
+        allowNegative,
+        session,
       });
-      await remDoc.save(session ? { session } : {});
-    } else if (bin.sourceType === 'NewStock') {
-      // Optional decrement from managed CuttingStock entry if sourced from it
-      const csId = bin.cuttingStockId
-        ? String(bin.cuttingStockId)
-        : stockRefLookup.get(`NewStock__${bin.stockCode}__${Math.round(Number(bin.stockLengthMm || 0) * 100)}`) ||
-          stockRefLookup.get(`NewStock__${bin.stockCode}`);
+      sourceBatchDoc = updatedBatch;
 
-      if (csId && mongoose.Types.ObjectId.isValid(csId)) {
-        const csQ = CuttingStock.findOne({ _id: csId, businessId });
-        if (session) csQ.session(session);
-        const csDoc: any = await csQ;
-        if (csDoc) {
-          if (Number(csDoc.quantity || 0) <= 0) {
-            throw new InventoryValidationError(`Insufficient cutting stock for ${csDoc.stockCode}`);
-          }
-          bin.cuttingStockId = csDoc._id;
-          csDoc.quantity = Math.max(0, Number(csDoc.quantity) - 1);
-          if (csDoc.quantity === 0) csDoc.status = 'Consumed';
-          csDoc.usageLogs.push({
-            jobId: job._id,
-            jobNumber: job.jobNumber,
-            usedQuantity: 1,
-            usedLengthMm: bin.stockLengthMm,
-            date: new Date(),
-            notes: `Consumed full stock piece in ${job.jobNumber}`,
-            usedBy: userId,
-          });
-          await csDoc.save(session ? { session } : {});
-        }
-      }
-
-      // Deduct ERP Product & Batch stock when linked to Inventory Master
-      if (bin.productId) {
-        const prodQ = Product.findOne({ _id: bin.productId, businessId }).select('name unit currentStock purchasePrice');
-        if (session) prodQ.session(session);
-        const prodDoc: any = await prodQ.lean();
-
-        if (!prodDoc) {
-          throw new InventoryValidationError(`Linked inventory product for "${bin.stockCode}" no longer exists.`);
-        }
-
-        const deductQty = getStockDeductionQtyPerPiece(bin.stockLengthMm, prodDoc.unit);
-
-        if (bin.batchId) {
-          const updatedBatch = await atomicAdjustBatchStock({
+      await BatchLog.create(
+        [
+          {
             businessId,
-            productId: bin.productId,
             batchId: bin.batchId,
-            delta: -deductQty,
-            unit: prodDoc.unit || 'Pcs',
-            allowNegative,
-            session,
-          });
+            productId: targetProductId,
+            action: 'STOCK_OUT',
+            quantityChanged: -deductQty,
+            currentStock: updatedBatch.currentStock,
+            documentType: 'Adjustment',
+            documentId: job._id,
+            documentNumber: job.jobNumber,
+            userId,
+            notes: `Channel Cutting ${job.jobNumber} • Consumed 1 × ${formatMmInUnit(
+              bin.stockLengthMm,
+              job.displayUnit || 'ft',
+              2
+            )} from ${bin.batchNo || bin.stockCode}`,
+          },
+        ],
+        session ? { session } : {}
+      );
+    }
 
-          await BatchLog.create(
-            [
-              {
-                businessId,
-                batchId: bin.batchId,
-                productId: bin.productId,
-                action: 'STOCK_OUT',
-                quantityChanged: -deductQty,
-                currentStock: updatedBatch.currentStock,
-                documentType: 'Adjustment',
-                documentId: job._id,
-                documentNumber: job.jobNumber,
-                userId,
-                notes: `1D Cutting Job ${job.jobNumber} (${bin.stockCode})`,
-              },
-            ],
-            session ? { session } : {}
-          );
-        }
+    await atomicAdjustProductStock({
+      businessId,
+      productId: targetProductId,
+      delta: -deductQty,
+      allowNegative,
+      session,
+    });
 
-        await atomicAdjustProductStock({
+    await InventoryAdjustment.create(
+      [
+        {
           businessId,
-          productId: bin.productId,
-          delta: -deductQty,
-          allowNegative,
-          session,
-        });
+          productId: targetProductId,
+          type: 'subtract',
+          quantity: Math.max(0.01, deductQty),
+          batchId: bin.batchId || undefined,
+          batchNo: bin.batchNo || bin.stockCode,
+          reason: 'Channel Cutting Optimizer',
+          notes: `Job ${job.jobNumber} • Piece #${bin.pieceIndex} (${formatMmInUnit(
+            bin.stockLengthMm,
+            job.displayUnit || 'ft',
+            2
+          )})`,
+          createdBy: userId,
+        },
+      ],
+      session ? { session } : {}
+    );
 
-        await InventoryAdjustment.create(
+    // Sync any linked CuttingStock entry
+    const csId = bin.cuttingStockId
+      ? String(bin.cuttingStockId)
+      : stockRefLookup.get(
+          `${bin.sourceType}__${bin.stockCode}__${Math.round(Number(bin.stockLengthMm || 0) * 100)}`
+        ) || stockRefLookup.get(`${bin.sourceType}__${bin.stockCode}`);
+
+    if (csId && mongoose.Types.ObjectId.isValid(csId)) {
+      const csQ = CuttingStock.findOne({ _id: csId, businessId });
+      if (session) csQ.session(session);
+      const csDoc: any = await csQ;
+      if (csDoc) {
+        csDoc.quantity = Math.max(0, Number(csDoc.quantity || 1) - 1);
+        if (csDoc.quantity === 0) {
+          csDoc.remainingLengthMm = 0;
+          csDoc.status = 'Consumed';
+        }
+        csDoc.usageLogs.push({
+          jobId: job._id,
+          jobNumber: job.jobNumber,
+          usedQuantity: 1,
+          usedLengthMm: bin.totalCutLengthMm,
+          date: new Date(),
+          notes: `Consumed in ${job.jobNumber}`,
+          usedBy: userId,
+        });
+        await csDoc.save(session ? { session } : {});
+      }
+    }
+
+    // 2) Leftover classification handling (strictly Section 10 & 11)
+    if (Number(bin.remainingLengthMm || 0) > 0.05) {
+      const isApprovedReusable =
+        bin.manualOverrideStatus === 'reusable' ||
+        (!bin.manualOverrideStatus && bin.leftoverType === 'Reusable Remnant');
+
+      if (isApprovedReusable) {
+        // ONLY create new Piece ID & ERP Batch for Approved Reusable Leftovers
+        const { pieceId, batchNo: newBatchNo } = await generateReusablePieceAndBatchCodes(
+          businessId,
+          targetProductId,
+          bin.batchNo || bin.stockCode || 'CH',
+          session
+        );
+
+        const returnQty = prodIsLengthBased
+          ? convertFromMm(bin.remainingLengthMm, normProdUnit, 4)
+          : 1;
+        const actualLenInUnit = convertFromMm(bin.remainingLengthMm, normProdUnit, 4);
+
+        const [createdBatch] = await Batch.create(
           [
             {
               businessId,
-              productId: bin.productId,
-              type: 'subtract',
-              quantity: Math.max(0.01, deductQty),
-              batchId: bin.batchId || undefined,
-              batchNo: bin.batchNo || bin.stockCode,
-              reason: '1D Cutting Optimizer',
-              notes: `Stock Piece #${bin.stockPieceNumber} consumed in Cutting Job ${job.jobNumber}`,
+              productId: targetProductId,
+              batchNo: newBatchNo,
+              mrp: Number(sourceBatchDoc?.mrp ?? mainProduct.mrp ?? mainProduct.sellingPrice ?? 0),
+              salePrice: Number(sourceBatchDoc?.salePrice ?? mainProduct.sellingPrice ?? 0),
+              purchaseRate: Number(sourceBatchDoc?.purchaseRate ?? mainProduct.purchasePrice ?? 0),
+              box: 'Cutting Reusable',
+              rack: 'Reusable Channel Rack',
+              shadeNo: '',
+              parentBatchId: bin.batchId || undefined,
+              parentBatchNo: bin.batchNo || bin.stockCode,
+              originalQty: returnQty,
+              actualLength: actualLenInUnit,
+              lengthMm: roundMm(bin.remainingLengthMm),
+              isReusableCuttingPiece: true,
+              cuttingPieceId: pieceId,
+              sourceCuttingJobNo: job.jobNumber,
+              currentStock: returnQty,
+              isActive: true,
+            },
+          ],
+          session ? { session } : {}
+        );
+
+        await BatchLog.create(
+          [
+            {
+              businessId,
+              batchId: createdBatch._id,
+              productId: targetProductId,
+              action: 'CREATED',
+              quantityChanged: returnQty,
+              currentStock: returnQty,
+              documentType: 'Adjustment',
+              documentId: job._id,
+              documentNumber: job.jobNumber,
+              userId,
+              notes: `Reusable Cutting Piece ${pieceId} (${formatMmInUnit(
+                bin.remainingLengthMm,
+                job.displayUnit || 'ft',
+                2
+              )}) returned from ${bin.batchNo || bin.stockCode}`,
+            },
+          ],
+          session ? { session } : {}
+        );
+
+        await atomicAdjustProductStock({
+          businessId,
+          productId: targetProductId,
+          delta: returnQty,
+          allowNegative: true,
+          session,
+        });
+
+        const [createdRemnant] = await CuttingStock.create(
+          [
+            {
+              businessId,
+              stockCode: pieceId,
+              stockType: 'Remnant',
+              materialName: bin.productName || job.materialName,
+              materialCategory: job.materialCategory || undefined,
+              productId: targetProductId,
+              batchId: createdBatch._id,
+              batchNo: newBatchNo,
+              lengthMm: roundMm(bin.remainingLengthMm),
+              remainingLengthMm: roundMm(bin.remainingLengthMm),
+              displayUnit: job.displayUnit || 'ft',
+              rawLengthInput: formatMmInUnit(bin.remainingLengthMm, job.displayUnit || 'ft', job.precision ?? 2),
+              quantity: 1,
+              unitCost: Number(bin.unitCost || sourceBatchDoc?.purchaseRate || 0),
+              storageLocation: 'Reusable Channel Rack',
+              sourceJobId: job._id,
+              sourceJobNumber: job.jobNumber,
+              status: 'Available',
+              usageLogs: [],
+              createdBy: userId,
+            },
+          ],
+          session ? { session } : {}
+        );
+
+        bin.createdBatchId = createdBatch._id;
+        bin.createdBatchNo = newBatchNo;
+        bin.createdCutPieceId = createdRemnant._id;
+        bin.createdCutPieceCode = pieceId;
+        bin.leftoverType = 'Reusable Remnant';
+      } else {
+        // Non-Usable Waste -> NEVER create Batch, NEVER add to stock, log in CuttingWaste Register
+        bin.leftoverType = 'Scrap';
+        const reason =
+          bin.manualOverrideStatus === 'non-usable'
+            ? 'Manual Override'
+            : `Auto (<= ${formatMmInUnit(job.reusableThresholdMm, job.displayUnit || 'ft', 2)})`;
+
+        await CuttingWaste.create(
+          [
+            {
+              businessId,
+              date: job.jobDate || new Date(),
+              cuttingJobId: job._id,
+              jobNumber: job.jobNumber,
+              productId: targetProductId,
+              productName: mainProduct.name,
+              sourceBatchId: bin.batchId || undefined,
+              sourceBatchNo: bin.batchNo || bin.stockCode,
+              lengthMm: roundMm(bin.remainingLengthMm),
+              displayUnit: job.displayUnit || 'ft',
+              reason,
+              isManualMode: false,
               createdBy: userId,
             },
           ],
           session ? { session } : {}
         );
       }
-    }
-
-    // 2) Create dedicated CuttingStock Remnant (>= threshold) — strictly isolated from FabricWastage
-    if (bin.leftoverType === 'Reusable Remnant' && bin.remainingLengthMm > 0) {
-      const remCode = await generateCuttingStockCode(businessId, 'Remnant', session);
-      const targetUnit: CuttingUnit = job.displayUnit || 'ft';
-      const [createdRemnant] = await CuttingStock.create(
-        [
-          {
-            businessId,
-            stockCode: remCode,
-            stockType: 'Remnant',
-            materialName: bin.productName || job.materialName,
-            materialCategory: job.materialCategory || undefined,
-            productId: bin.productId || job.productId || undefined,
-            batchId: bin.batchId || undefined,
-            batchNo: bin.batchNo || bin.stockCode || job.jobNumber,
-            lengthMm: bin.remainingLengthMm,
-            remainingLengthMm: bin.remainingLengthMm,
-            displayUnit: targetUnit,
-            rawLengthInput: formatMmInUnit(bin.remainingLengthMm, targetUnit, job.precision ?? 2),
-            quantity: 1,
-            unitCost: Number(bin.unitCost || 0),
-            storageLocation: 'Cutting Remnant Rack',
-            sourceJobId: job._id,
-            sourceJobNumber: job.jobNumber,
-            status: 'Available',
-            usageLogs: [],
-            createdBy: userId,
-          },
-        ],
-        session ? { session } : {}
-      );
-      bin.createdCutPieceId = createdRemnant._id;
-      bin.createdCutPieceCode = remCode;
     }
   }
 
@@ -888,12 +1032,13 @@ export const createCuttingJob = async (req: AuthRequest, res: Response) => {
       productId,
       materialName,
       materialCategory,
+      isManualMode = false,
+      inputUnit = 'ft',
       displayUnit = 'ft',
       precision = 2,
       kerfMm = DEFAULT_KERF_MM,
       reusableThresholdMm = DEFAULT_REUSABLE_THRESHOLD_MM,
       prioritizeRemnants = true,
-      autoIncludeRemnants = true,
       isManuallyAdjusted = false,
       stocks = [],
       requirements = [],
@@ -903,21 +1048,18 @@ export const createCuttingJob = async (req: AuthRequest, res: Response) => {
     } = req.body;
 
     const unit = normalizeCuttingUnit(displayUnit);
-    const parsedReqs = normalizeIncomingRequirements(requirements, unit);
+    const inUnit = normalizeCuttingUnit(inputUnit || displayUnit);
+    const parsedReqs = normalizeIncomingRequirements(requirements, inUnit);
     if (parsedReqs.length === 0) {
       return res.status(400).json({ success: false, message: 'At least one cut size requirement is needed.' });
     }
 
-    let parsedStocks = normalizeIncomingStocks(stocks, unit);
-    if (autoIncludeRemnants && prioritizeRemnants && productId && !isManuallyAdjusted) {
-      parsedStocks = await resolveCuttingRemnantsForJob(businessId, productId, true, parsedStocks);
-    }
-    if (!prioritizeRemnants) {
-      parsedStocks = parsedStocks.filter((s) => s.sourceType !== 'Remnant');
-    }
+    const parsedStocks = normalizeIncomingStocks(stocks, unit);
     if (parsedStocks.length === 0 && (!suppliedStockPlan || suppliedStockPlan.length === 0)) {
-      return res.status(400).json({ success: false, message: 'At least one stock piece or remnant is required.' });
+      return res.status(400).json({ success: false, message: 'At least one stock channel is required.' });
     }
+
+    const manualFlag = Boolean(isManualMode) || !productId || !mongoose.Types.ObjectId.isValid(productId);
 
     let resolvedCustomerName = String(customerName || '').trim();
     if (!resolvedCustomerName && customerId && mongoose.Types.ObjectId.isValid(customerId)) {
@@ -927,32 +1069,37 @@ export const createCuttingJob = async (req: AuthRequest, res: Response) => {
 
     let resolvedMaterialName = String(materialName || '').trim();
     let resolvedCategory = String(materialCategory || '').trim();
-    if (productId && mongoose.Types.ObjectId.isValid(productId)) {
+    if (!manualFlag && productId && mongoose.Types.ObjectId.isValid(productId)) {
       const prod: any = await Product.findOne({ _id: productId, businessId }).select('name category').lean();
       if (prod) {
         if (!resolvedMaterialName) resolvedMaterialName = prod.name;
         if (!resolvedCategory) resolvedCategory = prod.category || '';
       }
     }
-    if (!resolvedMaterialName) resolvedMaterialName = 'Rod / Track Cutting Job';
+    if (!resolvedMaterialName) {
+      resolvedMaterialName = manualFlag ? 'Manual Mode Cutting' : 'Channel Cutting Job';
+    }
 
     const cleanKerf = Math.max(0, roundMm(Number(kerfMm) || 0));
     const cleanThreshold = Math.max(0, roundMm(Number(reusableThresholdMm) || 0));
 
-    let finalStockPlan: AllocatedStockPiecePlan[] = [];
+    let finalStockPlan: ChannelPlanBarPiece[] = [];
     let finalSummary: any;
-    let unfulfilledCuts: any[] = [];
-    let isComplete = true;
 
-    if (isManuallyAdjusted && Array.isArray(suppliedStockPlan) && suppliedStockPlan.length > 0) {
+    if (Array.isArray(suppliedStockPlan) && suppliedStockPlan.length > 0) {
       const expandedReqList: Array<{ lengthMm: number }> = [];
       for (const r of parsedReqs) {
         for (let i = 0; i < r.quantity; i++) expandedReqList.push({ lengthMm: r.lengthMm });
       }
-      const recalc = recalculateCuttingPlan({
+      const totalSelMm = parsedStocks.reduce((s, st) => s + st.lengthMm * st.quantity, 0);
+      const totalSelPcs = parsedStocks.reduce((s, st) => s + st.quantity, 0);
+
+      const recalc = recalculateChannelPlan({
         stockPlan: suppliedStockPlan,
         kerfMm: cleanKerf,
         reusableThresholdMm: cleanThreshold,
+        totalSelectedStockMm: totalSelMm || undefined as any,
+        totalSelectedPieces: totalSelPcs || suppliedStockPlan.length,
         allRequiredCuts: expandedReqList,
       });
       if (!recalc.valid) {
@@ -960,18 +1107,18 @@ export const createCuttingJob = async (req: AuthRequest, res: Response) => {
       }
       finalStockPlan = recalc.stockPlan;
       finalSummary = recalc.summary;
-      isComplete = finalSummary.totalCutsCompleted >= expandedReqList.length;
     } else {
-      const opt = optimizeCuttingStock1D({
+      const opt = solveChannelCuttingPlans({
         stocks: parsedStocks,
         cuts: parsedReqs,
         kerfMm: cleanKerf,
         reusableThresholdMm: cleanThreshold,
       });
-      finalStockPlan = opt.stockPlan;
-      finalSummary = opt.summary;
-      unfulfilledCuts = opt.unfulfilledCuts;
-      isComplete = opt.isComplete;
+      if (opt.error || opt.plans.length === 0) {
+        return res.status(400).json({ success: false, message: opt.error || 'Optimization failed.' });
+      }
+      finalStockPlan = opt.plans[0].stockPlan;
+      finalSummary = opt.plans[0].summary;
     }
 
     const createdJob = await runWithTransactionFallback(async (session) => {
@@ -983,11 +1130,13 @@ export const createCuttingJob = async (req: AuthRequest, res: Response) => {
         customerId: customerId && mongoose.Types.ObjectId.isValid(customerId) ? customerId : undefined,
         customerName: resolvedCustomerName || undefined,
         referenceNo: String(referenceNo || '').trim() || undefined,
+        isManualMode: manualFlag,
         quotationId: quotationId && mongoose.Types.ObjectId.isValid(quotationId) ? quotationId : undefined,
         invoiceId: invoiceId && mongoose.Types.ObjectId.isValid(invoiceId) ? invoiceId : undefined,
-        productId: productId && mongoose.Types.ObjectId.isValid(productId) ? productId : undefined,
+        productId: !manualFlag ? productId : undefined,
         materialName: resolvedMaterialName,
         materialCategory: resolvedCategory || undefined,
+        inputUnit: inUnit,
         displayUnit: unit,
         precision: Math.min(4, Math.max(0, Math.floor(Number(precision) ?? 2))),
         kerfMm: cleanKerf,
@@ -997,9 +1146,9 @@ export const createCuttingJob = async (req: AuthRequest, res: Response) => {
         stocks: parsedStocks,
         requirements: parsedReqs,
         stockPlan: finalStockPlan,
-        unfulfilledCuts,
+        unfulfilledCuts: [],
         summary: finalSummary,
-        isComplete,
+        isComplete: true,
         status: 'Draft',
         isInventoryDeducted: false,
         notes: String(notes || '').trim() || undefined,
@@ -1061,99 +1210,99 @@ export const cancelCuttingJob = async (req: AuthRequest, res: Response) => {
       if (!job) throw new InventoryValidationError('Cutting job not found', 404);
       if (job.status === 'Cancelled') return job;
 
-      if (job.isInventoryDeducted) {
-        const createdRemIds = (job.stockPlan || [])
-          .map((b: any) => b.createdCutPieceId)
-          .filter(Boolean);
+      if (job.isInventoryDeducted && !job.isManualMode && job.productId) {
+        const prodQ = Product.findOne({ _id: job.productId, businessId }).select('unit').lean();
+        if (session) prodQ.session(session);
+        const prodDoc: any = await prodQ;
 
-        if (createdRemIds.length > 0) {
-          const checkQ = CuttingStock.find({ _id: { $in: createdRemIds }, businessId }).lean();
-          if (session) checkQ.session(session);
-          const createdRems: any[] = await checkQ;
-          const used = createdRems.find((r) => r.status !== 'Available' || (r.usageLogs && r.usageLogs.length > 0));
-          if (used) {
-            throw new InventoryValidationError(
-              `Cannot cancel job because reusable remnant ${used.stockCode} created by this job has already been used.`
-            );
+        // 1. Check no created reusable batch has been consumed downstream
+        const createdBatchIds = (job.stockPlan || []).map((b: any) => b.createdBatchId).filter(Boolean);
+        if (createdBatchIds.length > 0) {
+          const checkBQ = Batch.find({ _id: { $in: createdBatchIds }, businessId }).lean();
+          if (session) checkBQ.session(session);
+          const createdBatches: any[] = await checkBQ;
+          for (const cb of createdBatches) {
+            if (Number(cb.currentStock || 0) + 0.0001 < Number(cb.originalQty || 0)) {
+              throw new InventoryValidationError(
+                `Cannot cancel job because reusable batch ${cb.batchNo} created by this job has already been used.`
+              );
+            }
           }
-          await CuttingStock.deleteMany(
-            { _id: { $in: createdRemIds }, businessId },
-            session ? { session } : {}
-          );
+          // Deduct returned qty from Product and remove created batches
+          for (const cb of createdBatches) {
+            await atomicAdjustProductStock({
+              businessId,
+              productId: job.productId,
+              delta: -Number(cb.originalQty || 0),
+              allowNegative: true,
+              session,
+            });
+          }
+          await Batch.deleteMany({ _id: { $in: createdBatchIds }, businessId }, session ? { session } : {});
         }
 
+        const createdRemIds = (job.stockPlan || []).map((b: any) => b.createdCutPieceId).filter(Boolean);
+        if (createdRemIds.length > 0) {
+          await CuttingStock.deleteMany({ _id: { $in: createdRemIds }, businessId }, session ? { session } : {});
+        }
+
+        await CuttingWaste.deleteMany({ cuttingJobId: job._id, businessId }, session ? { session } : {});
+
+        // 2. Restore original deducted Batches & Product stock
         for (const bin of job.stockPlan || []) {
-          if (bin.sourceType === 'Remnant' && (bin.cuttingStockId || bin.cutPieceId)) {
-            const remId = String(bin.cuttingStockId || bin.cutPieceId);
-            const remQ = CuttingStock.findOne({ _id: remId, businessId });
-            if (session) remQ.session(session);
-            const remDoc: any = await remQ;
-            if (remDoc) {
-              remDoc.quantity = Math.max(1, Number(remDoc.quantity || 0) + 1);
-              remDoc.remainingLengthMm = remDoc.lengthMm;
-              remDoc.status = 'Available';
-              remDoc.usageLogs = (remDoc.usageLogs || []).filter(
+          const targetProductId = bin.productId || job.productId;
+          const restoreQty = getStockQuantityInProductUnit(bin.stockLengthMm, prodDoc?.unit);
+
+          if (bin.batchId) {
+            const updatedBatch = await atomicAdjustBatchStock({
+              businessId,
+              productId: targetProductId,
+              batchId: bin.batchId,
+              delta: restoreQty,
+              unit: prodDoc?.unit || 'Pcs',
+              allowNegative: true,
+              session,
+            });
+            await BatchLog.create(
+              [
+                {
+                  businessId,
+                  batchId: bin.batchId,
+                  productId: targetProductId,
+                  action: 'STOCK_IN',
+                  quantityChanged: restoreQty,
+                  currentStock: updatedBatch.currentStock,
+                  documentType: 'Adjustment',
+                  documentId: job._id,
+                  documentNumber: job.jobNumber,
+                  userId,
+                  notes: `Reversal of cancelled Channel Cutting Job ${job.jobNumber}`,
+                },
+              ],
+              session ? { session } : {}
+            );
+          }
+
+          await atomicAdjustProductStock({
+            businessId,
+            productId: targetProductId,
+            delta: restoreQty,
+            allowNegative: true,
+            session,
+          });
+
+          if (bin.cuttingStockId) {
+            const csQ = CuttingStock.findOne({ _id: bin.cuttingStockId, businessId });
+            if (session) csQ.session(session);
+            const csDoc: any = await csQ;
+            if (csDoc) {
+              csDoc.quantity = Number(csDoc.quantity || 0) + 1;
+              csDoc.remainingLengthMm = csDoc.lengthMm;
+              csDoc.status = 'Available';
+              csDoc.usageLogs = (csDoc.usageLogs || []).filter(
                 (l: any) => String(l.jobNumber || '') !== job.jobNumber
               );
-              await remDoc.save(session ? { session } : {});
-            }
-          } else if (bin.sourceType === 'NewStock') {
-            if (bin.cuttingStockId) {
-              const csQ = CuttingStock.findOne({ _id: bin.cuttingStockId, businessId });
-              if (session) csQ.session(session);
-              const csDoc: any = await csQ;
-              if (csDoc) {
-                csDoc.quantity = Number(csDoc.quantity || 0) + 1;
-                csDoc.status = 'Available';
-                csDoc.usageLogs = (csDoc.usageLogs || []).filter(
-                  (l: any) => String(l.jobNumber || '') !== job.jobNumber
-                );
-                await csDoc.save(session ? { session } : {});
-              }
-            }
-            if (bin.productId) {
-              const prodQ = Product.findOne({ _id: bin.productId, businessId }).select('unit').lean();
-              if (session) prodQ.session(session);
-              const prodDoc: any = await prodQ;
-              if (prodDoc) {
-                const restoreQty = getStockDeductionQtyPerPiece(bin.stockLengthMm, prodDoc.unit);
-                if (bin.batchId) {
-                  const updatedBatch = await atomicAdjustBatchStock({
-                    businessId,
-                    productId: bin.productId,
-                    batchId: bin.batchId,
-                    delta: restoreQty,
-                    unit: prodDoc.unit || 'Pcs',
-                    allowNegative: true,
-                    session,
-                  });
-                  await BatchLog.create(
-                    [
-                      {
-                        businessId,
-                        batchId: bin.batchId,
-                        productId: bin.productId,
-                        action: 'STOCK_IN',
-                        quantityChanged: restoreQty,
-                        currentStock: updatedBatch.currentStock,
-                        documentType: 'Adjustment',
-                        documentId: job._id,
-                        documentNumber: job.jobNumber,
-                        userId,
-                        notes: `Reversal of cancelled 1D Cutting Job ${job.jobNumber}`,
-                      },
-                    ],
-                    session ? { session } : {}
-                  );
-                }
-                await atomicAdjustProductStock({
-                  businessId,
-                  productId: bin.productId,
-                  delta: restoreQty,
-                  allowNegative: true,
-                  session,
-                });
-              }
+              await csDoc.save(session ? { session } : {});
             }
           }
         }
@@ -1178,7 +1327,7 @@ export const getCuttingJobById = async (req: AuthRequest, res: Response) => {
   try {
     const job = await CuttingJob.findOne({ _id: req.params.id, businessId: req.user!.businessId })
       .populate('customerId', 'name phone customerCode billingAddress city state')
-      .populate('productId', 'name sku unit category sizeDimension')
+      .populate('productId', 'name sku unit category sizeDimension barcode')
       .lean();
     if (!job) {
       return res.status(404).json({ success: false, message: 'Cutting job not found' });
@@ -1217,12 +1366,21 @@ export const listCuttingJobsAndReport = async (req: AuthRequest, res: Response) 
       ];
     }
 
-    const jobs = await CuttingJob.find(filter)
-      .sort({ jobDate: -1, createdAt: -1 })
-      .lean();
+    const [jobs, wasteRegister, auditLogs] = await Promise.all([
+      CuttingJob.find(filter).sort({ jobDate: -1, createdAt: -1 }).lean(),
+      CuttingWaste.find({ businessId }).sort({ date: -1, createdAt: -1 }).limit(200).lean(),
+      BatchLog.find({ businessId, documentNumber: { $regex: '^CUT-' } })
+        .populate('productId', 'name sku')
+        .populate('batchId', 'batchNo')
+        .sort({ createdAt: -1 })
+        .limit(150)
+        .lean(),
+    ]);
 
     const activeJobs = (jobs as any[]).filter((j) => j.status !== 'Cancelled');
     const stockWiseMap = new Map<string, any>();
+    const monthlyMap = new Map<string, any>();
+    const batchMap = new Map<string, number>();
 
     let totalStockConsumedMm = 0;
     let totalRequiredCutLengthMm = 0;
@@ -1239,16 +1397,40 @@ export const listCuttingJobsAndReport = async (req: AuthRequest, res: Response) 
     for (const j of activeJobs) {
       if (j.status === 'Confirmed') confirmedCount++;
       const s = j.summary || {};
-      totalStockConsumedMm += Number(s.totalStockConsumedMm || 0);
+      const jConsumedMm = Number(s.totalStockConsumedMm || 0);
+      const jCutMm = Number(s.totalAssignedCutLengthMm || 0);
+      const jReuseMm = Number(s.totalReusableRemnantMm || 0);
+      const jScrapMm = Number(s.totalScrapMm || 0);
+
+      totalStockConsumedMm += jConsumedMm;
       totalRequiredCutLengthMm += Number(s.totalRequiredCutLengthMm || 0);
-      totalAssignedCutLengthMm += Number(s.totalAssignedCutLengthMm || 0);
+      totalAssignedCutLengthMm += jCutMm;
       totalKerfLossMm += Number(s.totalKerfLossMm || 0);
-      totalReusableRemnantMm += Number(s.totalReusableRemnantMm || 0);
-      totalScrapMm += Number(s.totalScrapMm || 0);
+      totalReusableRemnantMm += jReuseMm;
+      totalScrapMm += jScrapMm;
       totalWastageMm += Number(s.totalWastageMm || 0);
       totalStockPiecesUsed += Number(s.totalStockPiecesUsed || 0);
       totalRemnantsReused += Number(s.totalRemnantsReused || 0);
       totalNewStockPieces += Number(s.totalNewStockPieces || 0);
+
+      // Monthly Aggregation for Graphs 1, 2, 3, 5
+      const d = new Date(j.jobDate || j.createdAt);
+      const mKey = d.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+      const mBucket = monthlyMap.get(mKey) || {
+        month: mKey,
+        sortTs: new Date(d.getFullYear(), d.getMonth(), 1).getTime(),
+        consumedMm: 0,
+        cutsMm: 0,
+        reusableMm: 0,
+        wasteMm: 0,
+        savedMm: 0,
+      };
+      mBucket.consumedMm += jConsumedMm;
+      mBucket.cutsMm += jCutMm;
+      mBucket.reusableMm += jReuseMm;
+      mBucket.wasteMm += jScrapMm;
+      mBucket.savedMm += Math.max(0, jCutMm * 1.2 - jConsumedMm + jReuseMm);
+      monthlyMap.set(mKey, mBucket);
 
       for (const bin of j.stockPlan || []) {
         const key = `${bin.productName || j.materialName}__${bin.stockLengthMm}__${bin.sourceType}`;
@@ -1275,8 +1457,29 @@ export const listCuttingJobsAndReport = async (req: AuthRequest, res: Response) 
           existing.scrapMm = roundMm(existing.scrapMm + Number(bin.remainingLengthMm || 0));
         }
         stockWiseMap.set(key, existing);
+
+        const bCode = bin.batchNo || bin.stockCode || 'MANUAL';
+        batchMap.set(bCode, (batchMap.get(bCode) || 0) + Number(bin.stockLengthMm || 0));
       }
     }
+
+    const monthlySeries = Array.from(monthlyMap.values())
+      .sort((a, b) => a.sortTs - b.sortTs)
+      .map((m) => ({
+        month: m.month,
+        consumedFt: convertFromMm(m.consumedMm, 'ft', 1),
+        cutsFt: convertFromMm(m.cutsMm, 'ft', 1),
+        reusableFt: convertFromMm(m.reusableMm, 'ft', 1),
+        wasteFt: convertFromMm(m.wasteMm, 'ft', 1),
+        savedFt: convertFromMm(m.savedMm, 'ft', 1),
+      }));
+
+    const batchSeries = Array.from(batchMap.entries())
+      .slice(0, 8)
+      .map(([batchNo, mm]) => ({
+        batchNo,
+        consumedFt: convertFromMm(mm, 'ft', 1),
+      }));
 
     const stockWiseBreakdown = Array.from(stockWiseMap.values()).map((row) => {
       const wasteMm = roundMm(row.kerfLossMm + row.scrapMm);
@@ -1295,7 +1498,9 @@ export const listCuttingJobsAndReport = async (req: AuthRequest, res: Response) 
         jobDate: j.jobDate,
         customerName: j.customerName || 'Walk-in / Internal',
         materialName: j.materialName,
+        batches: [...new Set((j.stockPlan || []).map((b: any) => b.batchNo || b.stockCode).filter(Boolean))],
         status: j.status,
+        isManualMode: Boolean(j.isManualMode),
         displayUnit: j.displayUnit || 'ft',
         piecesUsed: Number(s.totalStockPiecesUsed || 0),
         remnantsReused: Number(s.totalRemnantsReused || 0),
@@ -1324,6 +1529,8 @@ export const listCuttingJobsAndReport = async (req: AuthRequest, res: Response) 
       success: true,
       data: {
         jobs,
+        wasteRegister,
+        auditLogs,
         report: {
           summary: {
             totalJobs: activeJobs.length,
@@ -1342,6 +1549,13 @@ export const listCuttingJobsAndReport = async (req: AuthRequest, res: Response) 
             effectiveUtilizationPct,
             wastagePct,
           },
+          monthlySeries,
+          batchSeries,
+          totalsBreakdown: [
+            { name: 'Customer Cuts (ft)', value: convertFromMm(totalAssignedCutLengthMm, 'ft', 1) },
+            { name: 'Reusable Stock (ft)', value: convertFromMm(totalReusableRemnantMm, 'ft', 1) },
+            { name: 'Non-Usable Waste (ft)', value: convertFromMm(totalScrapMm, 'ft', 1) },
+          ],
           stockWiseBreakdown,
           orderWiseBreakdown,
         },

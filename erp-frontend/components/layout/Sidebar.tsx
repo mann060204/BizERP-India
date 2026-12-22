@@ -53,7 +53,7 @@ const NAV_ITEMS = [
     subItems: [
       { label: 'Bill of Materials',    href: '/dashboard/manufacturing/bom' },
       { label: 'Production Orders',    href: '/dashboard/manufacturing/orders' },
-      { label: '1D Cutting Optimizer', href: '/dashboard/manufacturing/cutting-optimizer' },
+      { label: 'Channel Cutting Optimizer', href: '/dashboard/manufacturing/cutting-optimizer' },
     ]
   },
   { label: 'Accounts',    href: '/dashboard/accounts',  icon: Landmark,

@@ -32,6 +32,11 @@ export interface IBatch extends Document {
   actualWeight?: number;     // quantity in Main Unit (e.g. Kg)
   actualLength?: number;     // quantity in Second Unit (e.g. Meter)
   conversionRate?: number;   // auto-computed: actualWeight / actualLength (1 Meter = X Kg)
+  // ── 1D Channel Cutting Optimizer Traceability ─────────────────────────────
+  lengthMm?: number;
+  isReusableCuttingPiece?: boolean;
+  cuttingPieceId?: string;
+  sourceCuttingJobNo?: string;
   // ───────────────────────────────────────────────────────────────────────────
   createdAt: Date;
   updatedAt: Date;
@@ -69,6 +74,10 @@ const BatchSchema = new Schema<IBatch>(
     actualWeight: { type: Number },      // main unit qty for this batch
     actualLength: { type: Number },      // second unit qty for this batch
     conversionRate: { type: Number },    // = actualWeight / actualLength (overridable)
+    lengthMm: { type: Number, min: 0 },
+    isReusableCuttingPiece: { type: Boolean, default: false },
+    cuttingPieceId: { type: String, trim: true },
+    sourceCuttingJobNo: { type: String, trim: true },
   },
   { timestamps: true }
 );

@@ -696,3 +696,670 @@ export function recalculateCuttingPlan(params: {
     summary: computePlanSummary(recalculated, reqCuts),
   };
 }
+
+// ═════════════════════════════════════════════════════════════════════════════
+// EXACT BRANCH-AND-BOUND MULTI-PLAN CHANNEL OPTIMIZER (JAMCO SECTION 8–16)
+// ═════════════════════════════════════════════════════════════════════════════
+
+export interface ChannelPlanBarPiece extends AllocatedStockPiecePlan {
+  cutsOperationsCount: number; // actual saw operations (k-1 when exact fit, k when leftover > kerf)
+  manualOverrideStatus?: 'reusable' | 'non-usable';
+  autoStatus: 'none' | 'reusable' | 'non-usable';
+  pieceId?: string;
+}
+
+export interface ChannelPlanSummary extends CuttingOptimizationSummary {
+  totalCuttingOperations: number;
+  reusablePiecesCount: number;
+  nonUsablePiecesCount: number;
+  unusedStockMm: number;
+  unusedStockPiecesCount: number;
+  totalSelectedStockMm: number;
+}
+
+export interface ChannelCuttingPlanOption {
+  planId: string;
+  label: string;
+  stockPlan: ChannelPlanBarPiece[];
+  summary: ChannelPlanSummary;
+}
+
+export interface ChannelCuttingMultiResult {
+  isComplete: boolean;
+  error?: string;
+  plans: ChannelCuttingPlanOption[];
+  kerfMm: number;
+  reusableThresholdMm: number;
+  stats: {
+    nodesExplored: number;
+    elapsedMs: number;
+    exact: boolean;
+  };
+}
+
+/**
+ * Section 10 Business Rule:
+ * - Leftover > reusableThresholdMm (strictly greater) => 'Reusable Remnant'
+ * - Leftover <= reusableThresholdMm => 'Scrap' (Non-Usable Waste)
+ * - Leftover ~ 0 => 'Exact Fit'
+ */
+export function classifyChannelLeftover(
+  remainingMm: number,
+  reusableThresholdMm: number,
+  manualOverride?: 'reusable' | 'non-usable'
+): { leftoverType: LeftoverClassification; autoStatus: 'none' | 'reusable' | 'non-usable' } {
+  if (remainingMm <= 0.05) {
+    return { leftoverType: 'Exact Fit', autoStatus: 'none' };
+  }
+  const autoStatus: 'reusable' | 'non-usable' =
+    remainingMm > reusableThresholdMm + 0.05 ? 'reusable' : 'non-usable';
+  const finalStatus = manualOverride || autoStatus;
+  return {
+    leftoverType: finalStatus === 'reusable' ? 'Reusable Remnant' : 'Scrap',
+    autoStatus,
+  };
+}
+
+export function computeChannelPlanMetrics(params: {
+  bars: Array<{
+    pieceIndex?: number;
+    sourceType: 'Remnant' | 'NewStock';
+    productId?: string;
+    productName: string;
+    batchId?: string;
+    batchNo?: string;
+    cutPieceId?: string;
+    pieceId?: string;
+    stockCode: string;
+    stockLengthMm: number;
+    unitCost?: number;
+    assignedCuts: AssignedCutPiece[];
+    manualOverrideStatus?: 'reusable' | 'non-usable';
+  }>;
+  kerfMm: number;
+  reusableThresholdMm: number;
+  totalSelectedStockMm: number;
+  totalSelectedPieces: number;
+  allRequiredCuts: Array<{ lengthMm: number }>;
+}): { stockPlan: ChannelPlanBarPiece[]; summary: ChannelPlanSummary } {
+  const kerfScaled = toScaledMm(Math.max(0, roundMm(params.kerfMm)));
+  const thresholdMm = Math.max(0, roundMm(params.reusableThresholdMm));
+
+  let totalStockConsumedMm = 0;
+  let totalAssignedCutLengthMm = 0;
+  let totalKerfLossMm = 0;
+  let totalCuttingOperations = 0;
+  let totalReusableRemnantMm = 0;
+  let totalScrapMm = 0;
+  let reusablePiecesCount = 0;
+  let nonUsablePiecesCount = 0;
+  let totalRemnantsReused = 0;
+  let totalNewStockPieces = 0;
+  let totalCutsCompleted = 0;
+  let estimatedStockCost = 0;
+
+  const stockPlan: ChannelPlanBarPiece[] = params.bars.map((bar, idx) => {
+    const stockLenScaled = toScaledMm(bar.stockLengthMm);
+    const sumScaled = bar.assignedCuts.reduce((s, c) => s + toScaledMm(c.cutLengthMm), 0);
+    const chk = computeBinKerfAndRemainingScaled(sumScaled, bar.assignedCuts.length, stockLenScaled, kerfScaled);
+
+    const totalCutLengthMm = roundMm(fromScaledMm(sumScaled));
+    const kerfLossMm = roundMm(fromScaledMm(chk.kerfLossScaled));
+    const remainingLengthMm = roundMm(fromScaledMm(chk.remainingScaled));
+
+    // Actual blade cuts: k - 1 when exact fit (0 remaining), else k
+    const cutsOperationsCount =
+      bar.assignedCuts.length === 0
+        ? 0
+        : remainingLengthMm <= 0.05 && chk.kerfLossScaled <= Math.max(0, bar.assignedCuts.length - 1) * kerfScaled + 1
+        ? Math.max(0, bar.assignedCuts.length - 1)
+        : bar.assignedCuts.length;
+
+    const { leftoverType, autoStatus } = classifyChannelLeftover(
+      remainingLengthMm,
+      thresholdMm,
+      bar.manualOverrideStatus
+    );
+
+    totalStockConsumedMm += bar.stockLengthMm;
+    totalAssignedCutLengthMm += totalCutLengthMm;
+    totalKerfLossMm += kerfLossMm;
+    totalCuttingOperations += cutsOperationsCount;
+    totalCutsCompleted += bar.assignedCuts.length;
+    estimatedStockCost += Number(bar.unitCost || 0);
+
+    if (bar.sourceType === 'Remnant') totalRemnantsReused++;
+    else totalNewStockPieces++;
+
+    if (remainingLengthMm > 0.05) {
+      if (leftoverType === 'Reusable Remnant') {
+        totalReusableRemnantMm += remainingLengthMm;
+        reusablePiecesCount++;
+      } else {
+        totalScrapMm += remainingLengthMm;
+        nonUsablePiecesCount++;
+      }
+    }
+
+    return {
+      pieceIndex: idx + 1,
+      sourceType: bar.sourceType,
+      productId: bar.productId,
+      productName: bar.productName,
+      batchId: bar.batchId,
+      batchNo: bar.batchNo,
+      cutPieceId: bar.cutPieceId,
+      pieceId: bar.pieceId,
+      stockCode: bar.stockCode,
+      stockLengthMm: roundMm(bar.stockLengthMm),
+      unitCost: bar.unitCost,
+      assignedCuts: bar.assignedCuts,
+      cutsCount: bar.assignedCuts.length,
+      cutsOperationsCount,
+      totalCutLengthMm,
+      kerfLossMm,
+      remainingLengthMm,
+      leftoverType,
+      autoStatus,
+      manualOverrideStatus: bar.manualOverrideStatus,
+    };
+  });
+
+  totalStockConsumedMm = roundMm(totalStockConsumedMm);
+  totalAssignedCutLengthMm = roundMm(totalAssignedCutLengthMm);
+  totalKerfLossMm = roundMm(totalKerfLossMm);
+  totalReusableRemnantMm = roundMm(totalReusableRemnantMm);
+  totalScrapMm = roundMm(totalScrapMm);
+
+  const totalRequiredCutLengthMm = roundMm(
+    params.allRequiredCuts.reduce((s, c) => s + Number(c.lengthMm || 0), 0)
+  );
+  const totalWastageMm = roundMm(totalKerfLossMm + totalScrapMm);
+  const unusedStockMm = Math.max(0, roundMm(params.totalSelectedStockMm - totalStockConsumedMm));
+  const unusedStockPiecesCount = Math.max(0, params.totalSelectedPieces - stockPlan.length);
+
+  const utilizationPct =
+    totalStockConsumedMm > 0 ? Math.round((totalAssignedCutLengthMm / totalStockConsumedMm) * 10000) / 100 : 0;
+  const effectiveUtilizationPct =
+    totalStockConsumedMm > 0
+      ? Math.round(((totalAssignedCutLengthMm + totalReusableRemnantMm) / totalStockConsumedMm) * 10000) / 100
+      : 0;
+  const wastagePct =
+    totalStockConsumedMm > 0 ? Math.round((totalWastageMm / totalStockConsumedMm) * 10000) / 100 : 0;
+
+  return {
+    stockPlan,
+    summary: {
+      totalStockConsumedMm,
+      totalStockPiecesUsed: stockPlan.length,
+      totalNewStockPieces,
+      totalRemnantsReused,
+      totalRequiredCutLengthMm,
+      totalAssignedCutLengthMm,
+      totalCutsCompleted,
+      totalKerfLossMm,
+      totalCuttingOperations,
+      totalReusableRemnantMm,
+      reusablePiecesCount,
+      totalScrapMm,
+      nonUsablePiecesCount,
+      totalWastageMm,
+      utilizationPct,
+      effectiveUtilizationPct,
+      wastagePct,
+      estimatedStockCost: Math.round(estimatedStockCost * 100) / 100,
+      unusedStockMm,
+      unusedStockPiecesCount,
+      totalSelectedStockMm: roundMm(params.totalSelectedStockMm),
+    },
+  };
+}
+
+/**
+ * Exact Branch-and-Bound 1D Cutting Stock Solver collecting up to 3 distinct plans
+ * strictly prioritizing:
+ * 1. Fulfil all customer cuts
+ * 2. Minimize total stock consumed
+ * 3. Minimize non-usable waste
+ * 4. Maximize reusable leftover
+ * 5. Minimize opened channels
+ */
+export function solveChannelCuttingPlans(params: {
+  stocks: StockSourceInput[];
+  cuts: CutRequirementInput[];
+  kerfMm?: number;
+  reusableThresholdMm?: number;
+}): ChannelCuttingMultiResult {
+  const startTime = Date.now();
+  const TIME_LIMIT_MS = 1200;
+  const kerfMm = Math.max(0, roundMm(params.kerfMm ?? DEFAULT_KERF_MM));
+  const reusableThresholdMm = Math.max(0, roundMm(params.reusableThresholdMm ?? DEFAULT_REUSABLE_THRESHOLD_MM));
+  const kerfScaled = toScaledMm(kerfMm);
+
+  // Expand cuts & sort descending for tightest pruning
+  const expandedCuts: InternalCut[] = [];
+  let cutCounter = 1;
+  for (const req of params.cuts || []) {
+    const qty = Math.max(0, Math.floor(Number(req.quantity) || 0));
+    const lenMm = roundMm(req.lengthMm);
+    if (qty <= 0 || lenMm <= 0) continue;
+    const scaledLen = toScaledMm(lenMm);
+    for (let q = 0; q < qty; q++) {
+      expandedCuts.push({
+        cutId: req.id ? `${req.id}-${q + 1}` : `CUT-${cutCounter++}`,
+        label: req.label?.trim() || `Cut #${expandedCuts.length + 1}`,
+        scaledLen,
+        lengthMm: lenMm,
+        rawInput: req.rawInput,
+      });
+    }
+  }
+  expandedCuts.sort((a, b) => b.scaledLen - a.scaledLen);
+
+  if (expandedCuts.length === 0) {
+    return {
+      isComplete: false,
+      error: 'Please enter at least one valid customer cut size.',
+      plans: [],
+      kerfMm,
+      reusableThresholdMm,
+      stats: { nodesExplored: 0, elapsedMs: 0, exact: true },
+    };
+  }
+
+  // Group stock types while tracking batch/reusable metadata
+  const stockTypes = (params.stocks || [])
+    .filter((s) => Number(s.quantity || 0) > 0 && Number(s.lengthMm || 0) > 0)
+    .map((s, idx) => ({
+      idx,
+      sourceType: s.sourceType,
+      productId: s.productId,
+      productName: s.productName || 'Material Stock',
+      batchId: s.batchId,
+      batchNo: s.batchNo,
+      cutPieceId: s.cutPieceId,
+      stockCode: s.stockCode || s.batchNo || `STK-${Math.round(s.lengthMm)}`,
+      lengthMm: roundMm(s.lengthMm),
+      scaledLen: toScaledMm(roundMm(s.lengthMm)),
+      availQty: Math.max(0, Math.floor(Number(s.quantity) || 0)),
+      unitCost: Number(s.unitCost || 0),
+    }))
+    .sort((a, b) => {
+      if (a.sourceType !== b.sourceType) return a.sourceType === 'Remnant' ? -1 : 1;
+      if (b.scaledLen !== a.scaledLen) return b.scaledLen - a.scaledLen;
+      return b.availQty - a.availQty;
+    });
+
+  if (stockTypes.length === 0) {
+    return {
+      isComplete: false,
+      error: 'Please select at least one stock channel or batch with available quantity.',
+      plans: [],
+      kerfMm,
+      reusableThresholdMm,
+      stats: { nodesExplored: 0, elapsedMs: 0, exact: true },
+    };
+  }
+
+  const totalSelectedPieces = stockTypes.reduce((s, st) => s + st.availQty, 0);
+  const totalSelectedStockMm = roundMm(stockTypes.reduce((s, st) => s + st.lengthMm * st.availQty, 0));
+  const totalCutScaled = expandedCuts.reduce((s, c) => s + c.scaledLen, 0);
+  const maxStockScaled = Math.max(...stockTypes.map((s) => s.scaledLen));
+
+  if (expandedCuts[0].scaledLen > maxStockScaled) {
+    return {
+      isComplete: false,
+      error: `Largest cut (${expandedCuts[0].lengthMm} mm) exceeds longest available stock (${roundMm(fromScaledMm(maxStockScaled))} mm).`,
+      plans: [],
+      kerfMm,
+      reusableThresholdMm,
+      stats: { nodesExplored: 0, elapsedMs: 0, exact: true },
+    };
+  }
+
+  if (totalCutScaled > toScaledMm(totalSelectedStockMm)) {
+    return {
+      isComplete: false,
+      error: 'Total required cut length exceeds total selected stock length.',
+      plans: [],
+      kerfMm,
+      reusableThresholdMm,
+      stats: { nodesExplored: 0, elapsedMs: 0, exact: true },
+    };
+  }
+
+  interface OpenBarState {
+    stockTypeIdx: number;
+    cuts: InternalCut[];
+    sumScaled: number;
+  }
+
+  const bestPlansMap = new Map<string, ChannelCuttingPlanOption>();
+  let bestStockScaledBound = Infinity;
+
+  const recordOpenBars = (openBars: OpenBarState[]) => {
+    const sig = openBars
+      .map(
+        (b) =>
+          `${stockTypes[b.stockTypeIdx].scaledLen}:[${[...b.cuts]
+            .sort((x, y) => y.scaledLen - x.scaledLen)
+            .map((c) => c.scaledLen)
+            .join(',')}]`
+      )
+      .sort()
+      .join('|');
+
+    if (bestPlansMap.has(sig)) return;
+
+    const mappedBars = openBars.map((b, idx) => {
+      const st = stockTypes[b.stockTypeIdx];
+      return {
+        pieceIndex: idx + 1,
+        sourceType: st.sourceType,
+        productId: st.productId,
+        productName: st.productName,
+        batchId: st.batchId,
+        batchNo: st.batchNo,
+        cutPieceId: st.cutPieceId,
+        stockCode: st.stockCode,
+        stockLengthMm: st.lengthMm,
+        unitCost: st.unitCost,
+        assignedCuts: [...b.cuts]
+          .sort((x, y) => y.scaledLen - x.scaledLen)
+          .map((c) => ({
+            cutId: c.cutId,
+            label: c.label,
+            cutLengthMm: c.lengthMm,
+            rawInput: c.rawInput,
+          })),
+      };
+    });
+
+    const computed = computeChannelPlanMetrics({
+      bars: mappedBars,
+      kerfMm,
+      reusableThresholdMm,
+      totalSelectedStockMm,
+      totalSelectedPieces,
+      allRequiredCuts: expandedCuts.map((c) => ({ lengthMm: c.lengthMm })),
+    });
+
+    const consumedScaled = toScaledMm(computed.summary.totalStockConsumedMm);
+    if (consumedScaled < bestStockScaledBound) {
+      bestStockScaledBound = consumedScaled;
+    }
+
+    bestPlansMap.set(sig, {
+      planId: `PLAN-${bestPlansMap.size + 1}`,
+      label: '',
+      stockPlan: computed.stockPlan,
+      summary: computed.summary,
+    });
+  };
+
+  // Seed fast BFD upper bounds (smallest bars first, largest bars first, and remnant first)
+  const seedHeuristic = (mode: 'asc' | 'desc' | 'remnant-asc') => {
+    const remQty = stockTypes.map((s) => s.availQty);
+    const openBars: OpenBarState[] = [];
+    const order = stockTypes.map((_, i) => i).sort((a, b) => {
+      if (mode === 'remnant-asc' && stockTypes[a].sourceType !== stockTypes[b].sourceType) {
+        return stockTypes[a].sourceType === 'Remnant' ? -1 : 1;
+      }
+      return mode === 'desc'
+        ? stockTypes[b].scaledLen - stockTypes[a].scaledLen
+        : stockTypes[a].scaledLen - stockTypes[b].scaledLen;
+    });
+
+    for (const cut of expandedCuts) {
+      let bestBar = -1;
+      let bestRem = Infinity;
+      for (let i = 0; i < openBars.length; i++) {
+        const b = openBars[i];
+        const chk = computeBinKerfAndRemainingScaled(
+          b.sumScaled + cut.scaledLen,
+          b.cuts.length + 1,
+          stockTypes[b.stockTypeIdx].scaledLen,
+          kerfScaled
+        );
+        if (chk.fits && chk.remainingScaled < bestRem) {
+          bestRem = chk.remainingScaled;
+          bestBar = i;
+        }
+      }
+      if (bestBar !== -1) {
+        openBars[bestBar].cuts.push(cut);
+        openBars[bestBar].sumScaled += cut.scaledLen;
+      } else {
+        const chosen = order.find((i) => remQty[i] > 0 && stockTypes[i].scaledLen >= cut.scaledLen);
+        if (chosen === undefined) return;
+        remQty[chosen]--;
+        openBars.push({ stockTypeIdx: chosen, cuts: [cut], sumScaled: cut.scaledLen });
+      }
+    }
+    recordOpenBars(openBars);
+  };
+
+  seedHeuristic('asc');
+  seedHeuristic('desc');
+  seedHeuristic('remnant-asc');
+
+  // Suffix sums for Branch-and-Bound pruning
+  const suffixSumScaled = new Array(expandedCuts.length + 1).fill(0);
+  for (let i = expandedCuts.length - 1; i >= 0; i--) {
+    suffixSumScaled[i] = suffixSumScaled[i + 1] + expandedCuts[i].scaledLen;
+  }
+
+  let nodesExplored = 0;
+  let timedOut = false;
+  const remQty = stockTypes.map((s) => s.availQty);
+  const openBars: OpenBarState[] = [];
+  const slackScaled = toScaledMm(convertToMmApproxFt4());
+
+  function convertToMmApproxFt4() {
+    return 1220; // ~4 ft slack for capturing meaningful alternative plans when < 12 plans collected
+  }
+
+  function dfs(cutIdx: number, currentStockScaled: number) {
+    nodesExplored++;
+    if (nodesExplored % 400 === 0 && Date.now() - startTime > TIME_LIMIT_MS) {
+      timedOut = true;
+      return;
+    }
+    if (timedOut) return;
+
+    const activeSlack = bestPlansMap.size < 12 ? slackScaled : 0;
+    if (currentStockScaled > bestStockScaledBound + activeSlack) return;
+
+    if (cutIdx === expandedCuts.length) {
+      recordOpenBars(openBars);
+      return;
+    }
+
+    // Lower bound: remaining cuts must fit into open free space + future stock
+    let openFreeScaled = 0;
+    for (let i = 0; i < openBars.length; i++) {
+      const b = openBars[i];
+      const used = b.sumScaled + Math.max(0, b.cuts.length - 1) * kerfScaled;
+      openFreeScaled += Math.max(0, stockTypes[b.stockTypeIdx].scaledLen - used);
+    }
+    const deficit = suffixSumScaled[cutIdx] - openFreeScaled;
+    if (deficit > 0 && currentStockScaled + deficit > bestStockScaledBound + activeSlack) {
+      return;
+    }
+
+    const cut = expandedCuts[cutIdx];
+
+    // 1. Place cut inside an already-opened bar (symmetry break identical open bar states)
+    const triedBarStates = new Set<string>();
+    for (let i = 0; i < openBars.length; i++) {
+      const b = openBars[i];
+      const st = stockTypes[b.stockTypeIdx];
+      const chk = computeBinKerfAndRemainingScaled(
+        b.sumScaled + cut.scaledLen,
+        b.cuts.length + 1,
+        st.scaledLen,
+        kerfScaled
+      );
+      if (!chk.fits) continue;
+
+      const stateKey = `${st.scaledLen}_${b.sumScaled}_${b.cuts.length}`;
+      if (triedBarStates.has(stateKey)) continue;
+      triedBarStates.add(stateKey);
+
+      b.cuts.push(cut);
+      b.sumScaled += cut.scaledLen;
+      dfs(cutIdx + 1, currentStockScaled);
+      b.sumScaled -= cut.scaledLen;
+      b.cuts.pop();
+      if (timedOut) return;
+    }
+
+    // 2. Open a new stock bar (symmetry break on identical stock length + reusable flag)
+    const triedStockKeys = new Set<string>();
+    for (let sIdx = 0; sIdx < stockTypes.length; sIdx++) {
+      if (remQty[sIdx] <= 0) continue;
+      const st = stockTypes[sIdx];
+      if (st.scaledLen < cut.scaledLen) continue;
+
+      const key = `${st.sourceType}_${st.scaledLen}`;
+      if (triedStockKeys.has(key)) continue;
+      triedStockKeys.add(key);
+
+      if (currentStockScaled + st.scaledLen > bestStockScaledBound + activeSlack) continue;
+
+      remQty[sIdx]--;
+      openBars.push({ stockTypeIdx: sIdx, cuts: [cut], sumScaled: cut.scaledLen });
+      dfs(cutIdx + 1, currentStockScaled + st.scaledLen);
+      openBars.pop();
+      remQty[sIdx]++;
+      if (timedOut) return;
+    }
+  }
+
+  dfs(0, 0);
+
+  if (bestPlansMap.size === 0) {
+    return {
+      isComplete: false,
+      error: `No feasible cutting plan found with selected stock and ${kerfMm} mm blade kerf. Add more stock or adjust lengths.`,
+      plans: [],
+      kerfMm,
+      reusableThresholdMm,
+      stats: { nodesExplored, elapsedMs: Date.now() - startTime, exact: !timedOut },
+    };
+  }
+
+  // Strict JAMCO optimization ranking
+  const sorted = Array.from(bestPlansMap.values()).sort((a, b) => {
+    const sA = a.summary;
+    const sB = b.summary;
+    if (Math.abs(sA.totalStockConsumedMm - sB.totalStockConsumedMm) > 0.5) {
+      return sA.totalStockConsumedMm - sB.totalStockConsumedMm;
+    }
+    if (Math.abs(sA.totalScrapMm - sB.totalScrapMm) > 0.5) {
+      return sA.totalScrapMm - sB.totalScrapMm;
+    }
+    if (Math.abs(sA.totalReusableRemnantMm - sB.totalReusableRemnantMm) > 0.5) {
+      return sB.totalReusableRemnantMm - sA.totalReusableRemnantMm;
+    }
+    // Slight preference to reusing existing remnants when all else ties
+    if (sA.totalRemnantsReused !== sB.totalRemnantsReused) {
+      return sB.totalRemnantsReused - sA.totalRemnantsReused;
+    }
+    if (sA.totalStockPiecesUsed !== sB.totalStockPiecesUsed) {
+      return sA.totalStockPiecesUsed - sB.totalStockPiecesUsed;
+    }
+    const exactA = a.stockPlan.filter((x) => x.remainingLengthMm <= 0.05).length;
+    const exactB = b.stockPlan.filter((x) => x.remainingLengthMm <= 0.05).length;
+    return exactB - exactA;
+  });
+
+  const selectedPlans: ChannelCuttingPlanOption[] = [sorted[0]];
+  for (let i = 1; i < sorted.length && selectedPlans.length < 3; i++) {
+    const cand = sorted[i];
+    const candExact = cand.stockPlan.filter((b) => b.remainingLengthMm <= 0.05).length;
+    const distinct = selectedPlans.every((p) => {
+      const pExact = p.stockPlan.filter((b) => b.remainingLengthMm <= 0.05).length;
+      return (
+        Math.abs(p.summary.totalStockConsumedMm - cand.summary.totalStockConsumedMm) > 5 ||
+        Math.abs(p.summary.totalScrapMm - cand.summary.totalScrapMm) > 5 ||
+        p.summary.totalStockPiecesUsed !== cand.summary.totalStockPiecesUsed ||
+        candExact !== pExact
+      );
+    });
+    if (distinct) selectedPlans.push(cand);
+  }
+
+  selectedPlans.forEach((p, idx) => {
+    if (idx === 0) {
+      p.label = 'Optimal Plan (Min Stock & Waste)';
+    } else {
+      const exactFits = p.stockPlan.filter((b) => b.remainingLengthMm <= 0.05).length;
+      p.label =
+        exactFits >= 2
+          ? `Alternative ${idx} (${exactFits} Exact-Fit Channels)`
+          : `Alternative Plan ${idx}`;
+    }
+  });
+
+  return {
+    isComplete: true,
+    plans: selectedPlans,
+    kerfMm,
+    reusableThresholdMm,
+    stats: {
+      nodesExplored,
+      elapsedMs: Date.now() - startTime,
+      exact: !timedOut,
+    },
+  };
+}
+
+export function recalculateChannelPlan(params: {
+  stockPlan: ChannelPlanBarPiece[];
+  kerfMm: number;
+  reusableThresholdMm: number;
+  totalSelectedStockMm: number;
+  totalSelectedPieces: number;
+  allRequiredCuts?: Array<{ lengthMm: number }>;
+}): { valid: boolean; error?: string; stockPlan: ChannelPlanBarPiece[]; summary?: ChannelPlanSummary } {
+  const kerfMm = Math.max(0, roundMm(params.kerfMm));
+  const kerfScaled = toScaledMm(kerfMm);
+
+  const nonEmptyBars = params.stockPlan.filter((b) => (b.assignedCuts || []).length > 0);
+  if (nonEmptyBars.length === 0) {
+    return { valid: false, error: 'Plan must contain at least one channel with assigned cuts.', stockPlan: params.stockPlan };
+  }
+
+  for (let i = 0; i < nonEmptyBars.length; i++) {
+    const bar = nonEmptyBars[i];
+    const sumScaled = bar.assignedCuts.reduce((s, c) => s + toScaledMm(c.cutLengthMm), 0);
+    const chk = computeBinKerfAndRemainingScaled(sumScaled, bar.assignedCuts.length, toScaledMm(bar.stockLengthMm), kerfScaled);
+    if (!chk.fits) {
+      return {
+        valid: false,
+        error: `Channel #${i + 1} (${bar.stockCode}) exceeded length limit after including ${kerfMm} mm blade kerf.`,
+        stockPlan: params.stockPlan,
+      };
+    }
+  }
+
+  const reqCuts =
+    params.allRequiredCuts ||
+    nonEmptyBars.flatMap((b) => b.assignedCuts.map((c) => ({ lengthMm: c.cutLengthMm })));
+
+  const computed = computeChannelPlanMetrics({
+    bars: nonEmptyBars,
+    kerfMm,
+    reusableThresholdMm: params.reusableThresholdMm,
+    totalSelectedStockMm: params.totalSelectedStockMm,
+    totalSelectedPieces: params.totalSelectedPieces,
+    allRequiredCuts: reqCuts,
+  });
+
+  return {
+    valid: true,
+    stockPlan: computed.stockPlan,
+    summary: computed.summary,
+  };
+}

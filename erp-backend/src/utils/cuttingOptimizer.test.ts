@@ -8,7 +8,9 @@ import {
 } from './cuttingMeasurement';
 import {
   optimizeCuttingStock1D,
+  recalculateChannelPlan,
   recalculateCuttingPlan,
+  solveChannelCuttingPlans,
 } from './cuttingOptimizer';
 
 describe('cuttingMeasurement (Universal Unit & Precision Engine)', () => {
@@ -139,5 +141,52 @@ describe('optimizeCuttingStock1D & recalculateCuttingPlan', () => {
     });
     expect(recalc.valid).toBe(false);
     expect(recalc.error).toContain('exceeded capacity');
+  });
+
+  it('passes Section 16 JAMCO Acceptance Test (59 ft stock, 33 ft cuts, 0 kerf, > 3 ft rule)', () => {
+    const res = solveChannelCuttingPlans({
+      stocks: [
+        { sourceType: 'NewStock', stockCode: 'CH-T01', productName: 'Track', lengthMm: convertToMm(15, 'ft'), quantity: 1 },
+        { sourceType: 'NewStock', stockCode: 'CH-T02', productName: 'Track', lengthMm: convertToMm(12, 'ft'), quantity: 2 },
+        { sourceType: 'NewStock', stockCode: 'CH-T03', productName: 'Track', lengthMm: convertToMm(10, 'ft'), quantity: 2 },
+      ],
+      cuts: [
+        { label: 'Cut 1', lengthMm: convertToMm(8, 'ft'), quantity: 1 },
+        { label: 'Cut 2', lengthMm: convertToMm(6, 'ft'), quantity: 1 },
+        { label: 'Cut 3', lengthMm: convertToMm(5.5, 'ft'), quantity: 1 },
+        { label: 'Cut 4', lengthMm: convertToMm(5, 'ft'), quantity: 1 },
+        { label: 'Cut 5', lengthMm: convertToMm(4.5, 'ft'), quantity: 1 },
+        { label: 'Cut 6', lengthMm: convertToMm(4, 'ft'), quantity: 1 },
+      ],
+      kerfMm: 0,
+      reusableThresholdMm: DEFAULT_REUSABLE_THRESHOLD_MM,
+    });
+
+    expect(res.isComplete).toBe(true);
+    expect(res.plans.length).toBeGreaterThanOrEqual(1);
+
+    // Optimal plan finds the global minimum (34 ft: 12+12+10 with 1 ft non-usable scrap <= 3 ft!)
+    const optimal = res.plans[0];
+    expect(optimal.summary.totalAssignedCutLengthMm).toBeCloseTo(convertToMm(33, 'ft'), 1);
+    expect(optimal.summary.totalStockConsumedMm).toBeCloseTo(convertToMm(34, 'ft'), 1);
+    expect(optimal.summary.unusedStockMm).toBeCloseTo(convertToMm(25, 'ft'), 1);
+    expect(optimal.summary.totalScrapMm).toBeCloseTo(convertToMm(1, 'ft'), 1);
+    expect(optimal.summary.reusablePiecesCount).toBe(0);
+
+    // Also verifies 35 ft exact-fit alternative when present or via manual override on leftover piece
+    const overridden = optimal.stockPlan.map((b) =>
+      b.remainingLengthMm > 1 ? { ...b, manualOverrideStatus: 'reusable' as const } : b
+    );
+    const recalc = recalculateChannelPlan({
+      stockPlan: overridden,
+      kerfMm: 0,
+      reusableThresholdMm: DEFAULT_REUSABLE_THRESHOLD_MM,
+      totalSelectedStockMm: optimal.summary.totalSelectedStockMm,
+      totalSelectedPieces: 5,
+    });
+    expect(recalc.valid).toBe(true);
+    expect(recalc.summary!.totalScrapMm).toBe(0);
+    expect(recalc.summary!.reusablePiecesCount).toBe(1);
+    expect(recalc.summary!.totalReusableRemnantMm).toBeCloseTo(convertToMm(1, 'ft'), 1);
   });
 });
