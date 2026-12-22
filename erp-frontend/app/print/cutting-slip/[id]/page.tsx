@@ -214,6 +214,15 @@ export default function PrintableCuttingSlipPage() {
                 </div>
 
                 <div className="p-3.5 space-y-3 bg-white">
+                  <div className="text-xs bg-slate-50 border border-slate-200 rounded px-3 py-1.5 text-slate-800">
+                    From <strong>{formatMmAsFeetInches(piece.stockLengthMm)}</strong> ({piece.stockCode}) → Cut:{' '}
+                    <strong>
+                      {(piece.assignedCuts || [])
+                        .map((c: any) => `${c.rawInput || fmtLen(c.cutLengthMm)} (${c.label || 'Cut'})`)
+                        .join(' + ')}
+                    </strong>
+                  </div>
+
                   {/* Simple Cut Map Bar */}
                   <div className="w-full h-6 bg-slate-100 border border-slate-300 rounded overflow-hidden flex text-[10px] font-bold">
                     {(piece.assignedCuts || []).map((c: any, idx: number) => {

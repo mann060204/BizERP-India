@@ -56,6 +56,7 @@ interface StockRowUI {
   cutPieceId?: string;
   stockCode: string;
   rawInput: string;
+  unit?: CuttingUnit;
   quantity: number;
   unitCost: number;
 }
@@ -64,6 +65,7 @@ interface CutRowUI {
   id: string;
   label: string;
   rawInput: string;
+  unit?: CuttingUnit;
   quantity: number;
 }
 
@@ -193,6 +195,16 @@ export default function CuttingOptimizerPage() {
 
   const fmtLen = useCallback(
     (mm: number) => formatMmInUnit(mm, displayUnit, precision),
+    [displayUnit, precision]
+  );
+
+  const fmtWithFtHint = useCallback(
+    (mm: number) => {
+      const primary = formatMmInUnit(mm, displayUnit, precision);
+      if (displayUnit === 'ft') return primary;
+      const ftStr = formatMmAsFeetInches(mm);
+      return mm >= 304.8 ? `${primary} (${ftStr})` : primary;
+    },
     [displayUnit, precision]
   );
 
@@ -408,7 +420,8 @@ export default function CuttingOptimizerPage() {
   const buildPayloadStocksAndReqs = useCallback(() => {
     const parsedStocks = stockRows
       .map((row) => {
-        const parsed = parseMeasurementToMm(row.rawInput, displayUnit);
+        const effUnit = row.unit || displayUnit;
+        const parsed = parseMeasurementToMm(row.rawInput, effUnit);
         if (!parsed.valid || row.quantity <= 0) return null;
         return {
           id: row.id,
@@ -419,9 +432,9 @@ export default function CuttingOptimizerPage() {
           productName: row.productName || materialName,
           batchId: row.batchId || undefined,
           batchNo: row.batchNo || undefined,
-          stockCode: row.stockCode || row.batchNo || row.rawInput,
+          stockCode: row.stockCode || row.batchNo || parsed.normalizedText || row.rawInput,
           lengthMm: parsed.mm,
-          rawInput: row.rawInput,
+          rawInput: parsed.normalizedText || row.rawInput,
           quantity: Math.max(1, Math.floor(Number(row.quantity) || 1)),
           unitCost: Number(row.unitCost || 0),
         };
@@ -430,12 +443,13 @@ export default function CuttingOptimizerPage() {
 
     const parsedReqs = cutRows
       .map((row, idx) => {
-        const parsed = parseMeasurementToMm(row.rawInput, displayUnit);
+        const effUnit = row.unit || displayUnit;
+        const parsed = parseMeasurementToMm(row.rawInput, effUnit);
         if (!parsed.valid || row.quantity <= 0) return null;
         return {
           id: row.id || `REQ-${idx + 1}`,
           label: row.label?.trim() || `Cut #${idx + 1}`,
-          rawInput: row.rawInput,
+          rawInput: parsed.normalizedText || row.rawInput,
           lengthMm: parsed.mm,
           quantity: Math.max(1, Math.floor(Number(row.quantity) || 1)),
         };
@@ -1130,29 +1144,55 @@ export default function CuttingOptimizerPage() {
 
                 <div className="space-y-2">
                   {stockRows.map((row, idx) => {
-                    const parsed = parseMeasurementToMm(row.rawInput, displayUnit);
+                    const effUnit = row.unit || displayUnit;
+                    const parsed = parseMeasurementToMm(row.rawInput, effUnit);
+                    const hasExplicitUnit = /[a-zA-Z'"]/.test(row.rawInput);
                     return (
                       <div
                         key={row.id}
                         className="grid grid-cols-12 gap-2 items-center p-2 rounded-lg border border-slate-200 bg-white"
                       >
-                        <div className="col-span-4">
-                          <input
-                            type="text"
-                            value={row.rawInput}
-                            disabled={row.sourceType === 'Remnant'}
-                            onChange={(e) =>
-                              setStockRows((prev) =>
-                                prev.map((r, i) => (i === idx ? { ...r, rawInput: e.target.value } : r))
-                              )
-                            }
-                            placeholder="e.g. 12 ft"
-                            className={`w-full px-2.5 py-1.5 text-sm border rounded-md ${
-                              parsed.valid ? 'border-slate-200' : 'border-rose-400 bg-rose-50'
-                            }`}
-                          />
+                        <div className="col-span-5">
+                          <div className="flex gap-1">
+                            <input
+                              type="text"
+                              value={row.rawInput}
+                              disabled={row.sourceType === 'Remnant'}
+                              onChange={(e) =>
+                                setStockRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, rawInput: e.target.value } : r))
+                                )
+                              }
+                              placeholder="e.g. 15 or 15 ft"
+                              className={`w-full px-2.5 py-1.5 text-sm border rounded-md ${
+                                parsed.valid ? 'border-slate-200' : 'border-rose-400 bg-rose-50'
+                              }`}
+                            />
+                            {!hasExplicitUnit && row.sourceType !== 'Remnant' && (
+                              <select
+                                aria-label="Stock row unit"
+                                value={effUnit}
+                                onChange={(e) =>
+                                  setStockRows((prev) =>
+                                    prev.map((r, i) =>
+                                      i === idx ? { ...r, unit: e.target.value as CuttingUnit } : r
+                                    )
+                                  )
+                                }
+                                className="px-1.5 py-1 text-xs border border-slate-200 rounded-md bg-slate-50 text-slate-700 font-medium"
+                              >
+                                {CUTTING_UNIT_OPTIONS.map((u) => (
+                                  <option key={u.value} value={u.value}>
+                                    {u.shortLabel}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
                           <div className="text-[10px] text-slate-500 mt-0.5">
-                            {parsed.valid ? `${parsed.mm} mm` : 'Invalid length'}
+                            {parsed.valid
+                              ? `${formatMmAsFeetInches(parsed.mm)} • ${parsed.mm} mm`
+                              : 'Invalid length'}
                           </div>
                         </div>
 
@@ -1174,7 +1214,7 @@ export default function CuttingOptimizerPage() {
                           />
                         </div>
 
-                        <div className="col-span-5">
+                        <div className="col-span-4">
                           {row.sourceType === 'Remnant' ? (
                             <span className="text-xs font-medium text-emerald-700">
                               Remnant: {row.stockCode}
@@ -1258,28 +1298,52 @@ export default function CuttingOptimizerPage() {
 
                   <div className="space-y-2">
                     {cutRows.map((row, idx) => {
-                      const parsed = parseMeasurementToMm(row.rawInput, displayUnit);
+                      const effUnit = row.unit || displayUnit;
+                      const parsed = parseMeasurementToMm(row.rawInput, effUnit);
+                      const hasExplicitUnit = /[a-zA-Z'"]/.test(row.rawInput);
                       return (
                         <div
                           key={row.id}
                           className="grid grid-cols-12 gap-2 items-center p-2 rounded-lg border border-slate-200 bg-white"
                         >
                           <div className="col-span-5">
-                            <input
-                              type="text"
-                              value={row.rawInput}
-                              onChange={(e) =>
-                                setCutRows((prev) =>
-                                  prev.map((r, i) => (i === idx ? { ...r, rawInput: e.target.value } : r))
-                                )
-                              }
-                              placeholder="e.g. 4 ft 6 in"
-                              className={`w-full px-2.5 py-1.5 text-sm border rounded-md ${
-                                parsed.valid ? 'border-slate-200' : 'border-rose-400 bg-rose-50'
-                              }`}
-                            />
+                            <div className="flex gap-1">
+                              <input
+                                type="text"
+                                value={row.rawInput}
+                                onChange={(e) =>
+                                  setCutRows((prev) =>
+                                    prev.map((r, i) => (i === idx ? { ...r, rawInput: e.target.value } : r))
+                                  )
+                                }
+                                placeholder="e.g. 12 ft or 4 ft 6 in"
+                                className={`w-full px-2.5 py-1.5 text-sm border rounded-md ${
+                                  parsed.valid ? 'border-slate-200' : 'border-rose-400 bg-rose-50'
+                                }`}
+                              />
+                              {!hasExplicitUnit && (
+                                <select
+                                  aria-label="Cut row unit"
+                                  value={effUnit}
+                                  onChange={(e) =>
+                                    setCutRows((prev) =>
+                                      prev.map((r, i) =>
+                                        i === idx ? { ...r, unit: e.target.value as CuttingUnit } : r
+                                      )
+                                    )
+                                  }
+                                  className="px-1.5 py-1 text-xs border border-slate-200 rounded-md bg-slate-50 text-slate-700 font-medium"
+                                >
+                                  {CUTTING_UNIT_OPTIONS.map((u) => (
+                                    <option key={u.value} value={u.value}>
+                                      {u.shortLabel}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                            </div>
                             <div className="text-[10px] text-slate-500 mt-0.5">
-                              {parsed.valid ? `${parsed.mm} mm • ${fmtLen(parsed.mm)}` : 'Invalid size'}
+                              {parsed.valid ? `${formatMmAsFeetInches(parsed.mm)} • ${parsed.mm} mm` : 'Invalid size'}
                             </div>
                           </div>
 
@@ -1430,6 +1494,82 @@ export default function CuttingOptimizerPage() {
                     </div>
                   </div>
 
+                  {/* Stock-Wise Allocation Summary: Which Cut Goes In Which Stock */}
+                  <div className="p-4 border-b border-slate-200 bg-white space-y-2.5">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                      Stock-to-Cut Breakdown (Which Cut Comes From Which Stock)
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {stockRows.map((sr) => {
+                        const effU = sr.unit || displayUnit;
+                        const parsedSr = parseMeasurementToMm(sr.rawInput, effU);
+                        if (!parsedSr.valid) return null;
+                        const matchingPieces = (planResult.stockPlan || []).filter(
+                          (p: any) =>
+                            Math.abs(Number(p.stockLengthMm) - parsedSr.mm) < 0.05 &&
+                            (p.sourceType === sr.sourceType) &&
+                            (!sr.stockCode || p.stockCode === sr.stockCode || p.stockCode === parsedSr.normalizedText)
+                        );
+                        const usedQty = matchingPieces.length;
+                        const leftIntactQty = Math.max(0, sr.quantity - usedQty);
+                        return (
+                          <div
+                            key={sr.id}
+                            className="border border-slate-200 rounded-lg p-3 bg-slate-50/70 space-y-1.5 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="font-semibold text-slate-900">
+                                {fmtWithFtHint(parsedSr.mm)} Stock{' '}
+                                <span className="font-normal text-slate-500">({sr.stockCode || sr.rawInput})</span>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded font-medium ${
+                                  usedQty > 0
+                                    ? 'bg-slate-900 text-white'
+                                    : 'bg-slate-200 text-slate-600'
+                                }`}
+                              >
+                                {usedQty} of {sr.quantity} used
+                                {leftIntactQty > 0 ? ` • ${leftIntactQty} unused` : ''}
+                              </span>
+                            </div>
+
+                            {usedQty === 0 ? (
+                              <div className="text-slate-500">
+                                Not needed for this plan — all {sr.quantity} piece(s) stay intact in stock.
+                              </div>
+                            ) : (
+                              <div className="space-y-1 pt-0.5">
+                                {matchingPieces.map((piece: any) => (
+                                  <div
+                                    key={piece.pieceIndex}
+                                    className="bg-white border border-slate-200 rounded px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-1.5"
+                                  >
+                                    <div className="text-slate-800">
+                                      <strong className="text-slate-900">Bar #{piece.pieceIndex}:</strong>{' '}
+                                      Cut{' '}
+                                      <span className="font-semibold text-slate-900">
+                                        {piece.assignedCuts
+                                          .map((c: any) => `${c.rawInput || fmtWithFtHint(c.cutLengthMm)} (${c.label})`)
+                                          .join(' + ')}
+                                      </span>
+                                    </div>
+                                    <div className="text-[11px] font-medium text-slate-600">
+                                      Left:{' '}
+                                      <span className={piece.leftoverType === 'Reusable Remnant' ? 'text-emerald-700 font-semibold' : ''}>
+                                        {fmtWithFtHint(piece.remainingLengthMm)} ({piece.leftoverType})
+                                      </span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   {/* Clean Sober Visual Bars */}
                   <div className="p-4 space-y-2.5 bg-slate-50/50 border-b border-slate-100">
                     {planResult.stockPlan.map((piece: any) => {
@@ -1439,22 +1579,33 @@ export default function CuttingOptimizerPage() {
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                             <div className="flex items-center gap-2">
                               <span className="font-semibold text-slate-900">
-                                Piece #{piece.pieceIndex} — {piece.stockCode}
+                                Piece #{piece.pieceIndex} — From {fmtWithFtHint(piece.stockLengthMm)} ({piece.stockCode})
                               </span>
                               <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[11px]">
-                                {piece.sourceType === 'Remnant' ? 'Remnant' : 'Full Stock'} • {fmtLen(piece.stockLengthMm)}
+                                {piece.sourceType === 'Remnant' ? 'Remnant' : 'Full Stock'}
                               </span>
                             </div>
                             <div className="text-slate-600 flex flex-wrap gap-3">
-                              <span>Cut: <strong className="text-slate-900">{fmtLen(piece.totalCutLengthMm)}</strong></span>
+                              <span>Cut: <strong className="text-slate-900">{fmtWithFtHint(piece.totalCutLengthMm)}</strong></span>
                               <span>Kerf: <strong className="text-slate-900">{piece.kerfLossMm} mm</strong></span>
                               <span>
                                 Leftover:{' '}
                                 <strong className={piece.leftoverType === 'Reusable Remnant' ? 'text-emerald-700' : 'text-slate-800'}>
-                                  {fmtLen(piece.remainingLengthMm)} ({piece.leftoverType})
+                                  {fmtWithFtHint(piece.remainingLengthMm)} ({piece.leftoverType})
                                 </strong>
                               </span>
                             </div>
+                          </div>
+                          <div className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5">
+                            In this <strong>{fmtWithFtHint(piece.stockLengthMm)}</strong> piece, cut:{' '}
+                            <strong>
+                              {piece.assignedCuts
+                                .map((c: any) => `${c.rawInput || fmtWithFtHint(c.cutLengthMm)} (${c.label})`)
+                                .join(', ')}
+                            </strong>
+                            {piece.remainingLengthMm > 0
+                              ? ` → Remaining ${fmtWithFtHint(piece.remainingLengthMm)} (${piece.leftoverType})`
+                              : ' → Exact Fit'}
                           </div>
 
                           <div className="w-full h-6 bg-slate-100 rounded overflow-hidden flex border border-slate-200">
@@ -1466,9 +1617,9 @@ export default function CuttingOptimizerPage() {
                                   key={c.cutId}
                                   style={{ width: `${pct}%`, backgroundColor: color }}
                                   className="h-full text-white text-[10px] font-medium flex items-center justify-center px-1 truncate border-r border-white/40"
-                                  title={`${c.label}: ${fmtLen(c.cutLengthMm)}`}
+                                  title={`${c.label}: ${fmtWithFtHint(c.cutLengthMm)}`}
                                 >
-                                  {fmtLen(c.cutLengthMm)}
+                                  {c.rawInput || fmtLen(c.cutLengthMm)}
                                 </div>
                               );
                             })}
@@ -1507,7 +1658,7 @@ export default function CuttingOptimizerPage() {
                           <tr key={piece.pieceIndex}>
                             <td className="px-4 py-3 align-top">
                               <div className="font-semibold text-slate-900">
-                                #{piece.pieceIndex} • {fmtLen(piece.stockLengthMm)}
+                                #{piece.pieceIndex} • {fmtWithFtHint(piece.stockLengthMm)}
                               </div>
                               <div className="text-xs text-slate-500">
                                 {piece.stockCode} ({piece.sourceType})
@@ -1520,7 +1671,9 @@ export default function CuttingOptimizerPage() {
                                     key={c.cutId}
                                     className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs"
                                   >
-                                    <span className="font-semibold text-slate-900">{fmtLen(c.cutLengthMm)}</span>
+                                    <span className="font-semibold text-slate-900">
+                                      {c.rawInput || fmtWithFtHint(c.cutLengthMm)}
+                                    </span>
                                     <span className="text-slate-500">({c.label})</span>
                                     {planResult.stockPlan.length > 1 && (
                                       <select
