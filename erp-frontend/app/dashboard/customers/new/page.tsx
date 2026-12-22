@@ -1,7 +1,12 @@
 'use client';
 
-import PartyAddForm from '@/components/parties/PartyAddForm';
+import { Suspense } from 'react';
+import CustomerManagementWorkspace from '@/components/parties/CustomerManagementWorkspace';
 
 export default function AddCustomerPage() {
-  return <PartyAddForm entityType="customer" mode="page" />;
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-slate-500">Loading customer workspace...</div>}>
+      <CustomerManagementWorkspace mode="new" />
+    </Suspense>
+  );
 }

@@ -65,6 +65,10 @@ export const SUPPLIER_CATEGORIES = [
 ];
 
 export const CUSTOMER_CATEGORIES = [
+  'Regular',
+  'VIP',
+  'Wholesale',
+  'Walk-in',
   'Retail Buyer',
   'Interior Designer / Architect',
   'Contractor / Builder',
@@ -72,6 +76,21 @@ export const CUSTOMER_CATEGORIES = [
   'Wholesale / Dealer',
   'Online / Marketplace',
   'Other',
+];
+
+export const CUSTOMER_TYPES = [
+  'Individual',
+  'Business',
+  'Interior Designer',
+  'Architect',
+];
+
+export const SALESPERSON_PRESETS = [
+  'Rajesh Kumar',
+  'Amit Patel',
+  'Sneha Desai',
+  'Vikram Mehta',
+  'Walk-in / Direct',
 ];
 
 export const PRICE_CATEGORIES = ['Retail', 'Wholesale', 'Distributor', 'Manufacturer', 'Custom'];
@@ -101,12 +120,16 @@ export interface PartyFormState {
   name: string;
   tradeName: string;
   category: string;
+  customerType?: string;
   partyCode: string;
   accountStatus: 'ACTIVE' | 'DISABLED';
   contactPersonName: string;
   mobile: string;
   mobileCode: string;
   sameWhatsapp: boolean;
+  whatsappNumber?: string;
+  salesperson?: string;
+  customerSince?: string;
   contactPersonNumber: string;
   contactPersonCode: string;
   phoneNo: string;
@@ -212,12 +235,16 @@ export function createEmptyPartyForm(entityType: PartyEntityType): PartyFormStat
     name: '',
     tradeName: '',
     category: entityType === 'supplier' ? SUPPLIER_CATEGORIES[0] : CUSTOMER_CATEGORIES[0],
+    customerType: 'Individual',
     partyCode: generateDefaultPartyCode(entityType),
     accountStatus: 'ACTIVE',
     contactPersonName: '',
     mobile: '',
     mobileCode: '+91',
     sameWhatsapp: true,
+    whatsappNumber: '',
+    salesperson: '',
+    customerSince: new Date().toISOString().split('T')[0],
     contactPersonNumber: '',
     contactPersonCode: '+91',
     phoneNo: '',
@@ -274,12 +301,20 @@ export function mapPartyToForm(record: any, entityType: PartyEntityType): PartyF
     name: record?.name || '',
     tradeName: record?.tradeName || '',
     category: record?.category || (entityType === 'supplier' ? SUPPLIER_CATEGORIES[0] : CUSTOMER_CATEGORIES[0]),
+    customerType: record?.customerType || 'Individual',
     partyCode: record?.partyCode || String(record?._id || '').slice(-6).toUpperCase() || generateDefaultPartyCode(entityType),
     accountStatus: rawStatus,
     contactPersonName: record?.contactPerson || '',
     mobile: record?.mobile || '',
     mobileCode: record?.mobileCode || '+91',
     sameWhatsapp: record?.sameWhatsapp !== false,
+    whatsappNumber: record?.whatsappNumber || (record?.sameWhatsapp !== false ? (record?.mobile || '') : ''),
+    salesperson: record?.salesperson || '',
+    customerSince: record?.customerSince
+      ? new Date(record.customerSince).toISOString().split('T')[0]
+      : record?.createdAt
+      ? new Date(record.createdAt).toISOString().split('T')[0]
+      : new Date().toISOString().split('T')[0],
     contactPersonNumber: record?.contactPersonNumber || '',
     contactPersonCode: record?.contactPersonCode || '+91',
     phoneNo: record?.phoneNo || '',
@@ -361,6 +396,10 @@ export function buildPartyPayload(
     mobile: form.mobile.trim(),
     mobileCode: form.mobileCode.trim() || '+91',
     sameWhatsapp: form.sameWhatsapp,
+    whatsappNumber: (form.whatsappNumber || (form.sameWhatsapp ? form.mobile : '')).trim(),
+    customerType: form.customerType || 'Individual',
+    salesperson: (form.salesperson || '').trim(),
+    customerSince: form.customerSince ? form.customerSince : undefined,
     contactPerson: form.contactPersonName.trim(),
     contactPersonNumber: form.contactPersonNumber.trim(),
     contactPersonCode: form.contactPersonCode.trim() || '+91',

@@ -2,7 +2,7 @@
 
 import { Suspense } from 'react';
 import { useParams } from 'next/navigation';
-import PartyEditWorkspace from '@/components/parties/PartyEditWorkspace';
+import CustomerManagementWorkspace from '@/components/parties/CustomerManagementWorkspace';
 
 export default function EditCustomerPage() {
   const { id } = useParams();
@@ -10,7 +10,7 @@ export default function EditCustomerPage() {
 
   return (
     <Suspense fallback={<div className="p-8 text-center text-slate-500">Loading customer workspace...</div>}>
-      <PartyEditWorkspace entityType="customer" partyId={partyId} />
+      <CustomerManagementWorkspace mode="edit" customerId={partyId} />
     </Suspense>
   );
 }

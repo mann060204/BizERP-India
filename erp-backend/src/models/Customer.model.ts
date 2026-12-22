@@ -5,9 +5,13 @@ export interface ICustomer extends Document {
   name: string;
   partyCode?: string;
   category?: string;
+  customerType?: string;
   mobile?: string;
   mobileCode?: string;
   sameWhatsapp?: boolean;
+  whatsappNumber?: string;
+  salesperson?: string;
+  customerSince?: Date;
   email?: string;
   gstin?: string;
   stateCode?: string;
@@ -48,6 +52,23 @@ export interface ICustomer extends Document {
   currentBalance: number;
   tags?: string[];
   photo?: string;
+  measurements?: Array<{
+    id?: string;
+    title: string;
+    location?: string;
+    date?: string;
+    status?: string;
+    theme?: string;
+    windows?: string;
+    fabric?: string;
+    notes?: string;
+  }>;
+  activities?: Array<{
+    title: string;
+    meta?: string;
+    color?: string;
+    createdAt?: Date;
+  }>;
   accountStatus?: 'ACTIVE' | 'DISABLED';
   isActive: boolean;
   createdAt: Date;
@@ -59,10 +80,14 @@ const CustomerSchema = new Schema<ICustomer>(
     businessId: { type: Schema.Types.ObjectId, ref: 'Business', required: true, index: true },
     name: { type: String, required: true, trim: true },
     partyCode: { type: String, trim: true },
-    category: { type: String, trim: true, default: 'Retail Buyer' },
+    category: { type: String, trim: true, default: 'Regular' },
+    customerType: { type: String, trim: true, default: 'Individual' },
     mobile: { type: String, trim: true },
     mobileCode: { type: String, default: '+91' },
     sameWhatsapp: { type: Boolean, default: true },
+    whatsappNumber: { type: String, trim: true },
+    salesperson: { type: String, trim: true },
+    customerSince: { type: Date },
     email: { type: String, lowercase: true, trim: true },
     gstin: { type: String, trim: true },
     stateCode: { type: String, trim: true },
@@ -116,6 +141,27 @@ const CustomerSchema = new Schema<ICustomer>(
     currentBalance: { type: Number, default: 0 },
     tags: [String],
     photo: String,
+    measurements: [
+      {
+        id: String,
+        title: { type: String, trim: true },
+        location: { type: String, trim: true },
+        date: { type: String, trim: true },
+        status: { type: String, trim: true, default: 'Installed' },
+        theme: { type: String, trim: true, default: 'living' },
+        windows: { type: String, trim: true },
+        fabric: { type: String, trim: true },
+        notes: { type: String, trim: true },
+      },
+    ],
+    activities: [
+      {
+        title: { type: String, trim: true },
+        meta: { type: String, trim: true },
+        color: { type: String, trim: true, default: 'blue' },
+        createdAt: { type: Date, default: Date.now },
+      },
+    ],
     accountStatus: { type: String, enum: ['ACTIVE', 'DISABLED'], default: 'ACTIVE' },
     isActive: { type: Boolean, default: true },
   },

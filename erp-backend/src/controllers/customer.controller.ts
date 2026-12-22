@@ -68,7 +68,16 @@ export const createCustomer = async (req: AuthRequest, res: Response): Promise<v
       }
     }
 
-    const customer = await Customer.create({ ...req.body, businessId: req.user!.businessId });
+    const nowStr = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    const initialActivities = Array.isArray(req.body.activities) && req.body.activities.length > 0
+      ? req.body.activities
+      : [{ title: 'Customer Profile Created', meta: `${nowStr} - by Staff`, color: 'blue', createdAt: new Date() }];
+
+    const customer = await Customer.create({
+      ...req.body,
+      activities: initialActivities,
+      businessId: req.user!.businessId,
+    });
     await AccountingService.updateCustomerBalance(customer._id, customer.businessId.toString());
     res.status(201).json({ message: 'Customer created', customer });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
