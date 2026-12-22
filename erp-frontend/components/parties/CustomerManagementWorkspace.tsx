@@ -46,8 +46,10 @@ import {
   ArrowLeft,
   BookOpen,
   Check,
+  ChevronDown,
   CreditCard,
   Edit,
+  ExternalLink,
   FilePlus,
   FileText,
   History,
@@ -177,7 +179,20 @@ export default function CustomerManagementWorkspace({
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [errors, setErrors] = useState<Record<string, boolean>>({});
+  const [showStateDropdown, setShowStateDropdown] = useState(false);
+  const [stateTypingFilter, setStateTypingFilter] = useState(false);
+  const stateWrapperRef = useRef<HTMLDivElement>(null);
   const kycInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (ev: MouseEvent) => {
+      if (stateWrapperRef.current && !stateWrapperRef.current.contains(ev.target as Node)) {
+        setShowStateDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
 
   const isDirty = useMemo(() => {
     if (!initialSnapshot) {
@@ -326,7 +341,35 @@ export default function CustomerManagementWorkspace({
   const handleStateSelect = (code: string) => {
     const st = getStateByCode(code);
     setForm((prev) => ({ ...prev, stateCode: st?.code || '', state: st?.name || '' }));
+    setStateTypingFilter(false);
+    setShowStateDropdown(false);
   };
+
+  const handleStateInputChange = (raw: string) => {
+    const q = raw.trim().toLowerCase();
+    const exactMatch = INDIAN_GST_STATES.find(
+      (s) => s.name.toLowerCase() === q || `${s.code} - ${s.name}`.toLowerCase() === q
+    );
+    setForm((prev) => ({
+      ...prev,
+      state: exactMatch ? exactMatch.name : raw,
+      stateCode: exactMatch ? exactMatch.code : '',
+    }));
+    setStateTypingFilter(true);
+    if (!showStateDropdown) setShowStateDropdown(true);
+  };
+
+  const filteredStates = useMemo(() => {
+    if (!stateTypingFilter) return INDIAN_GST_STATES;
+    const q = (form.state || '').trim().toLowerCase();
+    if (!q) return INDIAN_GST_STATES;
+    return INDIAN_GST_STATES.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        s.code.includes(q) ||
+        `${s.code} - ${s.name}`.toLowerCase().includes(q)
+    );
+  }, [form.state, stateTypingFilter]);
 
   const handleKycUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -936,33 +979,61 @@ export default function CustomerManagementWorkspace({
           </button>
         </section>
 
-        {/* 3. INTERACTIVE 8-TAB NAVIGATION STRIP */}
+        {/* 3. INTERACTIVE 8-TAB NAVIGATION STRIP + CUSTOMER 360° */}
         <div className="bg-white border border-[#D8E2F0] rounded-xl p-1 shadow-xs overflow-x-auto">
-          <div className="flex items-center min-w-max divide-x divide-[#E8EEF7]">
-            {TABS.map((tab) => {
-              const isActive = activeTab === tab.id;
-              const isLockedInNew =
-                isNew && ['sales', 'quotations', 'payments', 'measurements', 'activity'].includes(tab.id);
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`px-4 py-2.5 text-[13.5px] font-semibold flex items-center gap-2 transition-all rounded-lg ${
-                    isActive
-                      ? 'bg-gradient-to-b from-[#215AC7] to-[#1545A6] text-white shadow-sm'
-                      : isLockedInNew
-                      ? 'text-[#94A3B8] hover:bg-slate-50'
-                      : 'text-[#1E293B] hover:bg-[#EEF3FB] hover:text-[#0E3D8C]'
-                  }`}
+          <div className="flex items-center justify-between gap-2 min-w-max">
+            <div className="flex items-center divide-x divide-[#E8EEF7]">
+              {TABS.map((tab) => {
+                const isActive = activeTab === tab.id;
+                const isLockedInNew =
+                  isNew && ['sales', 'quotations', 'payments', 'measurements', 'activity'].includes(tab.id);
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`px-4 py-2.5 text-[13.5px] font-semibold flex items-center gap-2 transition-all rounded-lg ${
+                      isActive
+                        ? 'bg-gradient-to-b from-[#215AC7] to-[#1545A6] text-white shadow-sm'
+                        : isLockedInNew
+                        ? 'text-[#94A3B8] hover:bg-slate-50'
+                        : 'text-[#1E293B] hover:bg-[#EEF3FB] hover:text-[#0E3D8C]'
+                    }`}
+                  >
+                    <span className={isActive ? 'text-white' : isLockedInNew ? 'opacity-60' : 'text-[#192E55]'}>
+                      {tab.icon}
+                    </span>
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="pl-2 border-l border-[#E8EEF7] pr-0.5 shrink-0">
+              {!isNew && customerId ? (
+                <Link
+                  href={`/dashboard/reports/customers/customer-360?customerId=${customerId}`}
+                  className="px-3.5 py-2 text-[13px] font-bold flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#192E55] to-[#1545A6] text-white hover:from-[#1545A6] hover:to-[#0E3D8C] shadow-sm transition-all"
+                  title="Open full Customer 360° Analytics, Items Bought & Aging Report"
                 >
-                  <span className={isActive ? 'text-white' : isLockedInNew ? 'opacity-60' : 'text-[#192E55]'}>
-                    {tab.icon}
+                  <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded bg-white/15 text-[10.5px] font-extrabold tracking-tight">
+                    360°
                   </span>
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
+                  <span>Customer 360°</span>
+                  <ExternalLink className="w-3.5 h-3.5 opacity-85" />
+                </Link>
+              ) : (
+                <span
+                  className="px-3.5 py-2 text-[13px] font-semibold flex items-center gap-1.5 rounded-lg bg-slate-100 text-[#94A3B8] cursor-not-allowed"
+                  title="Save customer first to open Customer 360° Report"
+                >
+                  <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded bg-slate-200/80 text-[10.5px] font-bold">
+                    360°
+                  </span>
+                  <span>Customer 360°</span>
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1345,21 +1416,87 @@ export default function CustomerManagementWorkspace({
                           className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#1D56C1]"
                         />
                       </div>
-                      <div>
+                      <div ref={stateWrapperRef} className="relative">
                         <label className="block text-[13px] font-semibold text-[#1E293B] mb-1.5">State</label>
-                        <select
-                          disabled={isReadOnly}
-                          value={form.stateCode}
-                          onChange={(e) => handleStateSelect(e.target.value)}
-                          className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#1D56C1]"
-                        >
-                          <option value="">Select State</option>
-                          {INDIAN_GST_STATES.map((s) => (
-                            <option key={s.code} value={s.code}>
-                              {s.code} - {s.name}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="relative flex items-center">
+                          <input
+                            type="text"
+                            disabled={isReadOnly}
+                            value={form.state || getStateByCode(form.stateCode)?.name || ''}
+                            onFocus={() => {
+                              if (!isReadOnly) {
+                                setStateTypingFilter(false);
+                                setShowStateDropdown(true);
+                              }
+                            }}
+                            onChange={(e) => handleStateInputChange(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && showStateDropdown) {
+                                e.preventDefault();
+                                if (stateTypingFilter && filteredStates.length > 0) {
+                                  handleStateSelect(filteredStates[0].code);
+                                } else {
+                                  setShowStateDropdown(false);
+                                }
+                              } else if (e.key === 'Escape') {
+                                setShowStateDropdown(false);
+                              }
+                            }}
+                            placeholder="Type or select state..."
+                            autoComplete="off"
+                            className={`w-full pl-3.5 py-2.5 text-sm bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#1D56C1] ${
+                              form.stateCode ? 'pr-16' : 'pr-9'
+                            }`}
+                          />
+                          {form.stateCode && (
+                            <span className="absolute right-8 px-1.5 py-0.5 rounded bg-[#EEF3FB] text-[#0E3D8C] text-[10.5px] font-bold pointer-events-none">
+                              {form.stateCode}
+                            </span>
+                          )}
+                          {!isReadOnly && (
+                            <button
+                              type="button"
+                              tabIndex={-1}
+                              onClick={() => {
+                                setStateTypingFilter(false);
+                                setShowStateDropdown((v) => !v);
+                              }}
+                              className="absolute right-2 p-1 text-slate-400 hover:text-[#0E3D8C] rounded"
+                              title="Browse GST States"
+                            >
+                              <ChevronDown className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                        {showStateDropdown && !isReadOnly && (
+                          <div className="absolute z-30 left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white border border-[#CBD5E1] rounded-xl shadow-lg py-1 text-sm">
+                            {filteredStates.length === 0 ? (
+                              <div className="px-3 py-2 text-xs text-[#64748B]">
+                                Using custom state &ldquo;{form.state}&rdquo;
+                              </div>
+                            ) : (
+                              filteredStates.map((s) => {
+                                const isSel = form.stateCode === s.code;
+                                return (
+                                  <button
+                                    key={s.code}
+                                    type="button"
+                                    onMouseDown={(e) => {
+                                      e.preventDefault();
+                                      handleStateSelect(s.code);
+                                    }}
+                                    className={`w-full text-left px-3 py-2 flex items-center justify-between hover:bg-[#EEF3FB] transition-colors ${
+                                      isSel ? 'bg-[#DCE8FC]/60 text-[#0E3D8C] font-semibold' : 'text-[#1E293B]'
+                                    }`}
+                                  >
+                                    <span>{s.name}</span>
+                                    <span className="text-[11px] font-mono text-[#64748B]">{s.code}</span>
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        )}
                       </div>
                       <div>
                         <label className="block text-[13px] font-semibold text-[#1E293B] mb-1.5">Pincode</label>
