@@ -101,6 +101,7 @@ export default function CuttingOptimizerPage() {
     defaultPrecision: number;
     defaultKerfMm: number;
     reusableThresholdMm: number;
+    quickStockPresets: string[];
     categoryDefaults: Array<{
       category: string;
       defaultUnit: CuttingUnit;
@@ -113,11 +114,13 @@ export default function CuttingOptimizerPage() {
     defaultPrecision: 2,
     defaultKerfMm: DEFAULT_KERF_MM,
     reusableThresholdMm: DEFAULT_REUSABLE_THRESHOLD_MM,
+    quickStockPresets: ['12 ft', '15 ft', '16 ft'],
     categoryDefaults: [],
   });
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsDraft, setSettingsDraft] = useState(settings);
+  const [presetsTextDraft, setPresetsTextDraft] = useState('12 ft, 15 ft, 16 ft');
 
   // Planner State
   const [jobDate, setJobDate] = useState(() => new Date().toISOString().split('T')[0]);
@@ -136,22 +139,9 @@ export default function CuttingOptimizerPage() {
   const [prioritizeRemnants, setPrioritizeRemnants] = useState<boolean>(true);
   const [autoIncludeRemnants, setAutoIncludeRemnants] = useState<boolean>(true);
 
-  const [stockRows, setStockRows] = useState<StockRowUI[]>([
-    {
-      id: 'STK-INIT-1',
-      sourceType: 'NewStock',
-      productName: 'M-Track Curtain Channel',
-      stockCode: '12 ft Track',
-      rawInput: '12 ft',
-      quantity: 10,
-      unitCost: 0,
-    },
-  ]);
+  const [stockRows, setStockRows] = useState<StockRowUI[]>([]);
 
-  const [cutRows, setCutRows] = useState<CutRowUI[]>([
-    { id: 'REQ-1', label: 'Window 1', rawInput: '4 ft 6 in', quantity: 2 },
-    { id: 'REQ-2', label: 'Balcony', rawInput: '6 ft 8 in', quantity: 2 },
-  ]);
+  const [cutRows, setCutRows] = useState<CutRowUI[]>([]);
 
   const [optimizing, setOptimizing] = useState(false);
   const [savingJob, setSavingJob] = useState(false);
@@ -510,6 +500,8 @@ export default function CuttingOptimizerPage() {
   const addStockRow = (presetRaw?: string) => {
     const prod = products.find((p) => String(p._id) === selectedProductId);
     const firstBatch = productBatches[0];
+    const defaultPreset = (settings.quickStockPresets && settings.quickStockPresets[0]) || '12 ft';
+    const rawVal = presetRaw || defaultPreset;
     setStockRows((prev) => [
       ...prev,
       {
@@ -519,9 +511,9 @@ export default function CuttingOptimizerPage() {
         productName: prod?.name || materialName || 'Stock Piece',
         batchId: firstBatch?._id,
         batchNo: firstBatch?.batchNo,
-        stockCode: firstBatch?.batchNo || prod?.sku || `${presetRaw || '12 ft'} Stock`,
-        rawInput: presetRaw || '12 ft',
-        quantity: 5,
+        stockCode: firstBatch?.batchNo || prod?.sku || `${rawVal} Stock`,
+        rawInput: rawVal,
+        quantity: 1,
         unitCost: Number(firstBatch?.purchaseRate ?? prod?.purchasePrice ?? 0),
       },
     ]);
@@ -623,12 +615,15 @@ export default function CuttingOptimizerPage() {
   );
 
   useEffect(() => {
+    const { parsedStocks, parsedReqs } = buildPayloadStocksAndReqs();
+    if (parsedStocks.length === 0 || parsedReqs.length === 0) {
+      setPlanResult(null);
+      setIsManuallyAdjusted(false);
+      return;
+    }
     if (isManuallyAdjusted) return;
     const timer = setTimeout(() => {
-      const { parsedStocks, parsedReqs } = buildPayloadStocksAndReqs();
-      if (parsedReqs.length > 0 && parsedStocks.length > 0) {
-        runPreview(true);
-      }
+      runPreview(true);
     }, 350);
     return () => clearTimeout(timer);
   }, [
@@ -909,9 +904,22 @@ export default function CuttingOptimizerPage() {
   };
 
   const handleSaveSettings = async () => {
+    const parsedPresets = presetsTextDraft
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    const validPresets = parsedPresets.filter((p) => parseMeasurementToMm(p, settingsDraft.defaultUnit).valid);
+    if (validPresets.length === 0) {
+      toast.error("Enter at least one valid stock length preset (e.g. 5', 8', 10')");
+      return;
+    }
+
     setSavingSettings(true);
     try {
-      const res = await cuttingOptimizerApi.updateSettings(settingsDraft);
+      const res = await cuttingOptimizerApi.updateSettings({
+        ...settingsDraft,
+        quickStockPresets: validPresets,
+      });
       const saved = res?.data;
       setSettings(saved);
       setDisplayUnit(normalizeCuttingUnit(saved.defaultUnit));
@@ -921,7 +929,7 @@ export default function CuttingOptimizerPage() {
         formatMmInUnit(saved.reusableThresholdMm, saved.defaultUnit, saved.defaultPrecision ?? 2)
       );
       setShowSettingsModal(false);
-      toast.success('Settings saved');
+      toast.success('Settings & stock presets saved');
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Failed to save settings');
     } finally {
@@ -1026,6 +1034,7 @@ export default function CuttingOptimizerPage() {
               type="button"
               onClick={() => {
                 setSettingsDraft(settings);
+                setPresetsTextDraft((settings.quickStockPresets || ['12 ft', '15 ft', '16 ft']).join(', '));
                 setShowSettingsModal(true);
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
@@ -1212,7 +1221,10 @@ export default function CuttingOptimizerPage() {
                     <p className="text-xs text-slate-500">Pick saved cutting stock or enter bar lengths</p>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {['12 ft', '15 ft', '16 ft'].map((preset) => (
+                    {(settings.quickStockPresets && settings.quickStockPresets.length > 0
+                      ? settings.quickStockPresets
+                      : ['12 ft', '15 ft', '16 ft']
+                    ).map((preset) => (
                       <button
                         key={preset}
                         type="button"
@@ -2590,6 +2602,40 @@ export default function CuttingOptimizerPage() {
                     }
                     className="w-full px-2.5 py-2 text-sm border border-slate-200 rounded-lg"
                   />
+                </div>
+              </div>
+
+              <div className="border-t border-slate-100 pt-3 space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Quick Stock Length Buttons (comma-separated, e.g. 5&apos;, 8&apos;, 10&apos; or 12 ft, 15 ft, 16 ft)
+                </label>
+                <input
+                  type="text"
+                  value={presetsTextDraft}
+                  onChange={(e) => setPresetsTextDraft(e.target.value)}
+                  placeholder="5', 8', 10'"
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
+                />
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {presetsTextDraft
+                    .split(',')
+                    .map((p) => p.trim())
+                    .filter(Boolean)
+                    .map((p, idx) => {
+                      const valid = parseMeasurementToMm(p, settingsDraft.defaultUnit).valid;
+                      return (
+                        <span
+                          key={idx}
+                          className={`px-2 py-0.5 text-[11px] rounded border ${
+                            valid
+                              ? 'bg-slate-100 border-slate-200 text-slate-800'
+                              : 'bg-rose-50 border-rose-200 text-rose-700'
+                          }`}
+                        >
+                          + {p} {valid ? '' : '(invalid)'}
+                        </span>
+                      );
+                    })}
                 </div>
               </div>
 

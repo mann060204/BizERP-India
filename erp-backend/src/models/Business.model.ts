@@ -81,6 +81,7 @@ export interface IBusiness extends Document {
     defaultPrecision: number;
     defaultKerfMm: number;
     reusableThresholdMm: number;
+    quickStockPresets?: string[];
     categoryDefaults: Array<{
       category: string;
       defaultUnit: 'mm' | 'cm' | 'm' | 'in' | 'ft';
@@ -234,6 +235,7 @@ const BusinessSchema = new Schema<IBusiness>(
         defaultPrecision: { type: Number, default: 2, min: 0, max: 4 },
         defaultKerfMm: { type: Number, default: 3, min: 0 },
         reusableThresholdMm: { type: Number, default: 914.4, min: 0 },
+        quickStockPresets: { type: [String], default: ['12 ft', '15 ft', '16 ft'] },
         categoryDefaults: {
           type: [{
             category: { type: String, required: true, trim: true },
@@ -250,6 +252,7 @@ const BusinessSchema = new Schema<IBusiness>(
         defaultPrecision: 2,
         defaultKerfMm: 3,
         reusableThresholdMm: 914.4,
+        quickStockPresets: ['12 ft', '15 ft', '16 ft'],
         categoryDefaults: [],
       },
     },

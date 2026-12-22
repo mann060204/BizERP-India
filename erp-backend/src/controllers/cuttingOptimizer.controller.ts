@@ -232,6 +232,10 @@ export const getSettings = async (req: AuthRequest, res: Response) => {
         defaultPrecision: s.defaultPrecision ?? 2,
         defaultKerfMm: s.defaultKerfMm ?? DEFAULT_KERF_MM,
         reusableThresholdMm: s.reusableThresholdMm ?? DEFAULT_REUSABLE_THRESHOLD_MM,
+        quickStockPresets:
+          Array.isArray(s.quickStockPresets) && s.quickStockPresets.length > 0
+            ? s.quickStockPresets
+            : ['12 ft', '15 ft', '16 ft'],
         categoryDefaults: Array.isArray(s.categoryDefaults) ? s.categoryDefaults : [],
       },
     });
@@ -242,12 +246,20 @@ export const getSettings = async (req: AuthRequest, res: Response) => {
 
 export const updateSettings = async (req: AuthRequest, res: Response) => {
   try {
-    const { defaultUnit, defaultPrecision, defaultKerfMm, reusableThresholdMm, categoryDefaults } = req.body;
+    const { defaultUnit, defaultPrecision, defaultKerfMm, reusableThresholdMm, quickStockPresets, categoryDefaults } = req.body;
+    const defUnit = normalizeCuttingUnit(defaultUnit || 'ft');
+    const cleanPresets = Array.isArray(quickStockPresets)
+      ? quickStockPresets
+          .map((p: any) => String(p || '').trim())
+          .filter((p: string) => p.length > 0 && parseMeasurementToMm(p, defUnit).valid)
+      : ['12 ft', '15 ft', '16 ft'];
+
     const cleanPayload = {
-      defaultUnit: normalizeCuttingUnit(defaultUnit || 'ft'),
+      defaultUnit: defUnit,
       defaultPrecision: Math.min(4, Math.max(0, Math.floor(Number(defaultPrecision ?? 2)))),
       defaultKerfMm: Math.max(0, roundMm(Number(defaultKerfMm ?? DEFAULT_KERF_MM))),
       reusableThresholdMm: Math.max(0, roundMm(Number(reusableThresholdMm ?? DEFAULT_REUSABLE_THRESHOLD_MM))),
+      quickStockPresets: cleanPresets.length > 0 ? cleanPresets : ['12 ft', '15 ft', '16 ft'],
       categoryDefaults: Array.isArray(categoryDefaults)
         ? categoryDefaults
             .filter((c: any) => String(c?.category || '').trim())
@@ -528,6 +540,10 @@ export const getOptimizerResources = async (req: AuthRequest, res: Response) => 
           defaultPrecision: s.defaultPrecision ?? 2,
           defaultKerfMm: s.defaultKerfMm ?? DEFAULT_KERF_MM,
           reusableThresholdMm: s.reusableThresholdMm ?? DEFAULT_REUSABLE_THRESHOLD_MM,
+          quickStockPresets:
+            Array.isArray(s.quickStockPresets) && s.quickStockPresets.length > 0
+              ? s.quickStockPresets
+              : ['12 ft', '15 ft', '16 ft'],
           categoryDefaults: Array.isArray(s.categoryDefaults) ? s.categoryDefaults : [],
         },
       },
