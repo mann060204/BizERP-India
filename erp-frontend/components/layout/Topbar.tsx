@@ -48,7 +48,7 @@ export default function Topbar({ title }: { title?: string }) {
       clearInterval(interval);
       window.removeEventListener('erp:refresh-due-alerts', onRefresh);
     };
-  }, [fetchDueAlerts, pathname]);
+  }, [fetchDueAlerts]);
 
   useEffect(() => {
     const onClickOutside = (e: MouseEvent) => {

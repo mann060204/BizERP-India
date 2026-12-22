@@ -20,9 +20,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     if (!stored) {
       router.replace('/login');
     } else {
-      dispatch(fetchMe()).finally(() => setChecking(false));
+      setChecking(false);
+      dispatch(fetchMe());
     }
-  }, []);
+  }, [dispatch, router]);
 
   if (checking) {
     return (

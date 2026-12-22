@@ -9,13 +9,14 @@ if (process.env.NODE_ENV === 'development') {
 
 const connectDB = async () => {
   if (mongoose.connection.readyState >= 1) {
-    console.log('MongoDB is already connected');
     return;
   }
 
   try {
     const conn = await mongoose.connect(process.env.MONGODB_URI as string, {
       serverSelectionTimeoutMS: 5000, // Timeout after 5s instead of hanging forever
+      maxPoolSize: 20,
+      minPoolSize: 2,
     });
     console.log(`MongoDB Connected: ${conn.connection.host}`);
 

@@ -86,7 +86,7 @@ export const getQuotations = async (req: Request, res: Response) => {
     if (req.query.customerId) {
       query.customerId = req.query.customerId;
     }
-    const quotations = await Quotation.find(query).sort({ quotationDate: -1, createdAt: -1 }).populate('customerId', 'name');
+    const quotations = await Quotation.find(query).sort({ quotationDate: -1, createdAt: -1 }).populate('customerId', 'name').lean();
     res.json({ quotations });
   } catch (error: any) {
     res.status(500).json({ message: error.message });

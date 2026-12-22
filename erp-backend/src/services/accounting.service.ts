@@ -88,29 +88,42 @@ export class AccountingService {
    * Recalculates and updates the real-time balance of a Customer based on their Ledger
    */
   static async updateCustomerBalance(customerId: string | mongoose.Types.ObjectId, businessId: string) {
-    const customer = await Customer.findOne({ _id: customerId, businessId });
+    const customer = await Customer.findOne({ _id: customerId, businessId }).select('openingBalance balanceType currentBalance');
     if (!customer) return 0;
 
     await this.deduplicatePartyLedgerPayments(businessId, 'customer', customer._id.toString());
 
-    const ledgers = await AccountLedger.find({ customerId, businessId }).sort({ date: 1, createdAt: 1 });
-    
+    const ledgers = await AccountLedger.find({ customerId, businessId })
+      .sort({ date: 1, createdAt: 1 })
+      .select('_id debit credit closingBalance')
+      .lean();
+
     // Debit means Customer owes us money. Credit means we owe Customer money.
     let balance = customer.balanceType === 'Credit' ? -customer.openingBalance : customer.openingBalance;
+    const bulkOps: any[] = [];
 
-    for (const entry of ledgers) {
-      balance += entry.debit;
-      balance -= entry.credit;
-      
-      // Update running balance on the ledger entry itself for fast UI querying
+    for (const entry of ledgers as any[]) {
+      balance += Number(entry.debit || 0);
+      balance -= Number(entry.credit || 0);
+
       if (entry.closingBalance !== balance) {
-        entry.closingBalance = balance;
-        await entry.save();
+        bulkOps.push({
+          updateOne: {
+            filter: { _id: entry._id },
+            update: { $set: { closingBalance: balance } },
+          },
+        });
       }
     }
 
-    customer.currentBalance = balance;
-    await customer.save();
+    if (bulkOps.length > 0) {
+      await AccountLedger.bulkWrite(bulkOps, { ordered: false });
+    }
+
+    if (customer.currentBalance !== balance) {
+      customer.currentBalance = balance;
+      await customer.save();
+    }
     return balance;
   }
 
@@ -118,30 +131,42 @@ export class AccountingService {
    * Recalculates and updates the real-time balance of a Supplier based on their Ledger
    */
   static async updateSupplierBalance(supplierId: string | mongoose.Types.ObjectId, businessId: string) {
-    const supplier = await Supplier.findOne({ _id: supplierId, businessId });
+    const supplier = await Supplier.findOne({ _id: supplierId, businessId }).select('openingBalance balanceType currentBalance');
     if (!supplier) return 0;
 
     await this.deduplicatePartyLedgerPayments(businessId, 'supplier', supplier._id.toString());
 
-    const ledgers = await AccountLedger.find({ supplierId, businessId }).sort({ date: 1, createdAt: 1 });
-    
-    // Credit means we owe Supplier money. Debit means Supplier owes us money.
-    // However, to keep math consistent: positive = they owe us (Debit balance), negative = we owe them (Credit balance).
-    // Typically Supplier balance is Credit.
-    let balance = supplier.balanceType === 'Debit' ? supplier.openingBalance : -supplier.openingBalance;
+    const ledgers = await AccountLedger.find({ supplierId, businessId })
+      .sort({ date: 1, createdAt: 1 })
+      .select('_id debit credit closingBalance')
+      .lean();
 
-    for (const entry of ledgers) {
-      balance += entry.debit;
-      balance -= entry.credit;
-      
+    // Credit means we owe Supplier money. Debit means Supplier owes us money.
+    let balance = supplier.balanceType === 'Debit' ? supplier.openingBalance : -supplier.openingBalance;
+    const bulkOps: any[] = [];
+
+    for (const entry of ledgers as any[]) {
+      balance += Number(entry.debit || 0);
+      balance -= Number(entry.credit || 0);
+
       if (entry.closingBalance !== balance) {
-        entry.closingBalance = balance;
-        await entry.save();
+        bulkOps.push({
+          updateOne: {
+            filter: { _id: entry._id },
+            update: { $set: { closingBalance: balance } },
+          },
+        });
       }
     }
 
-    supplier.currentBalance = balance;
-    await supplier.save();
+    if (bulkOps.length > 0) {
+      await AccountLedger.bulkWrite(bulkOps, { ordered: false });
+    }
+
+    if (supplier.currentBalance !== balance) {
+      supplier.currentBalance = balance;
+      await supplier.save();
+    }
     return balance;
   }
 

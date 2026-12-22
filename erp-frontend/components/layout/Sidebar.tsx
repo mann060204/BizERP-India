@@ -357,6 +357,9 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
                   tabIndex={focusedIdx === itemIdx ? 0 : focusedIdx === -1 && itemIdx === 0 ? 0 : -1}
                   data-nav-toplevel
                   onClick={(e) => navigateTo(href, e)}
+                  onMouseEnter={() => {
+                    if (href.startsWith('/')) router.prefetch(href);
+                  }}
                   onAuxClick={(e) => {
                     if (e.button === 1) {
                       e.preventDefault();
@@ -381,6 +384,7 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
                       tabIndex={0}
                       data-nav-sub={label}
                       onClick={(e) => navigateTo(sub.href, e)}
+                      onMouseEnter={() => router.prefetch(sub.href)}
                       onAuxClick={(e) => {
                         if (e.button === 1) {
                           e.preventDefault();

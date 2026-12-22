@@ -249,7 +249,8 @@ export const getPurchases = async (req: AuthRequest, res: Response): Promise<voi
         .populate('supplierId', 'name mobile phoneNo')
         .sort({ billDate: -1, createdAt: -1 })
         .skip(skip)
-        .limit(limitNum),
+        .limit(limitNum)
+        .lean(),
       PurchaseBill.countDocuments(query),
     ]);
     res.json({ purchases, total, page: pageNum, pages: Math.max(1, Math.ceil(total / limitNum)) });

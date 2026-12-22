@@ -37,7 +37,7 @@ export default function SidebarReminderBadge({ collapsed }: SidebarReminderBadge
       clearInterval(interval);
       window.removeEventListener('erp:refresh-reminders', onRefresh);
     };
-  }, [fetchCount, pathname]);
+  }, [fetchCount]);
 
   if (count <= 0) return null;
 

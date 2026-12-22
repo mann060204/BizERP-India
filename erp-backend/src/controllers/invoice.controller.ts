@@ -538,7 +538,8 @@ export const getInvoices = async (req: AuthRequest, res: Response): Promise<void
         .populate('customerId', 'name mobile phoneNo')
         .sort({ invoiceDate: -1, createdAt: -1 })
         .skip(skip)
-        .limit(limitNum),
+        .limit(limitNum)
+        .lean(),
       Invoice.countDocuments(query),
     ]);
     res.json({ invoices, total, page: pageNum, pages: Math.max(1, Math.ceil(total / limitNum)) });

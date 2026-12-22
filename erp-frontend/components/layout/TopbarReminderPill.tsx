@@ -133,7 +133,7 @@ export default function TopbarReminderPill() {
       clearInterval(poll);
       window.removeEventListener('erp:refresh-reminders', onRefresh);
     };
-  }, [fetchReminders, pathname]);
+  }, [fetchReminders]);
 
   // Cleanup ring timers on unmount
   useEffect(() => {

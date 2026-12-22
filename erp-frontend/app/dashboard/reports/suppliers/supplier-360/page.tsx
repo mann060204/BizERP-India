@@ -287,21 +287,60 @@ function Supplier360Content() {
                 </div>
               )}
 
-              {tab === 'Ledger' && (
+              {tab === 'Ledger' && (() => {
+                const chronologicalLedger = [...safeLedger].sort((a: any, b: any) => {
+                  const da = new Date(a.date || 0).getTime();
+                  const db = new Date(b.date || 0).getTime();
+                  if (da !== db) return da - db;
+                  return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+                });
+                const openingRaw = Number(selected?.openingBalance || 0);
+                let runningBal = selected?.balanceType === 'Debit' ? Math.abs(openingRaw) : -Math.abs(openingRaw);
+                const openingFmt = formatAccountingBalance(runningBal, 'supplier');
+                let periodDr = 0;
+                let periodCr = 0;
+
+                const ledgerRows = chronologicalLedger.map((e: any) => {
+                  const dr = Number(e.debit || 0);
+                  const cr = Number(e.credit || 0);
+                  periodDr += dr;
+                  periodCr += cr;
+                  runningBal =
+                    e.closingBalance !== undefined && e.closingBalance !== null
+                      ? Number(e.closingBalance)
+                      : runningBal + dr - cr;
+                  return { entry: e, rowBal: runningBal };
+                });
+                const closingFmt = formatAccountingBalance(runningBal, 'supplier');
+
+                return (
                 <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-                  <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50"><h3 className="font-semibold text-slate-800">Account Ledger</h3></div>
+                  <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
+                    <h3 className="font-semibold text-slate-800">Account Ledger (Transaction-wise)</h3>
+                    <span className="text-xs text-slate-500 font-medium">{chronologicalLedger.length} transactions</span>
+                  </div>
                   <table className="w-full text-sm">
                     <thead><tr className="text-xs text-slate-400 uppercase bg-slate-50 border-b">
                       <th className="px-4 py-2.5 text-left">Date</th><th className="px-4 py-2.5 text-left">Description</th>
                       <th className="px-4 py-2.5 text-right">Debit</th><th className="px-4 py-2.5 text-right">Credit</th><th className="px-4 py-2.5 text-right">Balance</th>
                     </tr></thead>
                     <tbody className="divide-y divide-slate-100">
-                      {safeLedger.length === 0 ? <tr><td colSpan={5} className="text-center py-12 text-slate-400">No ledger entries</td></tr> :
-                        safeLedger.map((e: any, i: number) => {
+                      <tr className="bg-slate-50/70 font-semibold">
+                        <td className="px-4 py-2.5 text-slate-400 text-xs">—</td>
+                        <td className="px-4 py-2.5 text-slate-700">Opening Balance</td>
+                        <td className="px-4 py-2.5 text-right"></td>
+                        <td className="px-4 py-2.5 text-right"></td>
+                        <td className="px-4 py-2.5 text-right">
+                          <span className={openingFmt.colorClass}>{openingFmt.text}</span>
+                        </td>
+                      </tr>
+                      {ledgerRows.length === 0 ? <tr><td colSpan={5} className="text-center py-10 text-slate-400">No transactions recorded yet</td></tr> :
+                        ledgerRows.map(({ entry: e, rowBal }, i: number) => {
                           const billHref = getBillHref(e);
+                          const fmtBal = formatAccountingBalance(rowBal, 'supplier');
                           return (
-                          <tr key={i} className={`hover:bg-slate-50 ${billHref ? 'cursor-pointer' : ''}`} onClick={() => billHref && router.push(billHref)}>
-                            <td className="px-4 py-2.5 text-slate-500 text-xs">{e.date ? new Date(e.date).toLocaleDateString('en-IN') : '—'}</td>
+                          <tr key={e._id || i} className={`hover:bg-slate-50 ${billHref ? 'cursor-pointer' : ''}`} onClick={() => billHref && router.push(billHref)}>
+                            <td className="px-4 py-2.5 text-slate-500 text-xs whitespace-nowrap">{e.date ? new Date(e.date).toLocaleDateString('en-IN') : '—'}</td>
                             <td className="px-4 py-2.5">
                               {billHref ? (
                                 <Link href={billHref} onClick={ev => ev.stopPropagation()} className="text-indigo-600 hover:text-indigo-800 hover:underline font-medium">
@@ -312,41 +351,32 @@ function Supplier360Content() {
                             <td className="px-4 py-2.5 text-right text-red-600">{e.debit ? INR(e.debit) : ''}</td>
                             <td className="px-4 py-2.5 text-right text-emerald-600">{e.credit ? INR(e.credit) : ''}</td>
                             <td className="px-4 py-2.5 text-right font-semibold">
-                              {(() => {
-                                const rawBal = e.closingBalance ?? e.balance ?? e.runningBalance ?? 0;
-                                const fmtBal = formatAccountingBalance(rawBal, 'supplier');
-                                return <span className={fmtBal.colorClass}>{fmtBal.text}</span>;
-                              })()}
+                              <span className={fmtBal.colorClass}>{fmtBal.text}</span>
                             </td>
                           </tr>
                         );})
                       }
                     </tbody>
-                    {safeLedger.length > 0 && (
-                      <tfoot className="bg-slate-50 border-t-2 border-slate-200 font-bold text-slate-800">
-                        <tr>
-                          <td colSpan={2} className="px-4 py-2.5 text-xs uppercase tracking-wider text-slate-500">
-                            Total ({safeLedger.length} entries)
-                          </td>
-                          <td className="px-4 py-2.5 text-right text-red-600">
-                            {INR(safeLedger.reduce((s: number, e: any) => s + Number(e.debit || 0), 0))}
-                          </td>
-                          <td className="px-4 py-2.5 text-right text-emerald-600">
-                            {INR(safeLedger.reduce((s: number, e: any) => s + Number(e.credit || 0), 0))}
-                          </td>
-                          <td className="px-4 py-2.5 text-right">
-                            {(() => {
-                              const latestBal = safeLedger[0]?.closingBalance ?? safeLedger[0]?.balance ?? safeLedger[0]?.runningBalance ?? 0;
-                              const fmtBal = formatAccountingBalance(latestBal, 'supplier');
-                              return <span className={fmtBal.colorClass}>{fmtBal.text}</span>;
-                            })()}
-                          </td>
-                        </tr>
-                      </tfoot>
-                    )}
+                    <tfoot className="bg-slate-50 border-t-2 border-slate-200 font-bold text-slate-800">
+                      <tr>
+                        <td colSpan={2} className="px-4 py-2.5 text-xs uppercase tracking-wider text-slate-500">
+                          Closing Balance ({ledgerRows.length} entries)
+                        </td>
+                        <td className="px-4 py-2.5 text-right text-red-600">
+                          {INR(periodDr)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right text-emerald-600">
+                          {INR(periodCr)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          <span className={closingFmt.colorClass}>{closingFmt.text}</span>
+                        </td>
+                      </tr>
+                    </tfoot>
                   </table>
                 </div>
-              )}
+                );
+              })()}
 
               {tab === 'Purchase History' && (
                 <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">

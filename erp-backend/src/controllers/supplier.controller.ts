@@ -30,7 +30,7 @@ export const getSuppliers = async (req: AuthRequest, res: Response): Promise<voi
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const [suppliers, total] = await Promise.all([
-      Supplier.find(query).sort({ name: 1 }).skip(skip).limit(parseInt(limit)),
+      Supplier.find(query).sort({ name: 1 }).skip(skip).limit(parseInt(limit)).lean(),
       Supplier.countDocuments(query),
     ]);
     res.json({ suppliers, total, page: parseInt(page), pages: Math.ceil(total / parseInt(limit)) });
@@ -40,7 +40,7 @@ export const getSuppliers = async (req: AuthRequest, res: Response): Promise<voi
 // GET /api/v1/suppliers/:id
 export const getSupplier = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const supplier = await Supplier.findOne({ _id: req.params['id'], businessId: req.user!.businessId });
+    const supplier = await Supplier.findOne({ _id: req.params['id'], businessId: req.user!.businessId }).lean();
     if (!supplier) { res.status(404).json({ message: 'Supplier not found' }); return; }
     res.json({ supplier });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
@@ -211,7 +211,7 @@ export const getSupplierLedger = async (req: AuthRequest, res: Response): Promis
     
     const currentBalance = await AccountingService.updateSupplierBalance(supplierId, businessId);
     
-    const ledger = await AccountLedger.find({ businessId, supplierId }).sort({ date: -1, createdAt: -1 });
+    const ledger = await AccountLedger.find({ businessId, supplierId }).sort({ date: -1, createdAt: -1 }).lean();
     res.json({ ledger, currentBalance });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
 };
