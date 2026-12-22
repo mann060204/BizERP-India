@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { Plus, Trash2, Sparkles, ChevronDown, ChevronRight } from 'lucide-react';
 import toast from 'react-hot-toast';
+import DecimalNumberInput from '../shared/DecimalNumberInput';
 
 export interface PurchaseBatchRow {
   productId: string;
@@ -463,12 +464,10 @@ export default function PurchaseBatchPanel({
                         {/* Original Qty + Unit */}
                         <td className="p-1.5 border-r border-slate-200">
                           <div className="flex items-stretch rounded border border-slate-300 overflow-hidden bg-white">
-                            <input
-                              type="number"
-                              step="0.001"
-                              min="0"
-                              value={b.quantity === 0 ? '' : b.quantity}
-                              onChange={(e) => updateRow(idx, { quantity: parseFloat(e.target.value) || 0 })}
+                            <DecimalNumberInput
+                              min={0}
+                              value={b.quantity}
+                              onChangeValue={(val) => updateRow(idx, { quantity: val })}
                               placeholder="0"
                               className={`${NUMERIC_CELL_INPUT_CLS} font-semibold`}
                             />
@@ -497,12 +496,10 @@ export default function PurchaseBatchPanel({
                         <td className="p-1.5 border-r border-slate-200">
                           <div className="flex items-stretch rounded border border-slate-300 overflow-hidden bg-slate-50">
                             <span className="px-1.5 py-1.5 text-slate-500 text-[11px] flex items-center shrink-0">₹</span>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              value={b.purchaseRate === 0 ? '' : b.purchaseRate ?? ''}
-                              onChange={(e) => updateRow(idx, { purchaseRate: parseFloat(e.target.value) || 0 })}
+                            <DecimalNumberInput
+                              min={0}
+                              value={b.purchaseRate}
+                              onChangeValue={(val) => updateRow(idx, { purchaseRate: val })}
                               placeholder="0.00"
                               className={`${NUMERIC_CELL_INPUT_CLS} px-1.5 font-medium`}
                             />
@@ -513,12 +510,10 @@ export default function PurchaseBatchPanel({
                         <td className="p-1.5 border-r border-slate-200">
                           <div className="flex items-stretch rounded border border-slate-300 overflow-hidden bg-white">
                             <span className="px-1.5 py-1.5 text-slate-500 text-[11px] bg-slate-50 flex items-center shrink-0">₹</span>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              value={b.salePrice === 0 ? '' : b.salePrice}
-                              onChange={(e) => updateRow(idx, { salePrice: parseFloat(e.target.value) || 0 })}
+                            <DecimalNumberInput
+                              min={0}
+                              value={b.salePrice}
+                              onChangeValue={(val) => updateRow(idx, { salePrice: val })}
                               placeholder="Price 1"
                               className={`${NUMERIC_CELL_INPUT_CLS} px-1.5 font-semibold`}
                             />
@@ -529,12 +524,10 @@ export default function PurchaseBatchPanel({
                         <td className="p-1.5 border-r border-slate-200">
                           <div className="flex items-stretch rounded border border-slate-300 overflow-hidden bg-white">
                             <span className="px-1.5 py-1.5 text-slate-500 text-[11px] bg-slate-50 flex items-center shrink-0">₹</span>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              value={!b.salePrice2 ? '' : b.salePrice2}
-                              onChange={(e) => updateRow(idx, { salePrice2: parseFloat(e.target.value) || 0 })}
+                            <DecimalNumberInput
+                              min={0}
+                              value={b.salePrice2}
+                              onChangeValue={(val) => updateRow(idx, { salePrice2: val })}
                               placeholder="Price 2"
                               className={`${NUMERIC_CELL_INPUT_CLS} px-1.5 font-medium`}
                             />
@@ -545,12 +538,10 @@ export default function PurchaseBatchPanel({
                         <td className="p-1.5 border-r border-slate-200">
                           <div className="flex items-stretch rounded border border-slate-300 overflow-hidden bg-white">
                             <span className="px-1.5 py-1.5 text-slate-500 text-[11px] bg-slate-50 flex items-center shrink-0">₹</span>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              value={!b.salePrice3 ? '' : b.salePrice3}
-                              onChange={(e) => updateRow(idx, { salePrice3: parseFloat(e.target.value) || 0 })}
+                            <DecimalNumberInput
+                              min={0}
+                              value={b.salePrice3}
+                              onChangeValue={(val) => updateRow(idx, { salePrice3: val })}
                               placeholder="Price 3"
                               className={`${NUMERIC_CELL_INPUT_CLS} px-1.5 font-medium`}
                             />
@@ -561,12 +552,10 @@ export default function PurchaseBatchPanel({
                         <td className="p-1.5 border-r border-slate-200">
                           <div className="flex items-stretch rounded border border-slate-300 overflow-hidden bg-slate-50">
                             <span className="px-1.5 py-1.5 text-slate-500 text-[11px] flex items-center shrink-0">₹</span>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              value={b.mrp === 0 ? '' : b.mrp}
-                              onChange={(e) => updateRow(idx, { mrp: parseFloat(e.target.value) || 0 })}
+                            <DecimalNumberInput
+                              min={0}
+                              value={b.mrp}
+                              onChangeValue={(val) => updateRow(idx, { mrp: val })}
                               placeholder="MRP"
                               className={`${NUMERIC_CELL_INPUT_CLS} px-1.5 font-medium`}
                             />

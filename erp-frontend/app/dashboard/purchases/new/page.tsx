@@ -10,6 +10,7 @@ import toast from 'react-hot-toast';
 import QuickAddItemModal from '../../../../components/modals/QuickAddItemModal';
 import QuickAddSupplierModal from '../../../../components/modals/QuickAddSupplierModal';
 import PurchaseBatchPanel, { type PurchaseBatchRow } from '../../../../components/purchases/PurchaseBatchPanel';
+import DecimalNumberInput from '../../../../components/shared/DecimalNumberInput';
 import { banksApi, accountsApi } from '../../../../lib/erp-api';
 
 interface Supplier { _id: string; name: string; mobile?: string; gstin?: string; address?: string; currentBalance?: number; openingBalance?: number; }
@@ -91,6 +92,7 @@ export default function NewPurchasePage() {
 
   // Main List
   const [lineItems, setLineItems] = useState<LineItem[]>([]);
+  const [editingItemIdx, setEditingItemIdx] = useState<number | null>(null);
 
   // Footer State
   const [showAdditionalDiscount, setShowAdditionalDiscount] = useState(false);
@@ -365,7 +367,12 @@ export default function NewPurchasePage() {
       ...itemInput,
       actualQty: enableActualQty && actualVal > 0 ? actualVal : null,
     });
-    setLineItems([...lineItems, newItem]);
+    if (editingItemIdx !== null) {
+      setLineItems(prev => [newItem, ...prev]);
+      setEditingItemIdx(null);
+    } else {
+      setLineItems(prev => [...prev, newItem]);
+    }
 
     setBatches(prev => {
        const productBatches = prev.filter(b => b.productId === newItem.productId);
@@ -388,6 +395,7 @@ export default function NewPurchasePage() {
     setItemInput(lineItems[idx]);
     setItemSearch(lineItems[idx].productName);
     setLineItems(lineItems.filter((_, i) => i !== idx));
+    setEditingItemIdx(idx);
   };
 
   // Totals
@@ -812,17 +820,15 @@ export default function NewPurchasePage() {
               </div>
               <div>
                 <label className="erp-label block mb-1 truncate">{enableActualQty ? 'B.Qty*' : 'Quantity *'}</label>
-                <input type="number" min={0} value={itemInput.quantity === 0 ? '' : itemInput.quantity} step="0.001" onChange={e => setItemInput({...itemInput, quantity: parseFloat((parseFloat(e.target.value) || 0).toFixed(3))})} className="erp-input w-full" />
+                <DecimalNumberInput min={0} value={itemInput.quantity} onChangeValue={val => setItemInput({...itemInput, quantity: Math.round(val * 1000) / 1000})} placeholder="0" className="erp-input w-full" />
               </div>
               {enableActualQty && (
                 <div>
                   <label className="erp-label block mb-1 truncate text-amber-700">Actual Qty</label>
-                  <input
-                    type="number"
+                  <DecimalNumberInput
                     min={0}
-                    step="0.001"
-                    value={!itemInput.actualQty ? '' : itemInput.actualQty}
-                    onChange={e => setItemInput({...itemInput, actualQty: parseFloat((parseFloat(e.target.value) || 0).toFixed(3))})}
+                    value={itemInput.actualQty}
+                    onChangeValue={val => setItemInput({...itemInput, actualQty: Math.round(val * 1000) / 1000})}
                     className="erp-input w-full border-amber-300 focus:border-amber-500"
                     placeholder="Auto"
                     title="Actual physical meters/qty received into stock (if different from Billed Qty)"

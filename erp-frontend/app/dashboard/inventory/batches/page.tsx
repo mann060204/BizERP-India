@@ -4,6 +4,7 @@ import Topbar from '../../../../components/layout/Topbar';
 import { inventoryApi, productsApi } from '../../../../lib/erp-api';
 import { Search, Loader2, Package, Calendar, Hash, DollarSign, Edit2, X, Save, Tag, Trash2, AlertTriangle, Scissors } from 'lucide-react';
 import toast from 'react-hot-toast';
+import DecimalNumberInput from '../../../../components/shared/DecimalNumberInput';
 
 interface Product { _id: string; name: string; sku?: string; unit: string; designNo?: string; shadeCode?: string; location?: string; purchasePrice?: number; sellingPrice?: number; sellingPrice2?: number; sellingPrice3?: number; mrp?: number; }
 interface BatchItem {
@@ -357,8 +358,13 @@ export default function BatchNumbersPage() {
               {/* Quantity */}
               <div>
                 <label className="block text-xs font-medium text-slate-500 mb-1">Quantity</label>
-                <input type="number" value={form.quantity} onChange={e => setForm({ ...form, quantity: Math.max(0, parseFloat(e.target.value) || 0) })} min="0" step="0.001"
-                  className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition" />
+                <DecimalNumberInput
+                  min={0}
+                  value={form.quantity}
+                  onChangeValue={val => setForm({ ...form, quantity: Math.max(0, val) })}
+                  placeholder="0"
+                  className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition"
+                />
               </div>
 
               {/* Unit Cost Rate */}
@@ -366,8 +372,13 @@ export default function BatchNumbersPage() {
                 <label className="block text-xs font-medium text-slate-500 mb-1">Purchase Rate</label>
                 <div className="relative">
                   <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                  <input type="number" value={form.purchaseRate} onChange={e => setForm({ ...form, purchaseRate: Math.max(0, parseFloat(e.target.value) || 0) })} min="0" step="0.01"
-                    className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition" />
+                  <DecimalNumberInput
+                    min={0}
+                    value={form.purchaseRate}
+                    onChangeValue={val => setForm({ ...form, purchaseRate: Math.max(0, val) })}
+                    placeholder="0"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition"
+                  />
                 </div>
               </div>
 
@@ -376,8 +387,13 @@ export default function BatchNumbersPage() {
                 <label className="block text-xs font-medium text-slate-500 mb-1">Sale Price</label>
                 <div className="relative">
                   <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                  <input type="number" value={form.salePrice} onChange={e => setForm({ ...form, salePrice: Math.max(0, parseFloat(e.target.value) || 0) })} min="0" step="0.001"
-                    className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition" />
+                  <DecimalNumberInput
+                    min={0}
+                    value={form.salePrice}
+                    onChangeValue={val => setForm({ ...form, salePrice: Math.max(0, val) })}
+                    placeholder="0"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition"
+                  />
                 </div>
               </div>
 
@@ -788,12 +804,10 @@ export default function BatchNumbersPage() {
             <div className="p-6 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Quantity to Cut *</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={cutForm.cutQty || ''}
-                  onChange={e => setCutForm({ ...cutForm, cutQty: Math.max(0, parseFloat(e.target.value) || 0) })}
+                <DecimalNumberInput
+                  min={0}
+                  value={cutForm.cutQty}
+                  onChangeValue={val => setCutForm({ ...cutForm, cutQty: Math.max(0, val) })}
                   className="w-full px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-sm"
                   placeholder="Enter meter / qty to split into CUT batch"
                 />

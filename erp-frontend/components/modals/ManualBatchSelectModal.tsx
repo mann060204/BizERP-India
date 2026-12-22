@@ -3,6 +3,7 @@ import { X, Save, AlertCircle, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 import { convertQuantity, getConversionRate } from '../../lib/unitConversion';
+import DecimalNumberInput from '../shared/DecimalNumberInput';
 
 interface BatchInfo {
   _id?: string;
@@ -239,13 +240,11 @@ export default function ManualBatchSelectModal({
                         </div>
                       </td>
                       <td className="p-2 border border-slate-200 bg-blue-50/30">
-                        <input
-                          type="number"
-                          min="0"
+                        <DecimalNumberInput
+                          min={0}
                           max={maxStockInSelectedUnit}
-                          step="0.001"
-                          value={selections[b.batchNo] ?? ''}
-                          onChange={(e) => handleQtyChange(b.batchNo, e.target.value, maxStockInSelectedUnit)}
+                          value={selections[b.batchNo]}
+                          onChangeValue={(val) => handleQtyChange(b.batchNo, String(val), maxStockInSelectedUnit)}
                           className={`w-full border rounded px-2 py-1 text-center font-bold focus:outline-none focus:ring-1 ${
                             isOver
                               ? 'border-red-400 bg-red-50 focus:border-red-500 focus:ring-red-400'

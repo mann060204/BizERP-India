@@ -17,6 +17,7 @@ import QuickAddItemModal from '../../../../components/modals/QuickAddItemModal';
 import QuickAddCustomerModal from '../../../../components/modals/QuickAddCustomerModal';
 import ManualBatchSelectModal from '../../../../components/modals/ManualBatchSelectModal';
 import InlineBatchSelect from '../../../../components/shared/InlineBatchSelect';
+import DecimalNumberInput from '../../../../components/shared/DecimalNumberInput';
 import { getSelectedBatchesMaxStock, getBatchMaxStockInUnit, getUsedBatchQtyInGrid, clampQtyToBatchLimit, round3 } from '../../../../lib/batchStockUtils';
 
 interface Customer { _id: string; name: string; mobile?: string; gstin?: string; billingAddress?: string; priceCategory?: string; openingBalance?: number; currentBalance?: number; }
@@ -100,6 +101,7 @@ export default function NewInvoicePage() {
 
   // Main List
   const [lineItems, setLineItems] = useState<LineItem[]>([]);
+  const [editingItemIdx, setEditingItemIdx] = useState<number | null>(null);
 
   // Footer State
   const [soldBy, setSoldBy] = useState('');
@@ -492,7 +494,12 @@ export default function NewInvoicePage() {
       convertedQty,
       conversionRateUsed,
     });
-    setLineItems([...lineItems, newItem]);
+    if (editingItemIdx !== null) {
+      setLineItems(prev => [newItem, ...prev]);
+      setEditingItemIdx(null);
+    } else {
+      setLineItems(prev => [...prev, newItem]);
+    }
     // Reset input
     setItemInput({
       productName: '', hsnCode: '', batchNo: '', tag: '', description: '',
@@ -550,8 +557,11 @@ export default function NewInvoicePage() {
 
     if (pendingBatchRowIdx !== null) {
       setLineItems(prev => prev.map((it, i) => (i === pendingBatchRowIdx ? newItem : it)));
+    } else if (editingItemIdx !== null) {
+      setLineItems(prev => [newItem, ...prev]);
+      setEditingItemIdx(null);
     } else {
-      setLineItems([...lineItems, newItem]);
+      setLineItems(prev => [...prev, newItem]);
     }
     
     // Reset input
@@ -683,6 +693,7 @@ export default function NewInvoicePage() {
     setItemInput(lineItems[idx]);
     setItemSearch(lineItems[idx].productName);
     setLineItems(lineItems.filter((_, i) => i !== idx));
+    setEditingItemIdx(idx);
   };
 
   // Totals
@@ -1199,15 +1210,13 @@ export default function NewInvoicePage() {
 
               <div className="col-span-1">
                 <label className="erp-label truncate">{enableActualQty ? 'B.Qty*' : 'Qty*'}</label>
-                <input
-                  type="number"
+                <DecimalNumberInput
                   min={0}
-                  value={itemInput.quantity === 0 ? '' : itemInput.quantity}
-                  step="0.001"
-                  onChange={e => {
-                    const entered = Math.max(0, parseFloat(e.target.value) || 0);
-                    setItemInput(prev => ({ ...prev, quantity: entered }));
+                  value={itemInput.quantity}
+                  onChangeValue={entered => {
+                    setItemInput(prev => ({ ...prev, quantity: Math.max(0, entered) }));
                   }}
+                  placeholder="0"
                   className="erp-input w-full px-1"
                 />
               </div>
@@ -1215,15 +1224,13 @@ export default function NewInvoicePage() {
               {enableActualQty ? (
                 <div className="col-span-1">
                   <label className="erp-label truncate">Actual Qty</label>
-                  <input
-                    type="number"
+                  <DecimalNumberInput
                     min={0}
                     max={getCurrentMaxBatchStock() ?? undefined}
-                    step="0.001"
-                    value={itemInput.actualQty === 0 || itemInput.actualQty === undefined || itemInput.actualQty === null ? '' : itemInput.actualQty}
-                    onChange={e => {
+                    value={itemInput.actualQty}
+                    onChangeValue={val => {
                       const maxBatchStock = getCurrentMaxBatchStock();
-                      const clampedActual = clampQtyToBatchLimit(parseFloat(e.target.value) || 0, maxBatchStock, itemInput.unit, 'Actual Qty');
+                      const clampedActual = clampQtyToBatchLimit(val, maxBatchStock, itemInput.unit, 'Actual Qty');
                       setItemInput(prev => {
                         const singleBatchNo = prev.batches?.length === 1 ? prev.batches[0].batchNo : prev.batchNo;
                         const nextBatches = singleBatchNo && (!prev.batches || prev.batches.length <= 1)

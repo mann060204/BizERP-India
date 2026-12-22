@@ -5,6 +5,7 @@ import { inventoryApi, productsApi } from '../../../lib/erp-api';
 import { Search, Database, AlertCircle, AlertTriangle, TrendingDown, TrendingUp, Settings2, Loader2, X, FileDown, FileSpreadsheet, MapPin, Warehouse, ArrowRightLeft, Plus, SlidersHorizontal } from 'lucide-react';
 import toast from 'react-hot-toast';
 import QuickAddItemModal from '../../../components/modals/QuickAddItemModal';
+import DecimalNumberInput from '../../../components/shared/DecimalNumberInput';
 import { exportReportExcel, exportReportPDF, ExportColumn } from '../../../lib/report-export';
 
 interface Product { _id: string; name: string; printName?: string; sku?: string; category?: string; group?: string; brand?: string; designNo?: string; shadeCode?: string; batchNo?: string; location?: string; unit: string; secondaryUnit?: string; conversionRate?: number; currentStock: number; reorderLevel: number; lowLevelLimit?: number; purchasePrice: number; sellingPrice?: number; mrp?: number; saleDiscount?: number; saleDiscountType?: string; gstRate?: number; hsnCode?: string; availableBatches?: BatchInfo[]; }
@@ -746,8 +747,13 @@ export default function InventoryPage() {
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1.5">Quantity to {form.type === 'add' ? 'Add' : 'Remove'}</label>
-                <input type="number" value={form.quantity} onChange={e => setForm({ ...form, quantity: parseFloat(e.target.value) || 0 })} min="0" step="0.001"
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#F1F5F9] border border-slate-200 text-slate-900 focus:outline-none focus:border-[#D4D4D4] text-sm transition" />
+                <DecimalNumberInput
+                  min={0}
+                  value={form.quantity}
+                  onChangeValue={val => setForm({ ...form, quantity: val })}
+                  placeholder="0"
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#F1F5F9] border border-slate-200 text-slate-900 focus:outline-none focus:border-[#D4D4D4] text-sm transition"
+                />
               </div>
 
               <div>
