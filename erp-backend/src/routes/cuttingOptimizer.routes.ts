@@ -4,12 +4,16 @@ import {
   cancelCuttingJob,
   confirmCuttingJob,
   createCuttingJob,
+  createCuttingStock,
+  deleteCuttingStock,
   getCuttingJobById,
   getOptimizerResources,
   getSettings,
   listCuttingJobsAndReport,
+  listCuttingStock,
   previewCuttingPlan,
   recalculateManualPlan,
+  updateCuttingStock,
   updateSettings,
 } from '../controllers/cuttingOptimizer.controller';
 
@@ -21,6 +25,14 @@ router.use(checkLockedFY);
 router.get('/settings', getSettings);
 router.put('/settings', updateSettings);
 router.get('/resources', getOptimizerResources);
+
+router.route('/stock')
+  .get(listCuttingStock)
+  .post(createCuttingStock);
+
+router.route('/stock/:id')
+  .put(updateCuttingStock)
+  .delete(deleteCuttingStock);
 
 router.post('/preview', previewCuttingPlan);
 router.post('/recalculate', recalculateManualPlan);

@@ -10,6 +10,7 @@ export interface ICuttingStockInput {
   batchId?: mongoose.Types.ObjectId;
   batchNo?: string;
   cutPieceId?: mongoose.Types.ObjectId;
+  cuttingStockId?: mongoose.Types.ObjectId;
   stockCode?: string;
   lengthMm: number;
   rawInput?: string;
@@ -41,6 +42,7 @@ export interface ICuttingPlanPiece {
   batchId?: mongoose.Types.ObjectId;
   batchNo?: string;
   cutPieceId?: mongoose.Types.ObjectId;
+  cuttingStockId?: mongoose.Types.ObjectId;
   stockCode: string;
   stockLengthMm: number;
   unitCost?: number;
@@ -108,7 +110,6 @@ export interface ICuttingJob extends Document {
   confirmedBy?: mongoose.Types.ObjectId;
   cancelledAt?: Date;
   cancelledBy?: mongoose.Types.ObjectId;
-  wastageRecordIds?: mongoose.Types.ObjectId[];
   notes?: string;
   createdBy: mongoose.Types.ObjectId;
   createdAt: Date;
@@ -133,7 +134,8 @@ const CuttingPlanPieceSchema = new Schema<ICuttingPlanPiece>(
     productName: { type: String, required: true, trim: true },
     batchId: { type: Schema.Types.ObjectId, ref: 'Batch' },
     batchNo: { type: String, trim: true },
-    cutPieceId: { type: Schema.Types.ObjectId, ref: 'CutPieceInventory' },
+    cutPieceId: { type: Schema.Types.ObjectId, ref: 'CuttingStock' },
+    cuttingStockId: { type: Schema.Types.ObjectId, ref: 'CuttingStock' },
     stockCode: { type: String, required: true, trim: true },
     stockLengthMm: { type: Number, required: true, min: 0 },
     unitCost: { type: Number, default: 0, min: 0 },
@@ -147,7 +149,7 @@ const CuttingPlanPieceSchema = new Schema<ICuttingPlanPiece>(
       enum: ['Reusable Remnant', 'Scrap', 'Exact Fit'],
       default: 'Exact Fit',
     },
-    createdCutPieceId: { type: Schema.Types.ObjectId, ref: 'CutPieceInventory' },
+    createdCutPieceId: { type: Schema.Types.ObjectId, ref: 'CuttingStock' },
     createdCutPieceCode: { type: String, trim: true },
   },
   { _id: false }
@@ -181,7 +183,8 @@ const CuttingJobSchema = new Schema<ICuttingJob>(
           productName: { type: String, trim: true },
           batchId: { type: Schema.Types.ObjectId, ref: 'Batch' },
           batchNo: { type: String, trim: true },
-          cutPieceId: { type: Schema.Types.ObjectId, ref: 'CutPieceInventory' },
+          cutPieceId: { type: Schema.Types.ObjectId, ref: 'CuttingStock' },
+          cuttingStockId: { type: Schema.Types.ObjectId, ref: 'CuttingStock' },
           stockCode: { type: String, trim: true },
           lengthMm: { type: Number, required: true, min: 0 },
           rawInput: { type: String, trim: true },
@@ -249,7 +252,6 @@ const CuttingJobSchema = new Schema<ICuttingJob>(
     confirmedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     cancelledAt: { type: Date },
     cancelledBy: { type: Schema.Types.ObjectId, ref: 'User' },
-    wastageRecordIds: { type: [Schema.Types.ObjectId], ref: 'FabricWastage', default: [] },
     notes: { type: String, trim: true },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   },
