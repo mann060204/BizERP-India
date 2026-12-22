@@ -621,9 +621,67 @@ async function deductInventoryForConfirmedJob(
   }
 
   const allowNegative = await isNegativeStockAllowed(businessId, session);
+
+  // Auto-save any unsaved NewStock entries in job.stocks to CuttingStock so remaining unused bars persist for future cuts
   const stockRefLookup = new Map<string, string>();
   for (const s of job.stocks || []) {
+    if (s.sourceType === 'NewStock' && !s.cuttingStockId && Number(s.quantity || 0) > 0 && Number(s.lengthMm || 0) > 0) {
+      const matName = String(s.productName || job.materialName || 'Cutting Material').trim();
+      const existingQuery: any = {
+        businessId,
+        stockType: 'FullStock',
+        materialName: matName,
+        lengthMm: { $gte: Number(s.lengthMm) - 0.1, $lte: Number(s.lengthMm) + 0.1 },
+        status: { $ne: 'Consumed' },
+      };
+      if (s.batchId) existingQuery.batchId = s.batchId;
+
+      const existingQ = CuttingStock.findOne(existingQuery);
+      if (session) existingQ.session(session);
+      let csDoc: any = await existingQ;
+
+      if (!csDoc) {
+        const newCode = await generateCuttingStockCode(businessId, 'FullStock', session);
+        const [createdCs] = await CuttingStock.create(
+          [
+            {
+              businessId,
+              stockCode: newCode,
+              stockType: 'FullStock',
+              materialName: matName,
+              materialCategory: job.materialCategory || undefined,
+              productId: s.productId || job.productId || undefined,
+              batchId: s.batchId || undefined,
+              batchNo: s.batchNo || undefined,
+              lengthMm: roundMm(Number(s.lengthMm)),
+              remainingLengthMm: roundMm(Number(s.lengthMm)),
+              displayUnit: job.displayUnit || 'ft',
+              rawLengthInput: s.rawInput || formatMmInUnit(Number(s.lengthMm), job.displayUnit || 'ft', job.precision ?? 2),
+              quantity: Math.max(1, Math.floor(Number(s.quantity) || 1)),
+              unitCost: Math.max(0, Number(s.unitCost || 0)),
+              storageLocation: s.storageLocation || 'Cutting Rack',
+              status: 'Available',
+              usageLogs: [],
+              createdBy: userId,
+            },
+          ],
+          session ? { session } : {}
+        );
+        csDoc = createdCs;
+      } else if (Number(s.quantity || 0) > Number(csDoc.quantity || 0)) {
+        csDoc.quantity = Math.max(Number(csDoc.quantity || 0), Math.floor(Number(s.quantity)));
+        csDoc.status = 'Available';
+        await csDoc.save(session ? { session } : {});
+      }
+
+      if (csDoc) {
+        s.cuttingStockId = csDoc._id;
+      }
+    }
+
     if (s.cuttingStockId && s.stockCode) {
+      const scaledKey = `${s.sourceType}__${s.stockCode}__${Math.round(Number(s.lengthMm || 0) * 100)}`;
+      stockRefLookup.set(scaledKey, String(s.cuttingStockId));
       stockRefLookup.set(`${s.sourceType}__${s.stockCode}`, String(s.cuttingStockId));
     }
   }
@@ -661,7 +719,8 @@ async function deductInventoryForConfirmedJob(
       // Optional decrement from managed CuttingStock entry if sourced from it
       const csId = bin.cuttingStockId
         ? String(bin.cuttingStockId)
-        : stockRefLookup.get(`NewStock__${bin.stockCode}`);
+        : stockRefLookup.get(`NewStock__${bin.stockCode}__${Math.round(Number(bin.stockLengthMm || 0) * 100)}`) ||
+          stockRefLookup.get(`NewStock__${bin.stockCode}`);
 
       if (csId && mongoose.Types.ObjectId.isValid(csId)) {
         const csQ = CuttingStock.findOne({ _id: csId, businessId });

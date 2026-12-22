@@ -92,6 +92,8 @@ export default function CuttingOptimizerPage() {
   const [customers, setCustomers] = useState<any[]>([]);
   const [cuttingStockList, setCuttingStockList] = useState<any[]>([]);
   const [stockSummary, setStockSummary] = useState<any>(null);
+  const hasSeededPlannerRef = React.useRef(false);
+  const [savingPlannerStock, setSavingPlannerStock] = useState(false);
 
   // Unit & Category Settings
   const [settings, setSettings] = useState<{
@@ -208,6 +210,34 @@ export default function CuttingOptimizerPage() {
     [displayUnit, precision]
   );
 
+  const mapServerStockToPlannerRows = useCallback(
+    (items: any[], unitToUse: CuttingUnit, precToUse: number): StockRowUI[] => {
+      const active = (items || []).filter(
+        (x) => x.status !== 'Consumed' && Number(x.quantity || 0) > 0 && Number(x.remainingLengthMm || x.lengthMm || 0) > 0
+      );
+      return active.map((item) => {
+        const lenMm = Number(item.remainingLengthMm || item.lengthMm || 0);
+        const u = normalizeCuttingUnit(item.displayUnit || unitToUse);
+        return {
+          id: `CS-${item._id}`,
+          sourceType: item.stockType === 'Remnant' ? 'Remnant' : 'NewStock',
+          cuttingStockId: String(item._id),
+          cutPieceId: item.stockType === 'Remnant' ? String(item._id) : undefined,
+          productId: item.productId ? String(item.productId) : undefined,
+          productName: item.materialName,
+          batchId: item.batchId ? String(item.batchId) : undefined,
+          batchNo: item.batchNo,
+          stockCode: item.stockCode,
+          rawInput: item.rawLengthInput || formatMmInUnit(lenMm, u, precToUse),
+          unit: u,
+          quantity: Math.max(1, Number(item.quantity || 1)),
+          unitCost: Number(item.unitCost || 0),
+        };
+      });
+    },
+    []
+  );
+
   const loadAllStock = useCallback(async () => {
     try {
       const res = await cuttingOptimizerApi.listStock({
@@ -215,12 +245,94 @@ export default function CuttingOptimizerPage() {
         status: stockFilterStatus !== 'all' ? stockFilterStatus : undefined,
         search: stockSearch.trim() || undefined,
       });
-      setCuttingStockList(res?.data?.items || []);
+      const items = res?.data?.items || [];
+      setCuttingStockList(items);
       setStockSummary(res?.data?.summary || null);
+      return items;
     } catch {
-      // handled gracefully
+      return [];
     }
   }, [stockFilterType, stockFilterStatus, stockSearch]);
+
+  const syncPlannerStockFromSaved = useCallback(
+    async (silent = false) => {
+      try {
+        const res = await cuttingOptimizerApi.listStock({ status: 'Available' });
+        const rows = mapServerStockToPlannerRows(res?.data?.items || [], displayUnit, precision);
+        if (rows.length > 0) {
+          setStockRows(rows);
+          setIsManuallyAdjusted(false);
+          if (!silent) toast.success(`Loaded ${rows.length} saved stock item(s)`);
+        } else if (!silent) {
+          toast('No saved available cutting stock found yet');
+        }
+      } catch {
+        // ignore
+      }
+    },
+    [mapServerStockToPlannerRows, displayUnit, precision]
+  );
+
+  const handleSavePlannerStockPool = async () => {
+    const unsaved = stockRows.filter((r) => r.sourceType === 'NewStock' && !r.cuttingStockId);
+    const updatable = stockRows.filter((r) => r.sourceType === 'NewStock' && r.cuttingStockId);
+    if (unsaved.length === 0 && updatable.length === 0) {
+      toast('Add at least one stock length row to save');
+      return;
+    }
+
+    setSavingPlannerStock(true);
+    try {
+      let savedCount = 0;
+      const nextRows = [...stockRows];
+      for (let i = 0; i < nextRows.length; i++) {
+        const row = nextRows[i];
+        if (row.sourceType !== 'NewStock') continue;
+        const effU = row.unit || displayUnit;
+        const parsed = parseMeasurementToMm(row.rawInput, effU);
+        if (!parsed.valid || row.quantity <= 0) continue;
+
+        if (!row.cuttingStockId) {
+          const res = await cuttingOptimizerApi.createStock({
+            stockType: 'FullStock',
+            productId: row.productId || selectedProductId || undefined,
+            materialName: row.productName || materialName || 'Cutting Material',
+            batchId: row.batchId || undefined,
+            batchNo: row.batchNo || undefined,
+            rawLength: parsed.normalizedText || row.rawInput,
+            lengthMm: parsed.mm,
+            displayUnit: effU,
+            quantity: Math.max(1, Math.floor(row.quantity)),
+            unitCost: Number(row.unitCost || 0),
+          });
+          const doc = res?.data;
+          if (doc?._id) {
+            nextRows[i] = {
+              ...row,
+              cuttingStockId: String(doc._id),
+              stockCode: doc.stockCode,
+            };
+            savedCount++;
+          }
+        } else {
+          await cuttingOptimizerApi.updateStock(row.cuttingStockId, {
+            rawLength: parsed.normalizedText || row.rawInput,
+            lengthMm: parsed.mm,
+            displayUnit: effU,
+            quantity: Math.max(1, Math.floor(row.quantity)),
+          });
+          savedCount++;
+        }
+      }
+      setStockRows(nextRows);
+      await loadAllStock();
+      toast.success(savedCount > 0 ? `Saved ${savedCount} stock item(s) for future cuts` : 'Stock is up to date');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to save stock pool');
+    } finally {
+      setSavingPlannerStock(false);
+    }
+  };
 
   const loadResources = useCallback(async () => {
     setLoadingResources(true);
@@ -274,10 +386,22 @@ export default function CuttingOptimizerPage() {
         setReportView(t === 'reports' ? 'order-wise' : 'jobs');
       }
     }
-    loadResources();
+    loadResources().then(() => {
+      cuttingOptimizerApi
+        .listStock({ status: 'Available' })
+        .then((res) => {
+          const items = res?.data?.items || [];
+          if (!hasSeededPlannerRef.current && items.length > 0) {
+            hasSeededPlannerRef.current = true;
+            const rows = mapServerStockToPlannerRows(items, 'ft', 2);
+            if (rows.length > 0) setStockRows(rows);
+          }
+        })
+        .catch(() => {});
+    });
     loadAllStock();
     loadJobsAndReports();
-  }, [loadResources, loadAllStock, loadJobsAndReports]);
+  }, [loadResources, loadAllStock, loadJobsAndReports, mapServerStockToPlannerRows]);
 
   useEffect(() => {
     loadAllStock();
@@ -596,10 +720,13 @@ export default function CuttingOptimizerPage() {
       setLastSavedJob(job);
       toast.success(
         confirmImmediately
-          ? `Job ${job.jobNumber} confirmed & cutting stock updated`
+          ? `Job ${job.jobNumber} confirmed — stock quantities & new remnants updated for next cut`
           : `Job ${job.jobNumber} saved as Draft`
       );
       await Promise.all([loadAllStock(), loadResources(), loadJobsAndReports()]);
+      if (confirmImmediately) {
+        await syncPlannerStockFromSaved(true);
+      }
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Failed to save cutting job');
     } finally {
@@ -613,6 +740,7 @@ export default function CuttingOptimizerPage() {
       const res = await cuttingOptimizerApi.confirmJob(jobId);
       toast.success(`Job ${res?.data?.jobNumber} confirmed & stock updated`);
       await Promise.all([loadAllStock(), loadResources(), loadJobsAndReports()]);
+      await syncPlannerStockFromSaved(true);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Confirmation failed');
     } finally {
@@ -626,6 +754,7 @@ export default function CuttingOptimizerPage() {
       const res = await cuttingOptimizerApi.cancelJob(jobId);
       toast.success(`Job ${res?.data?.jobNumber} cancelled and stock restored`);
       await Promise.all([loadAllStock(), loadResources(), loadJobsAndReports()]);
+      await syncPlannerStockFromSaved(true);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Cannot cancel job');
     } finally {
@@ -1099,6 +1228,23 @@ export default function CuttingOptimizerPage() {
                       className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800"
                     >
                       <Plus className="w-3.5 h-3.5" /> Row
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingPlannerStock}
+                      onClick={handleSavePlannerStockPool}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium border border-slate-300 bg-white text-slate-800 rounded-md hover:bg-slate-100 disabled:opacity-50"
+                      title="Save these stock lengths & quantities to your permanent 1D Cutting Stock list"
+                    >
+                      <Save className="w-3 h-3" /> {savingPlannerStock ? 'Saving...' : 'Save Stock'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => syncPlannerStockFromSaved(false)}
+                      className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium border border-slate-200 bg-slate-50 text-slate-700 rounded-md hover:bg-slate-100"
+                      title="Reload live remaining stock & reusable remnants from database"
+                    >
+                      <RefreshCw className="w-3 h-3" /> Reload
                     </button>
                   </div>
                 </div>
