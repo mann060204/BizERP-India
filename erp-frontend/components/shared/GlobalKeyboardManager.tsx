@@ -114,16 +114,20 @@ function closeTopModal(modal: HTMLElement): boolean {
 
 function findOpenSiblingDropdown(input: HTMLInputElement): { container: HTMLElement; items: HTMLElement[] } | null {
   let parent = input.parentElement;
-  for (let depth = 0; depth < 3 && parent; depth++, parent = parent.parentElement) {
-    if (parent.classList.contains('relative') || depth === 0) {
-      const dd = Array.from(parent.querySelectorAll<HTMLElement>('div.absolute, [role="listbox"]')).find(el => {
+  for (let depth = 0; depth < 4 && parent; depth++, parent = parent.parentElement) {
+    if (parent.classList.contains('relative') || depth <= 1) {
+      const dd = Array.from(
+        parent.querySelectorAll<HTMLElement>('div.absolute, div.fixed, [role="listbox"], [role="menu"]')
+      ).find(el => {
         if (!isVisible(el)) return false;
         const rect = el.getBoundingClientRect();
         return rect.height > 20 && rect.width > 60;
       });
       if (dd) {
         const items = Array.from(
-          dd.querySelectorAll<HTMLElement>('button:not([disabled]), [role="option"], div[class*="cursor-pointer"], li[class*="cursor-pointer"]')
+          dd.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [role="option"], [role="menuitem"], div[class*="cursor-pointer"], li[class*="cursor-pointer"]'
+          )
         ).filter(isVisible);
         if (items.length > 0) {
           return { container: dd, items };
@@ -132,6 +136,16 @@ function findOpenSiblingDropdown(input: HTMLInputElement): { container: HTMLElem
     }
   }
   return null;
+}
+
+function setNativeSelectValue(select: HTMLSelectElement, nextValue: string) {
+  const nativeSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+  if (nativeSetter) {
+    nativeSetter.call(select, nextValue);
+  } else {
+    select.value = nextValue;
+  }
+  select.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
 function clearDropdownHighlight(container: HTMLElement) {
@@ -446,11 +460,87 @@ export default function GlobalKeyboardManager() {
     const observer = new MutationObserver(scheduleEnhance);
     observer.observe(document.body, { childList: true, subtree: true });
 
+    let selectSearchBuffer = '';
+    let selectSearchTimer: ReturnType<typeof setTimeout> | null = null;
+    let selectSearchBadgeEl: HTMLDivElement | null = null;
+
+    const clearSelectSearchHud = () => {
+      selectSearchBuffer = '';
+      if (selectSearchTimer) {
+        clearTimeout(selectSearchTimer);
+        selectSearchTimer = null;
+      }
+      if (selectSearchBadgeEl) {
+        selectSearchBadgeEl.remove();
+        selectSearchBadgeEl = null;
+      }
+    };
+
+    const showSelectSearchHud = (select: HTMLSelectElement, query: string, matchedText: string, matchCount: number) => {
+      if (!selectSearchBadgeEl) {
+        selectSearchBadgeEl = document.createElement('div');
+        selectSearchBadgeEl.style.cssText =
+          'position:fixed;z-index:9999;padding:4px 10px;border-radius:8px;background:#0f172a;color:#fff;font-size:11px;font-weight:600;box-shadow:0 6px 20px rgba(15,23,42,.25);pointer-events:none;max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        document.body.appendChild(selectSearchBadgeEl);
+      }
+      const rect = select.getBoundingClientRect();
+      selectSearchBadgeEl.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 290))}px`;
+      selectSearchBadgeEl.style.top = `${Math.min(rect.bottom + 4, window.innerHeight - 32)}px`;
+      selectSearchBadgeEl.textContent =
+        matchCount > 0 ? `Search "${query}": ${matchedText} (${matchCount})` : `Search "${query}": No match`;
+    };
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
 
       const target = e.target as HTMLElement | null;
       if (!target) return;
+
+      // Global multi-character type-ahead substring search on ANY <select> across the website
+      if (
+        target instanceof HTMLSelectElement &&
+        !target.disabled &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        if (e.key === 'Backspace' && selectSearchBuffer.length > 0) {
+          e.preventDefault();
+          selectSearchBuffer = selectSearchBuffer.slice(0, -1);
+          if (!selectSearchBuffer) {
+            clearSelectSearchHud();
+            return;
+          }
+        } else if (e.key.length === 1 && /^[\w\s.\-/&()+']$/.test(e.key)) {
+          e.preventDefault();
+          selectSearchBuffer += e.key.toLowerCase();
+        } else if (e.key === 'Escape') {
+          clearSelectSearchHud();
+          return;
+        } else {
+          selectSearchBuffer = '';
+        }
+
+        if (selectSearchBuffer) {
+          const opts = Array.from(target.options).filter((o) => !o.disabled);
+          const q = selectSearchBuffer.trim();
+          const prefixMatches = opts.filter((o) => o.text.trim().toLowerCase().startsWith(q));
+          const subMatches = opts.filter((o) => o.text.toLowerCase().includes(q));
+          const matches = prefixMatches.length > 0 ? prefixMatches : subMatches;
+          const best = matches[0];
+          if (best) {
+            setNativeSelectValue(target, best.value);
+            showSelectSearchHud(target, q, best.text.trim(), matches.length);
+          } else {
+            showSelectSearchHud(target, q, '', 0);
+          }
+          if (selectSearchTimer) clearTimeout(selectSearchTimer);
+          selectSearchTimer = setTimeout(clearSelectSearchHud, 1500);
+          return;
+        }
+      } else if (!(target instanceof HTMLSelectElement)) {
+        clearSelectSearchHud();
+      }
 
       // Ignore sidebar (managed by Sidebar.tsx) and floating calculator
       const inSidebar = Boolean(target.closest('.sidebar-root'));
@@ -523,7 +613,7 @@ export default function GlobalKeyboardManager() {
 
       if (inSidebar) return;
 
-      // 4. Generic autocomplete dropdown handling on focused <input>
+      // 4. Generic autocomplete & list-search keyboard navigation on focused <input>
       if (target instanceof HTMLInputElement && isTextLikeInput(target)) {
         const dd = findOpenSiblingDropdown(target);
         if (dd) {
@@ -554,6 +644,19 @@ export default function GlobalKeyboardManager() {
             e.preventDefault();
             clearDropdownHighlight(dd.container);
             document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+            return;
+          }
+        } else if (e.key === 'ArrowDown' && isQuickSearchOrInlineAdd(target)) {
+          // Jump straight into first visible table row or result card after filtering via search box
+          const scope = getTopOpenModal() || document.querySelector<HTMLElement>('main') || document.body;
+          const firstRow = Array.from(
+            scope.querySelectorAll<HTMLElement>('tbody tr[data-kbd-row], tbody tr[class*="cursor-pointer"], [data-nav-row]')
+          ).find(isVisible);
+          if (firstRow) {
+            e.preventDefault();
+            if (!firstRow.hasAttribute('tabindex')) firstRow.setAttribute('tabindex', '0');
+            firstRow.focus();
+            firstRow.scrollIntoView({ block: 'nearest' });
             return;
           }
         }
@@ -815,6 +918,7 @@ export default function GlobalKeyboardManager() {
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
+      clearSelectSearchHud();
       observer.disconnect();
       if (enhanceTimer) clearTimeout(enhanceTimer);
     };

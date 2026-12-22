@@ -20,6 +20,7 @@ export default function SearchableMultiSelect({
 }: SearchableMultiSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [highlightIdx, setHighlightIdx] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -88,14 +89,35 @@ export default function SearchableMultiSelect({
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 mt-1 z-50 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden min-w-[210px]">
+        <div role="listbox" className="absolute left-0 right-0 mt-1 z-50 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden min-w-[210px]">
           <div className="p-2 border-b border-slate-100 bg-slate-50">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setHighlightIdx(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setHighlightIdx((p) =>
+                      filteredOptions.length === 0 ? 0 : Math.min(p + 1, filteredOptions.length - 1)
+                    );
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setHighlightIdx((p) => Math.max(p - 1, 0));
+                  } else if (e.key === 'Enter' && filteredOptions.length > 0) {
+                    e.preventDefault();
+                    const opt = filteredOptions[Math.max(0, highlightIdx)] || filteredOptions[0];
+                    if (opt) toggleValue(opt);
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setOpen(false);
+                  }
+                }}
                 placeholder={`Search ${label}...`}
                 className="w-full pl-8 pr-2 py-1 rounded-md border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-indigo-400"
                 autoFocus
@@ -106,15 +128,24 @@ export default function SearchableMultiSelect({
             {filteredOptions.length === 0 ? (
               <div className="px-3 py-2.5 text-xs text-slate-400 text-center">No options</div>
             ) : (
-              filteredOptions.map((opt) => {
+              filteredOptions.map((opt, idx) => {
                 const checked = selected.includes(opt);
+                const isActive = idx === highlightIdx;
                 return (
                   <button
                     key={opt}
                     type="button"
+                    role="option"
+                    aria-selected={checked}
+                    data-kbd-dd-active={isActive ? 'true' : undefined}
+                    onMouseEnter={() => setHighlightIdx(idx)}
                     onClick={() => toggleValue(opt)}
-                    className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between gap-2 hover:bg-slate-50 transition ${
-                      checked ? 'bg-indigo-50/60 text-indigo-900 font-semibold' : 'text-slate-700'
+                    className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between gap-2 transition ${
+                      isActive
+                        ? 'bg-indigo-100/80 text-indigo-950 font-semibold'
+                        : checked
+                        ? 'bg-indigo-50/60 text-indigo-900 font-semibold'
+                        : 'text-slate-700 hover:bg-slate-50'
                     }`}
                   >
                     <span className="truncate">{opt}</span>
