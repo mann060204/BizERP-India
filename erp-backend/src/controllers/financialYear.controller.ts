@@ -96,6 +96,7 @@ export const startNewYear = async (req: AuthRequest, res: Response): Promise<voi
       bankDetails: oldBusiness.bankDetails,
       termsAndConditions: oldBusiness.termsAndConditions,
       invoiceTemplate: oldBusiness.invoiceTemplate,
+      printColorTheme: oldBusiness.printColorTheme,
       isCompositionScheme: oldBusiness.isCompositionScheme,
       productGroups: oldBusiness.productGroups,
       productBrands: oldBusiness.productBrands,

@@ -1,7 +1,16 @@
 'use client';
 import { useEffect } from 'react';
 
-export const THEMES = ['newyear-v3', 'newyear-gold', 'summer'] as const;
+export const THEMES = [
+  'newyear-v3',
+  'newyear-gold',
+  'emerald-crown',
+  'royal-sapphire',
+  'crimson-velvet',
+  'sunset-copper',
+  'graphite-platinum',
+  'summer',
+] as const;
 export type Theme = typeof THEMES[number];
 
 export function applyTheme(theme: Theme) {

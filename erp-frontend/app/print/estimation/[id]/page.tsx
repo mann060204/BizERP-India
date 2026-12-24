@@ -4,6 +4,8 @@ import { useParams } from 'next/navigation';
 import { Loader2, Download, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
 import PdfWatermark from '../../../../components/shared/PdfWatermark';
+import PrintColorSelect from '../../../../components/shared/PrintColorSelect';
+import { getPrintBillRootStyle, PRINT_COLOR_STORAGE_KEY } from '../../../../lib/printThemes';
 import {
   exportEstimationPDF,
   buildEstimationFileTitle,
@@ -58,6 +60,7 @@ export default function PrintableEstimationPage() {
   const [business, setBusiness] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [sectionFilter, setSectionFilter] = useState<EstimationSectionFilter>('all');
+  const [printColor, setPrintColor] = useState<string>('classic-navy');
 
   useEffect(() => {
     const validSections: EstimationSectionFilter[] = [
@@ -89,6 +92,11 @@ export default function PrintableEstimationPage() {
         const data = await res.json();
         setEstimation(data.estimation);
         setBusiness(data.business);
+        setPrintColor(
+          data.business?.printColorTheme ||
+            (typeof window !== 'undefined' ? localStorage.getItem(PRINT_COLOR_STORAGE_KEY) : null) ||
+            'classic-navy'
+        );
         if (data.estimation && typeof document !== 'undefined') {
           document.title = buildEstimationFileTitle(
             data.estimation.customerSnapshot?.name || 'Walk-in Customer',
@@ -283,6 +291,7 @@ export default function PrintableEstimationPage() {
         )}
 
         <div className="flex items-center gap-2">
+          <PrintColorSelect value={printColor} onChange={setPrintColor} />
           <button
             type="button"
             onClick={handleDownloadBillPdf}
@@ -303,7 +312,10 @@ export default function PrintableEstimationPage() {
       </div>
 
       <div className="bg-[#525659] min-h-screen text-black print:bg-white p-6 pt-16 print:p-0 font-sans flex justify-center text-[11px]">
-        <div className="w-[210mm] min-h-[297mm] bg-white shadow-2xl print:shadow-none p-6 print:p-0 box-border relative flex flex-col">
+        <div
+          style={getPrintBillRootStyle(printColor)}
+          className="print-bill-root w-[210mm] min-h-[297mm] bg-white shadow-2xl print:shadow-none p-6 print:p-0 box-border relative flex flex-col"
+        >
           <PdfWatermark logo={business?.logo} multiPage />
           <div className="border-2 border-gray-800 flex-1 flex flex-col relative z-10">
             {/* Header (Matches Invoice / Purchase Bill Print) */}
@@ -331,7 +343,7 @@ export default function PrintableEstimationPage() {
                 </div>
               </div>
               <div className="text-right flex flex-col items-end">
-                <h2 className="text-xl font-black uppercase tracking-widest text-gray-800 border-b-2 border-gray-800 pb-0.5 mb-1.5">
+                <h2 className="pb-title text-xl font-black uppercase tracking-widest text-gray-800 border-b-2 border-gray-800 pb-0.5 mb-1.5">
                   ESTIMATE SHEET
                 </h2>
                 {business?.gstin && (

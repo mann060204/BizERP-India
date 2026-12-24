@@ -29,6 +29,7 @@ export const updateBusinessProfile = async (req: AuthRequest, res: Response): Pr
     if (body.financialYearStart !== undefined) updateData.financialYearStart = body.financialYearStart;
     if (body.termsAndConditions !== undefined) updateData.termsAndConditions = body.termsAndConditions;
     if (body.invoiceTemplate !== undefined) updateData.invoiceTemplate = body.invoiceTemplate;
+    if (body.printColorTheme !== undefined) updateData.printColorTheme = body.printColorTheme;
     if (body.isCompositionScheme !== undefined) updateData.isCompositionScheme = body.isCompositionScheme;
     if (body.businessType !== undefined) updateData.businessType = body.businessType;
     if (body.enableManufacturing !== undefined) updateData.enableManufacturing = body.enableManufacturing;

@@ -4,6 +4,8 @@ import { useParams, useSearchParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import PdfWatermark from '../../../../components/shared/PdfWatermark';
+import PrintColorSelect from '../../../../components/shared/PrintColorSelect';
+import { getPrintBillRootStyle, PRINT_COLOR_STORAGE_KEY } from '../../../../lib/printThemes';
 
 // Helper to convert number to words
 function numberToWords(num: number): string {
@@ -50,6 +52,7 @@ export default function PrintableInvoicePage() {
   const [copyType, setCopyType] = useState('Original Copy');
   const [printFormat, setPrintFormat] = useState('');
   const [showDescription, setShowDescription] = useState(false);
+  const [printColor, setPrintColor] = useState<string>('classic-navy');
 
   const getPrintedName = (item: any) => {
     const pName = typeof item?.printName === 'string' && item.printName.trim()
@@ -74,6 +77,11 @@ export default function PrintableInvoicePage() {
         setInvoice(data.invoice);
         setBusiness(data.business);
         setShowDescription(Boolean(data.invoice?.printDescription));
+        setPrintColor(
+          data.business?.printColorTheme ||
+            (typeof window !== 'undefined' ? localStorage.getItem(PRINT_COLOR_STORAGE_KEY) : null) ||
+            'classic-navy'
+        );
         
         // Auto print after a short delay for rendering
         setTimeout(() => {
@@ -163,6 +171,7 @@ export default function PrintableInvoicePage() {
             <option value="A4">A4</option>
             <option value="POS">Thermal Receipt (POS)</option>
           </select>
+          <PrintColorSelect value={printColor} onChange={setPrintColor} />
           <label className="flex items-center gap-1.5 text-xs bg-slate-700 px-2.5 py-1 rounded cursor-pointer select-none">
             <input type="checkbox" checked={showDescription} onChange={e => setShowDescription(e.target.checked)} className="accent-blue-500" />
             Print Description
@@ -280,6 +289,7 @@ export default function PrintableInvoicePage() {
             <option value="A4">A4</option>
             <option value="POS">Thermal Receipt (POS)</option>
           </select>
+          <PrintColorSelect value={printColor} onChange={setPrintColor} />
           <label className="flex items-center gap-1.5 text-xs bg-slate-700 px-2.5 py-1 rounded cursor-pointer select-none">
             <input type="checkbox" checked={showDescription} onChange={e => setShowDescription(e.target.checked)} className="accent-blue-500" />
             Print Description
@@ -291,7 +301,11 @@ export default function PrintableInvoicePage() {
   
       </div>
       <div className="bg-[#525659] min-h-screen text-black print:bg-white print:p-0 p-8 pt-20 font-sans flex justify-center text-[11px]">
-        <div id="invoice-print-area" className="a4-page w-[210mm] h-[297mm] bg-white shadow-2xl print:shadow-none p-8 print:p-0 box-border relative flex flex-col overflow-hidden">
+        <div
+          id="invoice-print-area"
+          style={getPrintBillRootStyle(printColor)}
+          className="print-bill-root a4-page w-[210mm] h-[297mm] bg-white shadow-2xl print:shadow-none p-8 print:p-0 box-border relative flex flex-col overflow-hidden"
+        >
         <PdfWatermark logo={business.logo} />
         
         {/* Container */}
@@ -309,7 +323,7 @@ export default function PrintableInvoicePage() {
               </div>
             </div>
             <div className="text-right flex flex-col items-end">
-              <h2 className="text-2xl font-black uppercase tracking-widest text-gray-800 border-b-2 border-gray-800 pb-1 mb-2">{isNonGst ? 'RETAIL INVOICE' : 'TAX INVOICE'}</h2>
+              <h2 className="pb-title text-2xl font-black uppercase tracking-widest text-gray-800 border-b-2 border-gray-800 pb-1 mb-2">{isNonGst ? 'RETAIL INVOICE' : 'TAX INVOICE'}</h2>
               <p className="text-[10px] font-semibold">{copyType}</p>
               <p className="text-[11px] font-bold mt-1 text-gray-700">GSTIN: {business.gstin}</p>
               {business.pan && <p className="text-[11px] font-bold text-gray-700">PAN: {business.pan}</p>}

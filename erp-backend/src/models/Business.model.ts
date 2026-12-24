@@ -41,6 +41,7 @@ export interface IBusiness extends Document {
   };
   termsAndConditions?: string;
   invoiceTemplate: 'A4' | 'POS';
+  printColorTheme?: string;
   isCompositionScheme: boolean;
   productGroups: string[];
   productBrands: string[];
@@ -148,6 +149,7 @@ const BusinessSchema = new Schema<IBusiness>(
     },
     termsAndConditions: { type: String, default: '' },
     invoiceTemplate: { type: String, enum: ['A4', 'POS'], default: 'A4' },
+    printColorTheme: { type: String, default: 'classic-navy' },
     isCompositionScheme: { type: Boolean, default: false },
     productGroups: {
       type: [String],

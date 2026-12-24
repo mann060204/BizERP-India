@@ -38,6 +38,7 @@ import {
 import toast from 'react-hot-toast';
 import DocumentSequencesTab from './components/DocumentSequencesTab';
 import { applyTheme, getStoredTheme, type Theme } from '../../../components/ThemeProvider';
+import { PRINT_BILL_THEMES, PRINT_COLOR_STORAGE_KEY } from '../../../lib/printThemes';
 import {
   applyDateFormat,
   getStoredDateFormat,
@@ -65,6 +66,56 @@ const THEME_CONFIG = [
     accent: '#0F766E',
     bg: '#FAF8F5',
     badge: 'NEW YEAR',
+  },
+  {
+    key: 'emerald-crown',
+    label: 'Emerald Crown 🌿',
+    desc: 'Deep forest sidebar · Crisp Emerald & Sky contrast',
+    sidebar: '#071A15',
+    active: '#047857',
+    accent: '#0284C7',
+    bg: '#F4FAF7',
+    badge: 'ALL-SCREEN',
+  },
+  {
+    key: 'royal-sapphire',
+    label: 'Royal Sapphire 💎',
+    desc: 'Ocean navy sidebar · Sapphire Blue & Teal contrast',
+    sidebar: '#0A1628',
+    active: '#1D4ED8',
+    accent: '#0F766E',
+    bg: '#F4F8FF',
+    badge: 'ALL-SCREEN',
+  },
+  {
+    key: 'crimson-velvet',
+    label: 'Crimson Velvet 🌹',
+    desc: 'Burgundy obsidian sidebar · Ruby & Copper contrast',
+    sidebar: '#1F0B14',
+    active: '#BE123C',
+    accent: '#B45309',
+    bg: '#FDF7F8',
+    badge: 'ALL-SCREEN',
+  },
+  {
+    key: 'sunset-copper',
+    label: 'Sunset Copper 🔥',
+    desc: 'Espresso slate sidebar · Terracotta Copper & Teal',
+    sidebar: '#1B1410',
+    active: '#C2410C',
+    accent: '#0F766E',
+    bg: '#FCF8F4',
+    badge: 'ALL-SCREEN',
+  },
+  {
+    key: 'graphite-platinum',
+    label: 'Graphite Platinum 🖤',
+    desc: 'Carbon obsidian sidebar · Ultra-crisp Studio Paper',
+    sidebar: '#111318',
+    active: '#334155',
+    accent: '#0369A1',
+    bg: '#F6F7F9',
+    badge: 'PRO',
   },
   {
     key: 'summer',
@@ -215,6 +266,7 @@ export default function SettingsPage() {
         },
         termsAndConditions: form.termsAndConditions,
         invoiceTemplate: form.invoiceTemplate || 'A4',
+        printColorTheme: form.printColorTheme || 'classic-navy',
         invoicePrefix: form.invoicePrefix || 'INV',
         nonGstInvoicePrefix: form.nonGstInvoicePrefix || 'NON-GST',
         quotationPrefix: form.quotationPrefix || 'QTN',
@@ -692,6 +744,53 @@ export default function SettingsPage() {
                       className={INPUT_CLS}
                       placeholder="9876543210"
                     />
+                  </div>
+                </div>
+
+                <div>
+                  <label className={LABEL_CLS}>Bill Print Colour Theme</label>
+                  <p className="text-[11px] text-slate-500 mb-2">
+                    Applies to printed &amp; PDF Sales Invoices, Quotations, Purchase Bills, Purchase Orders &amp; Estimate Sheets.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {PRINT_BILL_THEMES.map((pt) => {
+                      const activeTheme = (form.printColorTheme || 'classic-navy') === pt.key;
+                      return (
+                        <button
+                          key={pt.key}
+                          type="button"
+                          onClick={() => {
+                            setForm({ ...form, printColorTheme: pt.key });
+                            try {
+                              localStorage.setItem(PRINT_COLOR_STORAGE_KEY, pt.key);
+                            } catch {}
+                          }}
+                          className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-2 ${
+                            activeTheme
+                              ? 'border-primary bg-primary/5 ring-2 ring-primary/15'
+                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="w-full h-9 rounded-lg border overflow-hidden flex flex-col" style={{ borderColor: pt.border }}>
+                            <div className="h-3 px-1.5 flex items-center justify-between" style={{ backgroundColor: pt.softBg, borderBottom: `1px solid ${pt.border}` }}>
+                              <span className="w-8 h-1.5 rounded-sm" style={{ backgroundColor: pt.heading }} />
+                              <span className="w-4 h-1 rounded-sm" style={{ backgroundColor: pt.swatch }} />
+                            </div>
+                            <div className="flex-1 bg-white px-1.5 py-1 flex items-center justify-between">
+                              <span className="w-10 h-1 rounded-sm bg-slate-200" />
+                              <span className="w-6 h-2 rounded-sm" style={{ backgroundColor: pt.totalBg, border: `1px solid ${pt.border}` }} />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-900 truncate">{pt.label}</div>
+                              <div className="text-[10px] text-slate-500 truncate">{pt.desc}</div>
+                            </div>
+                            <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-black/15" style={{ backgroundColor: pt.swatch }} />
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -1195,6 +1294,53 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
+                <div>
+                  <label className={LABEL_CLS}>Bill Print Colour Theme</label>
+                  <p className="text-[11px] text-slate-500 mb-2">
+                    Applies to printed &amp; PDF Sales Invoices, Quotations, Purchase Bills, Purchase Orders &amp; Estimate Sheets.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {PRINT_BILL_THEMES.map((pt) => {
+                      const activeTheme = (form.printColorTheme || 'classic-navy') === pt.key;
+                      return (
+                        <button
+                          key={pt.key}
+                          type="button"
+                          onClick={() => {
+                            setForm({ ...form, printColorTheme: pt.key });
+                            try {
+                              localStorage.setItem(PRINT_COLOR_STORAGE_KEY, pt.key);
+                            } catch {}
+                          }}
+                          className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-2 ${
+                            activeTheme
+                              ? 'border-primary bg-primary/5 ring-2 ring-primary/15'
+                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="w-full h-9 rounded-lg border overflow-hidden flex flex-col" style={{ borderColor: pt.border }}>
+                            <div className="h-3 px-1.5 flex items-center justify-between" style={{ backgroundColor: pt.softBg, borderBottom: `1px solid ${pt.border}` }}>
+                              <span className="w-8 h-1.5 rounded-sm" style={{ backgroundColor: pt.heading }} />
+                              <span className="w-4 h-1 rounded-sm" style={{ backgroundColor: pt.swatch }} />
+                            </div>
+                            <div className="flex-1 bg-white px-1.5 py-1 flex items-center justify-between">
+                              <span className="w-10 h-1 rounded-sm bg-slate-200" />
+                              <span className="w-6 h-2 rounded-sm" style={{ backgroundColor: pt.totalBg, border: `1px solid ${pt.border}` }} />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-900 truncate">{pt.label}</div>
+                              <div className="text-[10px] text-slate-500 truncate">{pt.desc}</div>
+                            </div>
+                            <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-black/15" style={{ backgroundColor: pt.swatch }} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
                   <div>
                     <span className="text-xs sm:text-sm font-semibold text-slate-800 block">
@@ -1223,6 +1369,53 @@ export default function SettingsPage() {
                     />
                   </button>
                 </label>
+
+                <div>
+                  <label className={LABEL_CLS}>Bill Print Colour Theme</label>
+                  <p className="text-[11px] text-slate-500 mb-2">
+                    Applies to printed &amp; PDF Sales Invoices, Quotations, Purchase Bills, Purchase Orders &amp; Estimate Sheets.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {PRINT_BILL_THEMES.map((pt) => {
+                      const activeTheme = (form.printColorTheme || 'classic-navy') === pt.key;
+                      return (
+                        <button
+                          key={pt.key}
+                          type="button"
+                          onClick={() => {
+                            setForm({ ...form, printColorTheme: pt.key });
+                            try {
+                              localStorage.setItem(PRINT_COLOR_STORAGE_KEY, pt.key);
+                            } catch {}
+                          }}
+                          className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-2 ${
+                            activeTheme
+                              ? 'border-primary bg-primary/5 ring-2 ring-primary/15'
+                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="w-full h-9 rounded-lg border overflow-hidden flex flex-col" style={{ borderColor: pt.border }}>
+                            <div className="h-3 px-1.5 flex items-center justify-between" style={{ backgroundColor: pt.softBg, borderBottom: `1px solid ${pt.border}` }}>
+                              <span className="w-8 h-1.5 rounded-sm" style={{ backgroundColor: pt.heading }} />
+                              <span className="w-4 h-1 rounded-sm" style={{ backgroundColor: pt.swatch }} />
+                            </div>
+                            <div className="flex-1 bg-white px-1.5 py-1 flex items-center justify-between">
+                              <span className="w-10 h-1 rounded-sm bg-slate-200" />
+                              <span className="w-6 h-2 rounded-sm" style={{ backgroundColor: pt.totalBg, border: `1px solid ${pt.border}` }} />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-900 truncate">{pt.label}</div>
+                              <div className="text-[10px] text-slate-500 truncate">{pt.desc}</div>
+                            </div>
+                            <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-black/15" style={{ backgroundColor: pt.swatch }} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
                 <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
                   <div>
@@ -1303,6 +1496,53 @@ export default function SettingsPage() {
                   </p>
                 </div>
 
+                <div>
+                  <label className={LABEL_CLS}>Bill Print Colour Theme</label>
+                  <p className="text-[11px] text-slate-500 mb-2">
+                    Applies to printed &amp; PDF Sales Invoices, Quotations, Purchase Bills, Purchase Orders &amp; Estimate Sheets.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {PRINT_BILL_THEMES.map((pt) => {
+                      const activeTheme = (form.printColorTheme || 'classic-navy') === pt.key;
+                      return (
+                        <button
+                          key={pt.key}
+                          type="button"
+                          onClick={() => {
+                            setForm({ ...form, printColorTheme: pt.key });
+                            try {
+                              localStorage.setItem(PRINT_COLOR_STORAGE_KEY, pt.key);
+                            } catch {}
+                          }}
+                          className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-2 ${
+                            activeTheme
+                              ? 'border-primary bg-primary/5 ring-2 ring-primary/15'
+                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="w-full h-9 rounded-lg border overflow-hidden flex flex-col" style={{ borderColor: pt.border }}>
+                            <div className="h-3 px-1.5 flex items-center justify-between" style={{ backgroundColor: pt.softBg, borderBottom: `1px solid ${pt.border}` }}>
+                              <span className="w-8 h-1.5 rounded-sm" style={{ backgroundColor: pt.heading }} />
+                              <span className="w-4 h-1 rounded-sm" style={{ backgroundColor: pt.swatch }} />
+                            </div>
+                            <div className="flex-1 bg-white px-1.5 py-1 flex items-center justify-between">
+                              <span className="w-10 h-1 rounded-sm bg-slate-200" />
+                              <span className="w-6 h-2 rounded-sm" style={{ backgroundColor: pt.totalBg, border: `1px solid ${pt.border}` }} />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-900 truncate">{pt.label}</div>
+                              <div className="text-[10px] text-slate-500 truncate">{pt.desc}</div>
+                            </div>
+                            <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-black/15" style={{ backgroundColor: pt.swatch }} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
                   <div>
                     <span className="text-xs sm:text-sm font-semibold text-slate-800 block">
@@ -1326,6 +1566,53 @@ export default function SettingsPage() {
                     />
                   </button>
                 </label>
+
+                <div>
+                  <label className={LABEL_CLS}>Bill Print Colour Theme</label>
+                  <p className="text-[11px] text-slate-500 mb-2">
+                    Applies to printed &amp; PDF Sales Invoices, Quotations, Purchase Bills, Purchase Orders &amp; Estimate Sheets.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {PRINT_BILL_THEMES.map((pt) => {
+                      const activeTheme = (form.printColorTheme || 'classic-navy') === pt.key;
+                      return (
+                        <button
+                          key={pt.key}
+                          type="button"
+                          onClick={() => {
+                            setForm({ ...form, printColorTheme: pt.key });
+                            try {
+                              localStorage.setItem(PRINT_COLOR_STORAGE_KEY, pt.key);
+                            } catch {}
+                          }}
+                          className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-2 ${
+                            activeTheme
+                              ? 'border-primary bg-primary/5 ring-2 ring-primary/15'
+                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="w-full h-9 rounded-lg border overflow-hidden flex flex-col" style={{ borderColor: pt.border }}>
+                            <div className="h-3 px-1.5 flex items-center justify-between" style={{ backgroundColor: pt.softBg, borderBottom: `1px solid ${pt.border}` }}>
+                              <span className="w-8 h-1.5 rounded-sm" style={{ backgroundColor: pt.heading }} />
+                              <span className="w-4 h-1 rounded-sm" style={{ backgroundColor: pt.swatch }} />
+                            </div>
+                            <div className="flex-1 bg-white px-1.5 py-1 flex items-center justify-between">
+                              <span className="w-10 h-1 rounded-sm bg-slate-200" />
+                              <span className="w-6 h-2 rounded-sm" style={{ backgroundColor: pt.totalBg, border: `1px solid ${pt.border}` }} />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-900 truncate">{pt.label}</div>
+                              <div className="text-[10px] text-slate-500 truncate">{pt.desc}</div>
+                            </div>
+                            <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-black/15" style={{ backgroundColor: pt.swatch }} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
                 <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
                   <div>
@@ -1506,7 +1793,7 @@ export default function SettingsPage() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 {THEME_CONFIG.map((theme) => (
                   <button
                     key={theme.key}
@@ -1823,7 +2110,54 @@ export default function SettingsPage() {
                       <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
                         Carry Forward Options
                       </h4>
-                      <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
+                      <div>
+                  <label className={LABEL_CLS}>Bill Print Colour Theme</label>
+                  <p className="text-[11px] text-slate-500 mb-2">
+                    Applies to printed &amp; PDF Sales Invoices, Quotations, Purchase Bills, Purchase Orders &amp; Estimate Sheets.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {PRINT_BILL_THEMES.map((pt) => {
+                      const activeTheme = (form.printColorTheme || 'classic-navy') === pt.key;
+                      return (
+                        <button
+                          key={pt.key}
+                          type="button"
+                          onClick={() => {
+                            setForm({ ...form, printColorTheme: pt.key });
+                            try {
+                              localStorage.setItem(PRINT_COLOR_STORAGE_KEY, pt.key);
+                            } catch {}
+                          }}
+                          className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-2 ${
+                            activeTheme
+                              ? 'border-primary bg-primary/5 ring-2 ring-primary/15'
+                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="w-full h-9 rounded-lg border overflow-hidden flex flex-col" style={{ borderColor: pt.border }}>
+                            <div className="h-3 px-1.5 flex items-center justify-between" style={{ backgroundColor: pt.softBg, borderBottom: `1px solid ${pt.border}` }}>
+                              <span className="w-8 h-1.5 rounded-sm" style={{ backgroundColor: pt.heading }} />
+                              <span className="w-4 h-1 rounded-sm" style={{ backgroundColor: pt.swatch }} />
+                            </div>
+                            <div className="flex-1 bg-white px-1.5 py-1 flex items-center justify-between">
+                              <span className="w-10 h-1 rounded-sm bg-slate-200" />
+                              <span className="w-6 h-2 rounded-sm" style={{ backgroundColor: pt.totalBg, border: `1px solid ${pt.border}` }} />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-900 truncate">{pt.label}</div>
+                              <div className="text-[10px] text-slate-500 truncate">{pt.desc}</div>
+                            </div>
+                            <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-black/15" style={{ backgroundColor: pt.swatch }} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
                         <span className="text-sm font-semibold text-slate-700">Carry Forward Stock</span>
                         <input
                           type="checkbox"
@@ -1837,7 +2171,54 @@ export default function SettingsPage() {
                           className="w-4 h-4 text-purple-600 rounded"
                         />
                       </label>
-                      <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
+                      <div>
+                  <label className={LABEL_CLS}>Bill Print Colour Theme</label>
+                  <p className="text-[11px] text-slate-500 mb-2">
+                    Applies to printed &amp; PDF Sales Invoices, Quotations, Purchase Bills, Purchase Orders &amp; Estimate Sheets.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {PRINT_BILL_THEMES.map((pt) => {
+                      const activeTheme = (form.printColorTheme || 'classic-navy') === pt.key;
+                      return (
+                        <button
+                          key={pt.key}
+                          type="button"
+                          onClick={() => {
+                            setForm({ ...form, printColorTheme: pt.key });
+                            try {
+                              localStorage.setItem(PRINT_COLOR_STORAGE_KEY, pt.key);
+                            } catch {}
+                          }}
+                          className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-2 ${
+                            activeTheme
+                              ? 'border-primary bg-primary/5 ring-2 ring-primary/15'
+                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="w-full h-9 rounded-lg border overflow-hidden flex flex-col" style={{ borderColor: pt.border }}>
+                            <div className="h-3 px-1.5 flex items-center justify-between" style={{ backgroundColor: pt.softBg, borderBottom: `1px solid ${pt.border}` }}>
+                              <span className="w-8 h-1.5 rounded-sm" style={{ backgroundColor: pt.heading }} />
+                              <span className="w-4 h-1 rounded-sm" style={{ backgroundColor: pt.swatch }} />
+                            </div>
+                            <div className="flex-1 bg-white px-1.5 py-1 flex items-center justify-between">
+                              <span className="w-10 h-1 rounded-sm bg-slate-200" />
+                              <span className="w-6 h-2 rounded-sm" style={{ backgroundColor: pt.totalBg, border: `1px solid ${pt.border}` }} />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-900 truncate">{pt.label}</div>
+                              <div className="text-[10px] text-slate-500 truncate">{pt.desc}</div>
+                            </div>
+                            <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-black/15" style={{ backgroundColor: pt.swatch }} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
                         <span className="text-sm font-semibold text-slate-700">
                           Carry Forward Customer Balances
                         </span>
@@ -1853,7 +2234,54 @@ export default function SettingsPage() {
                           className="w-4 h-4 text-purple-600 rounded"
                         />
                       </label>
-                      <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
+                      <div>
+                  <label className={LABEL_CLS}>Bill Print Colour Theme</label>
+                  <p className="text-[11px] text-slate-500 mb-2">
+                    Applies to printed &amp; PDF Sales Invoices, Quotations, Purchase Bills, Purchase Orders &amp; Estimate Sheets.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {PRINT_BILL_THEMES.map((pt) => {
+                      const activeTheme = (form.printColorTheme || 'classic-navy') === pt.key;
+                      return (
+                        <button
+                          key={pt.key}
+                          type="button"
+                          onClick={() => {
+                            setForm({ ...form, printColorTheme: pt.key });
+                            try {
+                              localStorage.setItem(PRINT_COLOR_STORAGE_KEY, pt.key);
+                            } catch {}
+                          }}
+                          className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-2 ${
+                            activeTheme
+                              ? 'border-primary bg-primary/5 ring-2 ring-primary/15'
+                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="w-full h-9 rounded-lg border overflow-hidden flex flex-col" style={{ borderColor: pt.border }}>
+                            <div className="h-3 px-1.5 flex items-center justify-between" style={{ backgroundColor: pt.softBg, borderBottom: `1px solid ${pt.border}` }}>
+                              <span className="w-8 h-1.5 rounded-sm" style={{ backgroundColor: pt.heading }} />
+                              <span className="w-4 h-1 rounded-sm" style={{ backgroundColor: pt.swatch }} />
+                            </div>
+                            <div className="flex-1 bg-white px-1.5 py-1 flex items-center justify-between">
+                              <span className="w-10 h-1 rounded-sm bg-slate-200" />
+                              <span className="w-6 h-2 rounded-sm" style={{ backgroundColor: pt.totalBg, border: `1px solid ${pt.border}` }} />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-900 truncate">{pt.label}</div>
+                              <div className="text-[10px] text-slate-500 truncate">{pt.desc}</div>
+                            </div>
+                            <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-black/15" style={{ backgroundColor: pt.swatch }} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
                         <span className="text-sm font-semibold text-slate-700">
                           Carry Forward Supplier Balances
                         </span>
@@ -1869,7 +2297,54 @@ export default function SettingsPage() {
                           className="w-4 h-4 text-purple-600 rounded"
                         />
                       </label>
-                      <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
+                      <div>
+                  <label className={LABEL_CLS}>Bill Print Colour Theme</label>
+                  <p className="text-[11px] text-slate-500 mb-2">
+                    Applies to printed &amp; PDF Sales Invoices, Quotations, Purchase Bills, Purchase Orders &amp; Estimate Sheets.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {PRINT_BILL_THEMES.map((pt) => {
+                      const activeTheme = (form.printColorTheme || 'classic-navy') === pt.key;
+                      return (
+                        <button
+                          key={pt.key}
+                          type="button"
+                          onClick={() => {
+                            setForm({ ...form, printColorTheme: pt.key });
+                            try {
+                              localStorage.setItem(PRINT_COLOR_STORAGE_KEY, pt.key);
+                            } catch {}
+                          }}
+                          className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-2 ${
+                            activeTheme
+                              ? 'border-primary bg-primary/5 ring-2 ring-primary/15'
+                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="w-full h-9 rounded-lg border overflow-hidden flex flex-col" style={{ borderColor: pt.border }}>
+                            <div className="h-3 px-1.5 flex items-center justify-between" style={{ backgroundColor: pt.softBg, borderBottom: `1px solid ${pt.border}` }}>
+                              <span className="w-8 h-1.5 rounded-sm" style={{ backgroundColor: pt.heading }} />
+                              <span className="w-4 h-1 rounded-sm" style={{ backgroundColor: pt.swatch }} />
+                            </div>
+                            <div className="flex-1 bg-white px-1.5 py-1 flex items-center justify-between">
+                              <span className="w-10 h-1 rounded-sm bg-slate-200" />
+                              <span className="w-6 h-2 rounded-sm" style={{ backgroundColor: pt.totalBg, border: `1px solid ${pt.border}` }} />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-900 truncate">{pt.label}</div>
+                              <div className="text-[10px] text-slate-500 truncate">{pt.desc}</div>
+                            </div>
+                            <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-black/15" style={{ backgroundColor: pt.swatch }} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
                         <span className="text-sm font-semibold text-slate-700">
                           Carry Forward Cash &amp; Bank Balances
                         </span>
@@ -1925,7 +2400,54 @@ export default function SettingsPage() {
                     <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
                       Copy Master Data (Without Balances)
                     </h4>
-                    <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
+                    <div>
+                  <label className={LABEL_CLS}>Bill Print Colour Theme</label>
+                  <p className="text-[11px] text-slate-500 mb-2">
+                    Applies to printed &amp; PDF Sales Invoices, Quotations, Purchase Bills, Purchase Orders &amp; Estimate Sheets.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {PRINT_BILL_THEMES.map((pt) => {
+                      const activeTheme = (form.printColorTheme || 'classic-navy') === pt.key;
+                      return (
+                        <button
+                          key={pt.key}
+                          type="button"
+                          onClick={() => {
+                            setForm({ ...form, printColorTheme: pt.key });
+                            try {
+                              localStorage.setItem(PRINT_COLOR_STORAGE_KEY, pt.key);
+                            } catch {}
+                          }}
+                          className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-2 ${
+                            activeTheme
+                              ? 'border-primary bg-primary/5 ring-2 ring-primary/15'
+                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="w-full h-9 rounded-lg border overflow-hidden flex flex-col" style={{ borderColor: pt.border }}>
+                            <div className="h-3 px-1.5 flex items-center justify-between" style={{ backgroundColor: pt.softBg, borderBottom: `1px solid ${pt.border}` }}>
+                              <span className="w-8 h-1.5 rounded-sm" style={{ backgroundColor: pt.heading }} />
+                              <span className="w-4 h-1 rounded-sm" style={{ backgroundColor: pt.swatch }} />
+                            </div>
+                            <div className="flex-1 bg-white px-1.5 py-1 flex items-center justify-between">
+                              <span className="w-10 h-1 rounded-sm bg-slate-200" />
+                              <span className="w-6 h-2 rounded-sm" style={{ backgroundColor: pt.totalBg, border: `1px solid ${pt.border}` }} />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-900 truncate">{pt.label}</div>
+                              <div className="text-[10px] text-slate-500 truncate">{pt.desc}</div>
+                            </div>
+                            <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-black/15" style={{ backgroundColor: pt.swatch }} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
                       <span className="text-sm font-semibold text-slate-700">Copy Customers</span>
                       <input
                         type="checkbox"
@@ -1936,7 +2458,54 @@ export default function SettingsPage() {
                         className="w-4 h-4 text-purple-600 rounded"
                       />
                     </label>
-                    <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
+                    <div>
+                  <label className={LABEL_CLS}>Bill Print Colour Theme</label>
+                  <p className="text-[11px] text-slate-500 mb-2">
+                    Applies to printed &amp; PDF Sales Invoices, Quotations, Purchase Bills, Purchase Orders &amp; Estimate Sheets.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {PRINT_BILL_THEMES.map((pt) => {
+                      const activeTheme = (form.printColorTheme || 'classic-navy') === pt.key;
+                      return (
+                        <button
+                          key={pt.key}
+                          type="button"
+                          onClick={() => {
+                            setForm({ ...form, printColorTheme: pt.key });
+                            try {
+                              localStorage.setItem(PRINT_COLOR_STORAGE_KEY, pt.key);
+                            } catch {}
+                          }}
+                          className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-2 ${
+                            activeTheme
+                              ? 'border-primary bg-primary/5 ring-2 ring-primary/15'
+                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="w-full h-9 rounded-lg border overflow-hidden flex flex-col" style={{ borderColor: pt.border }}>
+                            <div className="h-3 px-1.5 flex items-center justify-between" style={{ backgroundColor: pt.softBg, borderBottom: `1px solid ${pt.border}` }}>
+                              <span className="w-8 h-1.5 rounded-sm" style={{ backgroundColor: pt.heading }} />
+                              <span className="w-4 h-1 rounded-sm" style={{ backgroundColor: pt.swatch }} />
+                            </div>
+                            <div className="flex-1 bg-white px-1.5 py-1 flex items-center justify-between">
+                              <span className="w-10 h-1 rounded-sm bg-slate-200" />
+                              <span className="w-6 h-2 rounded-sm" style={{ backgroundColor: pt.totalBg, border: `1px solid ${pt.border}` }} />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-900 truncate">{pt.label}</div>
+                              <div className="text-[10px] text-slate-500 truncate">{pt.desc}</div>
+                            </div>
+                            <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-black/15" style={{ backgroundColor: pt.swatch }} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
                       <span className="text-sm font-semibold text-slate-700">Copy Suppliers</span>
                       <input
                         type="checkbox"
@@ -1947,7 +2516,54 @@ export default function SettingsPage() {
                         className="w-4 h-4 text-purple-600 rounded"
                       />
                     </label>
-                    <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
+                    <div>
+                  <label className={LABEL_CLS}>Bill Print Colour Theme</label>
+                  <p className="text-[11px] text-slate-500 mb-2">
+                    Applies to printed &amp; PDF Sales Invoices, Quotations, Purchase Bills, Purchase Orders &amp; Estimate Sheets.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {PRINT_BILL_THEMES.map((pt) => {
+                      const activeTheme = (form.printColorTheme || 'classic-navy') === pt.key;
+                      return (
+                        <button
+                          key={pt.key}
+                          type="button"
+                          onClick={() => {
+                            setForm({ ...form, printColorTheme: pt.key });
+                            try {
+                              localStorage.setItem(PRINT_COLOR_STORAGE_KEY, pt.key);
+                            } catch {}
+                          }}
+                          className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-2 ${
+                            activeTheme
+                              ? 'border-primary bg-primary/5 ring-2 ring-primary/15'
+                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="w-full h-9 rounded-lg border overflow-hidden flex flex-col" style={{ borderColor: pt.border }}>
+                            <div className="h-3 px-1.5 flex items-center justify-between" style={{ backgroundColor: pt.softBg, borderBottom: `1px solid ${pt.border}` }}>
+                              <span className="w-8 h-1.5 rounded-sm" style={{ backgroundColor: pt.heading }} />
+                              <span className="w-4 h-1 rounded-sm" style={{ backgroundColor: pt.swatch }} />
+                            </div>
+                            <div className="flex-1 bg-white px-1.5 py-1 flex items-center justify-between">
+                              <span className="w-10 h-1 rounded-sm bg-slate-200" />
+                              <span className="w-6 h-2 rounded-sm" style={{ backgroundColor: pt.totalBg, border: `1px solid ${pt.border}` }} />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-900 truncate">{pt.label}</div>
+                              <div className="text-[10px] text-slate-500 truncate">{pt.desc}</div>
+                            </div>
+                            <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-black/15" style={{ backgroundColor: pt.swatch }} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
                       <span className="text-sm font-semibold text-slate-700">Copy Products</span>
                       <input
                         type="checkbox"
