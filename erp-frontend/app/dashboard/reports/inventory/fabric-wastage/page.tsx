@@ -67,9 +67,10 @@ export default function FabricWastageReportPage() {
   const [formProductId, setFormProductId] = useState('');
   const [formBatchNo, setFormBatchNo] = useState('');
   const [entryMode, setEntryMode] = useState<'auto' | 'manual'>('auto');
-  const [issuedQty, setIssuedQty] = useState<string>('16.5');
-  const [billedQty, setBilledQty] = useState<string>('15');
+  const [issuedQty, setIssuedQty] = useState<string>('');
+  const [billedQty, setBilledQty] = useState<string>('');
   const [manualWastageQty, setManualWastageQty] = useState<string>('');
+  const [autoAnchor, setAutoAnchor] = useState<'billed' | 'wastage'>('wastage');
   const [purchaseRate, setPurchaseRate] = useState<string>('0');
   const [reason, setReason] = useState<string>('Cutting Margin');
   const [remarks, setRemarks] = useState('');
@@ -154,15 +155,18 @@ export default function FabricWastageReportPage() {
       if (mode === 'auto') {
         setIssuedQty('');
         setBilledQty('');
+        setManualWastageQty('');
       }
       return;
     }
+    const availStr = String(b.currentStock ?? 0);
     setPurchaseRate(String(b.purchaseRate ?? prod?.purchasePrice ?? 0));
     setStorageLocation(b.rack || b.location || prod?.location || 'Cut-Piece Rack');
     if (mode === 'auto') {
-      setIssuedQty(String(b.currentStock ?? 0));
-      setBilledQty('');
+      setIssuedQty(availStr);
+      setBilledQty(availStr);
       setManualWastageQty('');
+      setAutoAnchor('wastage');
     }
   };
 
@@ -187,6 +191,39 @@ export default function FabricWastageReportPage() {
     applyBatchAutoDefaults(b || null, selectedProduct, entryMode);
   };
 
+  const round3 = (n: number) => Math.round((Number(n) || 0) * 1000) / 1000;
+
+  const handleIssuedQtyChange = (val: string) => {
+    setIssuedQty(val);
+    if (entryMode !== 'auto') return;
+    const iss = Math.max(0, Number(val) || 0);
+    if (autoAnchor === 'wastage') {
+      const wst = Math.max(0, Number(manualWastageQty) || 0);
+      setBilledQty(val === '' ? '' : String(Math.max(0, round3(iss - wst))));
+    } else {
+      const bill = Math.max(0, Number(billedQty) || 0);
+      setManualWastageQty(val === '' ? '' : String(Math.max(0, round3(iss - bill))));
+    }
+  };
+
+  const handleBilledQtyChange = (val: string) => {
+    setBilledQty(val);
+    if (entryMode !== 'auto') return;
+    setAutoAnchor('billed');
+    const iss = Math.max(0, Number(issuedQty) || 0);
+    const bill = Math.max(0, Number(val) || 0);
+    setManualWastageQty(String(Math.max(0, round3(iss - bill))));
+  };
+
+  const handleWastageQtyChange = (val: string) => {
+    setManualWastageQty(val);
+    if (entryMode !== 'auto') return;
+    setAutoAnchor('wastage');
+    const iss = Math.max(0, Number(issuedQty) || 0);
+    const wst = Math.max(0, Number(val) || 0);
+    setBilledQty(String(Math.max(0, round3(iss - wst))));
+  };
+
   const handleEntryModeChange = (mode: 'auto' | 'manual') => {
     setEntryMode(mode);
     if (mode === 'auto') {
@@ -204,8 +241,17 @@ export default function FabricWastageReportPage() {
     const iss = Math.max(0, Number(issuedQty) || 0);
     const bill = Math.max(0, Number(billedQty) || 0);
     const rate = Math.max(0, Number(purchaseRate) || 0);
-    const rawWst = entryMode === 'auto' ? iss - bill : Number(manualWastageQty) || 0;
-    const valid = rawWst >= 0 && (entryMode === 'manual' ? rawWst > 0 : iss > 0);
+    const typedWst = Number(manualWastageQty);
+    const rawWst =
+      entryMode === 'auto'
+        ? manualWastageQty !== '' && !isNaN(typedWst)
+          ? typedWst
+          : iss - bill
+        : Number(manualWastageQty) || 0;
+    const valid =
+      entryMode === 'auto'
+        ? iss > 0 && rawWst > 0 && bill >= 0 && rawWst <= iss + 1e-6
+        : rawWst > 0;
     const wst = Math.max(0, Math.round(rawWst * 1000) / 1000);
     const denom = entryMode === 'auto' ? iss : iss > 0 ? iss : wst;
     const pct = denom > 0 ? Math.round(((wst / denom) * 100) * 100) / 100 : 0;
@@ -779,8 +825,8 @@ export default function FabricWastageReportPage() {
                 </div>
                 <span className="text-[11px] text-slate-500">
                   {entryMode === 'auto'
-                    ? 'Auto-filled from selected batch stock'
-                    : 'Enter wastage and optional issued qty manually'}
+                    ? 'Issued & Billed auto-sync from batch; edit Wastage or Billed anytime'
+                    : 'Enter Wastage, Issued, and Billed quantities manually'}
                 </span>
               </div>
 
@@ -794,9 +840,9 @@ export default function FabricWastageReportPage() {
                     step="0.001"
                     min="0"
                     value={issuedQty}
-                    onChange={(e) => setIssuedQty(e.target.value)}
+                    onChange={(e) => handleIssuedQtyChange(e.target.value)}
                     placeholder={entryMode === 'auto' ? 'Auto from batch' : 'Optional'}
-                    className="erp-input w-full rounded-xl py-2"
+                    className={`erp-input w-full rounded-xl py-2 ${entryMode === 'auto' ? 'bg-slate-50' : ''}`}
                   />
                 </div>
                 <div>
@@ -808,39 +854,28 @@ export default function FabricWastageReportPage() {
                     step="0.001"
                     min="0"
                     value={billedQty}
-                    onChange={(e) => setBilledQty(e.target.value)}
-                    disabled={entryMode === 'manual'}
-                    placeholder={entryMode === 'auto' ? '0' : '—'}
-                    className="erp-input w-full rounded-xl py-2 disabled:bg-slate-100"
+                    onChange={(e) => handleBilledQtyChange(e.target.value)}
+                    placeholder={entryMode === 'auto' ? 'Auto (Issued - Wastage)' : 'Optional'}
+                    className={`erp-input w-full rounded-xl py-2 ${entryMode === 'auto' ? 'bg-slate-50' : ''}`}
                   />
                 </div>
-                {entryMode === 'manual' ? (
-                  <div>
-                    <label className="block font-bold uppercase text-slate-600 mb-1">Wastage Qty *</label>
-                    <input
-                      type="number"
-                      step="0.001"
-                      min="0.001"
-                      required
-                      value={manualWastageQty}
-                      onChange={(e) => setManualWastageQty(e.target.value)}
-                      placeholder="Enter wastage"
-                      className="erp-input w-full rounded-xl py-2"
-                    />
-                  </div>
-                ) : (
-                  <div>
-                    <label className="block font-bold uppercase text-slate-600 mb-1">Auto Wastage ({selectedProduct?.unit || 'Mtr'})</label>
-                    <input
-                      type="text"
-                      readOnly
-                      value={String(liveMetrics.wst)}
-                      className="erp-input w-full rounded-xl py-2 bg-indigo-50/60 font-bold text-indigo-900 cursor-default"
-                    />
-                  </div>
-                )}
                 <div>
-                  <label className="block font-bold uppercase text-slate-600 mb-1">Purchase Rate (₹/Mtr)</label>
+                  <label className="block font-bold uppercase text-slate-600 mb-1">
+                    Wastage Qty ({selectedProduct?.unit || 'Mtr'}) *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.001"
+                    min="0.001"
+                    required
+                    value={manualWastageQty}
+                    onChange={(e) => handleWastageQtyChange(e.target.value)}
+                    placeholder="Enter wastage meter"
+                    className="erp-input w-full rounded-xl py-2 font-semibold border-indigo-300 focus:border-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold uppercase text-slate-600 mb-1">Purchase Rate (₹/{selectedProduct?.unit || 'Mtr'})</label>
                   <input type="number" step="0.01" min="0" value={purchaseRate} onChange={(e) => setPurchaseRate(e.target.value)} className="erp-input w-full rounded-xl py-2" />
                 </div>
               </div>
@@ -849,7 +884,7 @@ export default function FabricWastageReportPage() {
               <div className="grid grid-cols-3 gap-3 p-3 rounded-xl bg-indigo-50 border border-indigo-200">
                 <div>
                   <span className="text-[10px] uppercase font-bold text-indigo-600">Wastage Qty</span>
-                  <p className="text-base font-extrabold text-indigo-950">{liveMetrics.wst} Mtr</p>
+                  <p className="text-base font-extrabold text-indigo-950">{liveMetrics.wst} {selectedProduct?.unit || 'Mtr'}</p>
                 </div>
                 <div>
                   <span className="text-[10px] uppercase font-bold text-indigo-600">Wastage %</span>
