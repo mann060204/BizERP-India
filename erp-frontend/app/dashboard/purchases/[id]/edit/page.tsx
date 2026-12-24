@@ -702,11 +702,11 @@ export default function EditPurchasePage() {
                     </button>
                   </div>
                   {showItemDD && filteredProducts.length > 0 && (
-                    <div className="absolute top-full left-0 right-0 bg-white border border-slate-200 z-50 max-h-40 overflow-y-auto shadow-2xl">
+                    <div className="absolute top-full left-0 min-w-[260px] right-0 bg-white border border-slate-300 z-[70] max-h-60 overflow-y-auto shadow-2xl rounded-b-lg">
                       {filteredProducts.map((p, idx) => (
-                        <div key={p._id} onClick={() => pickProduct(p)} className={`px-2 py-1 text-xs cursor-pointer border-b border-slate-200 flex justify-between ${itemHighlightIndex === idx ? 'bg-blue-100' : 'hover:bg-slate-100'}`}>
-                          <span>{p.name}</span>
-                          <span className="text-slate-600">₹{p.purchasePrice}</span>
+                        <div key={p._id} onClick={() => pickProduct(p)} className={`px-2.5 py-1.5 text-xs cursor-pointer border-b border-slate-200 flex justify-between gap-2 ${itemHighlightIndex === idx ? 'bg-blue-100 text-slate-900 font-semibold' : 'hover:bg-slate-100 text-slate-900'}`}>
+                          <span className="truncate">{p.name}</span>
+                          <span className="text-slate-700 font-semibold shrink-0">₹{p.purchasePrice}</span>
                         </div>
                       ))}
                     </div>
@@ -917,18 +917,18 @@ export default function EditPurchasePage() {
                 </div>
 
                 {lastPrices.length > 0 && (
-                  <div className="mt-2 w-full p-2.5 sm:p-3 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-100 shadow-sm">
-                    <p className="font-bold text-[11px] uppercase tracking-wider text-slate-200 mb-1.5 border-b border-slate-700 pb-1 flex items-center justify-between gap-2">
+                  <div className="mt-2 w-full p-2.5 sm:p-3 bg-[#0F172A] border border-[#334155] rounded-lg text-xs text-[#F8FAFC] shadow-sm">
+                    <p className="font-bold text-[11px] uppercase tracking-wider text-[#F8FAFC] mb-1.5 border-b border-[#334155] pb-1 flex items-center justify-between gap-2">
                       <span>Last Purchase Price</span>
-                      <span className="text-[10px] font-medium text-slate-400">Latest {Math.min(3, lastPrices.length)}</span>
+                      <span className="text-[10px] font-semibold text-[#CBD5E1]">Latest {Math.min(3, lastPrices.length)}</span>
                     </p>
                     <div className="space-y-1">
                       {lastPrices.slice(0, 3).map((lp, idx) => (
-                        <div key={idx} className="flex items-center justify-between gap-2 border-b border-slate-800 last:border-0 py-1">
-                          <span className="text-slate-300 font-medium tabular-nums">
+                        <div key={idx} className="flex items-center justify-between gap-2 border-b border-[#1E293B] last:border-0 py-1">
+                          <span className="text-[#F8FAFC] font-semibold tabular-nums">
                             {new Date(lp.date).toLocaleDateString('en-GB')}
                           </span>
-                          <span className="font-bold text-sm text-emerald-300 tabular-nums">
+                          <span className="font-bold text-sm text-[#6EE7B7] tabular-nums">
                             ₹{Number(lp.rate || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                           </span>
                         </div>
