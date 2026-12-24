@@ -70,14 +70,21 @@ export default function InlineBatchSelect({
   useEffect(() => {
     if (autoOpenTrigger > 0 && eligibleBatches.length > 0) {
       setOpen(true);
-      setHighlightIdx(-1);
+      setHighlightIdx(0);
       setSearchQuery('');
-      // Focus trigger so Tab moves cleanly to the next input with no batch forced
-      requestAnimationFrame(() => triggerRef.current?.focus());
+      requestAnimationFrame(() => searchInputRef.current?.focus());
     } else if (eligibleBatches.length === 0) {
       setOpen(false);
     }
   }, [autoOpenTrigger, eligibleBatches.length]);
+
+  useEffect(() => {
+    if (!open || highlightIdx < 0) return;
+    requestAnimationFrame(() => {
+      const el = containerRef.current?.querySelector<HTMLElement>('[data-batch-active="true"]');
+      el?.scrollIntoView({ block: 'nearest' });
+    });
+  }, [open, highlightIdx]);
 
   // Close without selecting when clicking outside, pressing Tab/Escape, or focus leaves container
   useEffect(() => {
@@ -127,29 +134,81 @@ export default function InlineBatchSelect({
   };
 
   const handleTriggerKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
-    if (batchesList.length === 0) return;
+    if (eligibleBatches.length === 0) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (!open) {
         setOpen(true);
         setHighlightIdx(0);
+        requestAnimationFrame(() => searchInputRef.current?.focus());
       } else {
         setHighlightIdx((i) => Math.min(batchesList.length - 1, i + 1));
       }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (open) {
-        setHighlightIdx((i) => Math.max(-1, i - 1));
+        setHighlightIdx((i) => Math.max(0, i - 1));
       }
+    } else if (e.key === 'Escape' && open) {
+      e.preventDefault();
+      setOpen(false);
     } else if (e.key === 'Enter' && open) {
       e.preventDefault();
-      if (highlightIdx >= 0 && batchesList[highlightIdx]) {
-        const b = batchesList[highlightIdx];
+      e.stopPropagation();
+      const targetIdx = highlightIdx >= 0 ? highlightIdx : (searchQuery.trim() ? 0 : -1);
+      if (targetIdx >= 0 && batchesList[targetIdx]) {
+        const b = batchesList[targetIdx];
         handleSelect(String(b.batchNo), b);
       } else {
-        // User pressed Enter/went next without highlighting any batch -> keep empty
         setOpen(false);
       }
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== ' ') {
+      e.preventDefault();
+      setOpen(true);
+      setSearchQuery(e.key);
+      setHighlightIdx(0);
+      requestAnimationFrame(() => {
+        const inp = searchInputRef.current;
+        if (inp) {
+          inp.focus();
+          try {
+            inp.setSelectionRange(e.key.length, e.key.length);
+          } catch {}
+        }
+      });
+    }
+  };
+
+  const handleSearchInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (batchesList.length > 0) {
+        setHighlightIdx((i) => (i < 0 ? 0 : Math.min(batchesList.length - 1, i + 1)));
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (batchesList.length > 0) {
+        setHighlightIdx((i) => Math.max(0, i - 1));
+      }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      const targetIdx = highlightIdx >= 0 ? highlightIdx : (searchQuery.trim() ? 0 : -1);
+      if (targetIdx >= 0 && batchesList[targetIdx]) {
+        const b = batchesList[targetIdx];
+        handleSelect(String(b.batchNo), b);
+        requestAnimationFrame(() => triggerRef.current?.focus());
+      } else {
+        setOpen(false);
+        requestAnimationFrame(() => triggerRef.current?.focus());
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      requestAnimationFrame(() => triggerRef.current?.focus());
     }
   };
 
@@ -254,6 +313,7 @@ export default function InlineBatchSelect({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => { setSearchQuery(e.target.value); setHighlightIdx(0); }}
+                onKeyDown={handleSearchInputKeyDown}
                 onMouseDown={(e) => e.stopPropagation()}
                 placeholder="Search batch, shade, D.No, rack..."
                 className="w-full pl-6 pr-2 py-1 text-[11px] bg-white border border-slate-300 rounded focus:outline-none focus:border-blue-500"
@@ -280,6 +340,7 @@ export default function InlineBatchSelect({
               <button
                 key={b._id || bNo}
                 type="button"
+                data-batch-active={highlighted ? 'true' : undefined}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleSelect(bNo, b)}
                 className={`w-full px-2.5 py-1.5 text-left text-[11px] flex items-center justify-between gap-2 transition ${

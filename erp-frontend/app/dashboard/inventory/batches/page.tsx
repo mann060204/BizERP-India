@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Topbar from '../../../../components/layout/Topbar';
 import { inventoryApi, productsApi } from '../../../../lib/erp-api';
 import { Search, Loader2, Package, Calendar, Hash, DollarSign, Edit2, X, Save, Tag, Trash2, AlertTriangle, Scissors } from 'lucide-react';
@@ -53,6 +53,8 @@ export default function BatchNumbersPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [productSearch, setProductSearch] = useState('');
   const [showProductDropdown, setShowProductDropdown] = useState(false);
+  const [productHighlightIdx, setProductHighlightIdx] = useState(-1);
+  const productDropdownRef = useRef<HTMLDivElement>(null);
 
   // ─── Form (Add) ─────────────────────────────────────────────────
   const [form, setForm] = useState({ ...emptyAddForm });
@@ -116,6 +118,16 @@ export default function BatchNumbersPage() {
     finally { setLoadingBatches(false); }
   }, [batchSearch]);
 
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (productDropdownRef.current && !productDropdownRef.current.contains(e.target as Node)) {
+        setShowProductDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
   useEffect(() => { fetchBatches(); }, [fetchBatches]);
 
   // ─── Filtered product suggestions ───────────────────────────────
@@ -140,6 +152,7 @@ export default function BatchNumbersPage() {
     });
     setProductSearch(p.name);
     setShowProductDropdown(false);
+    setProductHighlightIdx(-1);
   };
 
   // ─── Save new batch ─────────────────────────────────────────────
@@ -276,23 +289,55 @@ export default function BatchNumbersPage() {
             <div className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
 
               {/* Item Name */}
-              <div className="md:col-span-2 relative">
+              <div ref={productDropdownRef} className="md:col-span-2 relative">
                 <label className="block text-xs font-medium text-slate-500 mb-1">Item Name</label>
                 <div className="relative">
                   <Package className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                   <input
                     value={productSearch}
-                    onChange={e => { setProductSearch(e.target.value); setShowProductDropdown(true); setForm({ ...form, productId: '', productName: '' }); }}
+                    onChange={e => { setProductSearch(e.target.value); setShowProductDropdown(true); setProductHighlightIdx(0); setForm({ ...form, productId: '', productName: '' }); }}
                     onFocus={() => setShowProductDropdown(true)}
-                    placeholder="Select"
+                    onKeyDown={e => {
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        if (!showProductDropdown) {
+                          setShowProductDropdown(true);
+                          setProductHighlightIdx(0);
+                        } else if (filteredProducts.length > 0) {
+                          setProductHighlightIdx(prev => (prev < 0 ? 0 : Math.min(prev + 1, filteredProducts.length - 1)));
+                        }
+                        requestAnimationFrame(() => productDropdownRef.current?.querySelector<HTMLElement>('[data-batch-product-active="true"]')?.scrollIntoView({ block: 'nearest' }));
+                        return;
+                      }
+                      if (!showProductDropdown) return;
+                      if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setProductHighlightIdx(prev => Math.max(prev - 1, 0));
+                        requestAnimationFrame(() => productDropdownRef.current?.querySelector<HTMLElement>('[data-batch-product-active="true"]')?.scrollIntoView({ block: 'nearest' }));
+                      } else if (e.key === 'Enter' && (productHighlightIdx >= 0 || productSearch.trim().length > 0)) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const chosen = filteredProducts[productHighlightIdx >= 0 ? productHighlightIdx : 0];
+                        if (chosen) selectProduct(chosen);
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setShowProductDropdown(false);
+                      }
+                    }}
+                    placeholder="Type to search item..."
                     className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 text-sm transition"
                   />
                 </div>
                 {showProductDropdown && filteredProducts.length > 0 && (
                   <div className="absolute z-20 top-full mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-xl max-h-52 overflow-y-auto">
-                    {filteredProducts.map(p => (
-                      <button key={p._id} onClick={() => selectProduct(p)}
-                        className="w-full text-left px-4 py-2.5 hover:bg-blue-50 text-sm text-slate-800 transition flex items-center justify-between border-b border-slate-100 last:border-0">
+                    {filteredProducts.map((p, idx) => (
+                      <button
+                        key={p._id}
+                        type="button"
+                        data-batch-product-active={productHighlightIdx === idx ? 'true' : undefined}
+                        onClick={() => selectProduct(p)}
+                        className={`w-full text-left px-4 py-2.5 text-sm text-slate-800 transition flex items-center justify-between border-b border-slate-100 last:border-0 ${productHighlightIdx === idx ? 'bg-blue-50 font-semibold' : 'hover:bg-blue-50'}`}
+                      >
                         <span className="font-medium">{p.name}</span>
                         {p.sku && <span className="text-xs text-slate-400 font-mono">{p.sku}</span>}
                       </button>

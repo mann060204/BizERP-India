@@ -48,7 +48,7 @@ function isQuickSearchOrInlineAdd(el: HTMLInputElement): boolean {
   if (el.hasAttribute('data-nav-field')) return false;
   if ((el.type || '').toLowerCase() === 'search') return true;
   const ph = (el.placeholder || '').trim();
-  return /^(search|quick search|filter|new\s|add\s)/i.test(ph);
+  return /^(search|quick search|filter|type\s|select|choose|find|new\s|add\s)/i.test(ph);
 }
 
 function getFocusableIn(root: HTMLElement): HTMLElement[] {
@@ -441,7 +441,7 @@ export default function GlobalKeyboardManager() {
         if (topModal && topModal !== lastAutoFocusedModal) {
           lastAutoFocusedModal = topModal;
           const active = document.activeElement as HTMLElement | null;
-          if (!active || !topModal.contains(active)) {
+          if (!active || (!topModal.contains(active) && !active.closest('[data-select-search-popover="1"]'))) {
             const focusables = getFocusableIn(topModal);
             const preferred =
               focusables.find(el => el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') ||
@@ -463,6 +463,252 @@ export default function GlobalKeyboardManager() {
     let selectSearchBuffer = '';
     let selectSearchTimer: ReturnType<typeof setTimeout> | null = null;
     let selectSearchBadgeEl: HTMLDivElement | null = null;
+
+    let activePopoverEl: HTMLDivElement | null = null;
+    let activePopoverSelect: HTMLSelectElement | null = null;
+
+    const closeSelectPopover = (restoreFocus: boolean) => {
+      if (activePopoverEl) {
+        activePopoverEl.remove();
+        activePopoverEl = null;
+      }
+      const sel = activePopoverSelect;
+      activePopoverSelect = null;
+      if (restoreFocus && sel && sel.isConnected) {
+        try {
+          sel.focus();
+        } catch {}
+      }
+    };
+
+    const isSearchableSelect = (sel: HTMLSelectElement): boolean => {
+      if (sel.disabled || sel.multiple || sel.hasAttribute('data-native-select')) return false;
+      const enabledOpts = Array.from(sel.options).filter((o) => !o.disabled);
+      return enabledOpts.length >= 6;
+    };
+
+    const openSelectPopover = (select: HTMLSelectElement, initialQuery = '') => {
+      closeSelectPopover(false);
+      clearSelectSearchHud();
+
+      const rect = select.getBoundingClientRect();
+      const width = Math.max(rect.width, 230);
+      const maxWidth = Math.min(380, window.innerWidth - 16);
+      const finalWidth = Math.min(width, maxWidth);
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - finalWidth - 8));
+      const spaceBelow = window.innerHeight - rect.bottom - 8;
+      const spaceAbove = rect.top - 8;
+      const openAbove = spaceBelow < 220 && spaceAbove > spaceBelow;
+
+      const popover = document.createElement('div');
+      popover.setAttribute('data-select-search-popover', '1');
+      popover.style.cssText = [
+        'position:fixed',
+        'z-index:99999',
+        `left:${left}px`,
+        `width:${finalWidth}px`,
+        openAbove ? `bottom:${window.innerHeight - rect.top + 4}px` : `top:${rect.bottom + 4}px`,
+        'background:#ffffff',
+        'border:1px solid #cbd5e1',
+        'border-radius:10px',
+        'box-shadow:0 16px 40px rgba(15,23,42,0.22)',
+        'overflow:hidden',
+        'font-family:inherit',
+      ].join(';');
+
+      const searchWrap = document.createElement('div');
+      searchWrap.style.cssText =
+        'padding:8px;background:#f8fafc;border-bottom:1px solid #e2e8f0;';
+
+      const searchInput = document.createElement('input');
+      searchInput.type = 'text';
+      searchInput.value = initialQuery;
+      searchInput.placeholder = 'Type to search...';
+      searchInput.setAttribute('autocomplete', 'off');
+      searchInput.style.cssText =
+        'width:100%;padding:6px 10px;font-size:12.5px;color:#0f172a;background:#ffffff;border:1px solid #cbd5e1;border-radius:6px;outline:none;box-sizing:border-box;';
+      searchWrap.appendChild(searchInput);
+
+      const listEl = document.createElement('div');
+      listEl.style.cssText = 'max-height:240px;overflow-y:auto;padding:4px 0;background:#ffffff;';
+
+      popover.appendChild(searchWrap);
+      popover.appendChild(listEl);
+      document.body.appendChild(popover);
+
+      activePopoverEl = popover;
+      activePopoverSelect = select;
+
+      const allOpts = Array.from(select.options)
+        .filter((o) => !o.disabled)
+        .map((o) => ({
+          value: o.value,
+          label: (o.text || o.label || o.value).trim(),
+        }));
+
+      let filteredOpts = allOpts;
+      let highlightIdx = -1;
+
+      const renderList = () => {
+        const q = searchInput.value.trim().toLowerCase();
+        const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+        filteredOpts = tokens.length
+          ? allOpts.filter((o) => {
+              const lbl = o.label.toLowerCase();
+              return tokens.every((t) => lbl.includes(t));
+            })
+          : allOpts;
+
+        if (filteredOpts.length === 0) {
+          highlightIdx = -1;
+        } else if (q.length > 0) {
+          if (highlightIdx < 0 || highlightIdx >= filteredOpts.length) highlightIdx = 0;
+        } else {
+          const curIdx = filteredOpts.findIndex((o) => o.value === select.value);
+          highlightIdx = highlightIdx >= 0 && highlightIdx < filteredOpts.length ? highlightIdx : curIdx;
+        }
+
+        listEl.innerHTML = '';
+        if (filteredOpts.length === 0) {
+          const empty = document.createElement('div');
+          empty.textContent = 'No matching options';
+          empty.style.cssText = 'padding:10px 12px;font-size:12px;color:#64748b;text-align:center;';
+          listEl.appendChild(empty);
+          return;
+        }
+
+        filteredOpts.forEach((opt, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = opt.label || '—';
+          const isSelected = opt.value === select.value;
+          const isHighlighted = idx === highlightIdx;
+          btn.style.cssText = [
+            'display:block',
+            'width:100%',
+            'text-align:left',
+            'padding:7px 12px',
+            'font-size:12.5px',
+            'border:none',
+            'cursor:pointer',
+            'white-space:nowrap',
+            'overflow:hidden',
+            'text-overflow:ellipsis',
+            isHighlighted
+              ? 'background:#dbeafe;color:#1e3a8a;font-weight:600;'
+              : isSelected
+              ? 'background:#ecfdf5;color:#065f46;font-weight:600;'
+              : 'background:#ffffff;color:#0f172a;font-weight:400;',
+          ].join(';');
+          if (isHighlighted) {
+            btn.setAttribute('data-sp-active', '1');
+          }
+          btn.addEventListener('mouseenter', () => {
+            if (highlightIdx !== idx) {
+              highlightIdx = idx;
+              renderList();
+            }
+          });
+          btn.addEventListener('mousedown', (ev) => {
+            ev.preventDefault();
+          });
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            setNativeSelectValue(select, opt.value);
+            closeSelectPopover(true);
+          });
+          listEl.appendChild(btn);
+        });
+
+        const activeBtn = listEl.querySelector<HTMLElement>('[data-sp-active="1"]');
+        activeBtn?.scrollIntoView({ block: 'nearest' });
+      };
+
+      renderList();
+
+      searchInput.addEventListener('input', () => {
+        highlightIdx = 0;
+        renderList();
+      });
+
+      searchInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'ArrowDown') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (filteredOpts.length > 0) {
+            highlightIdx = highlightIdx < 0 ? 0 : Math.min(highlightIdx + 1, filteredOpts.length - 1);
+            renderList();
+          }
+          return;
+        }
+        if (ev.key === 'ArrowUp') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (filteredOpts.length > 0) {
+            highlightIdx = highlightIdx <= 0 ? 0 : highlightIdx - 1;
+            renderList();
+          }
+          return;
+        }
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const chosen = filteredOpts[highlightIdx >= 0 ? highlightIdx : 0];
+          if (chosen) {
+            setNativeSelectValue(select, chosen.value);
+          }
+          closeSelectPopover(true);
+          return;
+        }
+        if (ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeSelectPopover(true);
+          return;
+        }
+        if (ev.key === 'Tab') {
+          closeSelectPopover(true);
+        }
+      });
+
+      requestAnimationFrame(() => {
+        searchInput.focus();
+        const len = searchInput.value.length;
+        try {
+          searchInput.setSelectionRange(len, len);
+        } catch {}
+      });
+    };
+
+    const handlePopoverMouseDownCapture = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+
+      if (activePopoverEl) {
+        if (activePopoverEl.contains(target)) return;
+        if (target === activePopoverSelect) {
+          e.preventDefault();
+          closeSelectPopover(true);
+          return;
+        }
+        closeSelectPopover(false);
+      }
+
+      if (target instanceof HTMLSelectElement && e.button === 0 && isSearchableSelect(target)) {
+        e.preventDefault();
+        try {
+          target.focus();
+        } catch {}
+        openSelectPopover(target, '');
+      }
+    };
+
+    const handlePopoverScrollOrResize = (e: Event) => {
+      if (!activePopoverEl) return;
+      const target = e.target as Node | null;
+      if (target && activePopoverEl.contains(target)) return;
+      closeSelectPopover(false);
+    };
 
     const clearSelectSearchHud = () => {
       selectSearchBuffer = '';
@@ -496,47 +742,69 @@ export default function GlobalKeyboardManager() {
       const target = e.target as HTMLElement | null;
       if (!target) return;
 
-      // Global multi-character type-ahead substring search on ANY <select> across the website
+      if (activePopoverEl && target.closest('[data-select-search-popover="1"]')) {
+        return;
+      }
+
+      // Global searchable dropdown popover / quick substring search on ANY <select>
       if (
         target instanceof HTMLSelectElement &&
         !target.disabled &&
         !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey
+        !e.metaKey
       ) {
-        if (e.key === 'Backspace' && selectSearchBuffer.length > 0) {
-          e.preventDefault();
-          selectSearchBuffer = selectSearchBuffer.slice(0, -1);
-          if (!selectSearchBuffer) {
-            clearSelectSearchHud();
+        if (isSearchableSelect(target)) {
+          if (e.altKey && e.key === 'ArrowDown') {
+            e.preventDefault();
+            openSelectPopover(target, '');
             return;
           }
-        } else if (e.key.length === 1 && /^[\w\s.\-/&()+']$/.test(e.key)) {
-          e.preventDefault();
-          selectSearchBuffer += e.key.toLowerCase();
-        } else if (e.key === 'Escape') {
-          clearSelectSearchHud();
-          return;
-        } else {
-          selectSearchBuffer = '';
-        }
-
-        if (selectSearchBuffer) {
-          const opts = Array.from(target.options).filter((o) => !o.disabled);
-          const q = selectSearchBuffer.trim();
-          const prefixMatches = opts.filter((o) => o.text.trim().toLowerCase().startsWith(q));
-          const subMatches = opts.filter((o) => o.text.toLowerCase().includes(q));
-          const matches = prefixMatches.length > 0 ? prefixMatches : subMatches;
-          const best = matches[0];
-          if (best) {
-            setNativeSelectValue(target, best.value);
-            showSelectSearchHud(target, q, best.text.trim(), matches.length);
-          } else {
-            showSelectSearchHud(target, q, '', 0);
+          if (!e.altKey && (e.key === ' ' || e.key === 'F4')) {
+            e.preventDefault();
+            openSelectPopover(target, '');
+            return;
           }
-          if (selectSearchTimer) clearTimeout(selectSearchTimer);
-          selectSearchTimer = setTimeout(clearSelectSearchHud, 1500);
-          return;
+          if (!e.altKey && e.key.length === 1 && /^[\w.\-/&()+']$/.test(e.key)) {
+            e.preventDefault();
+            openSelectPopover(target, e.key);
+            return;
+          }
+        }
+        if (!e.altKey) {
+          if (e.key === 'Backspace' && selectSearchBuffer.length > 0) {
+            e.preventDefault();
+            selectSearchBuffer = selectSearchBuffer.slice(0, -1);
+            if (!selectSearchBuffer) {
+              clearSelectSearchHud();
+              return;
+            }
+          } else if (e.key.length === 1 && /^[\w\s.\-/&()+']$/.test(e.key)) {
+            e.preventDefault();
+            selectSearchBuffer += e.key.toLowerCase();
+          } else if (e.key === 'Escape') {
+            clearSelectSearchHud();
+            return;
+          } else {
+            selectSearchBuffer = '';
+          }
+
+          if (selectSearchBuffer) {
+            const opts = Array.from(target.options).filter((o) => !o.disabled);
+            const q = selectSearchBuffer.trim();
+            const prefixMatches = opts.filter((o) => o.text.trim().toLowerCase().startsWith(q));
+            const subMatches = opts.filter((o) => o.text.toLowerCase().includes(q));
+            const matches = prefixMatches.length > 0 ? prefixMatches : subMatches;
+            const best = matches[0];
+            if (best) {
+              setNativeSelectValue(target, best.value);
+              showSelectSearchHud(target, q, best.text.trim(), matches.length);
+            } else {
+              showSelectSearchHud(target, q, '', 0);
+            }
+            if (selectSearchTimer) clearTimeout(selectSearchTimer);
+            selectSearchTimer = setTimeout(clearSelectSearchHud, 1500);
+            return;
+          }
         }
       } else if (!(target instanceof HTMLSelectElement)) {
         clearSelectSearchHud();
@@ -634,11 +902,19 @@ export default function GlobalKeyboardManager() {
             dd.items[prevIdx].scrollIntoView({ block: 'nearest' });
             return;
           }
-          if (e.key === 'Enter' && currentIdx >= 0) {
-            e.preventDefault();
-            clearDropdownHighlight(dd.container);
-            dd.items[currentIdx].click();
-            return;
+          if (e.key === 'Enter') {
+            if (currentIdx >= 0) {
+              e.preventDefault();
+              clearDropdownHighlight(dd.container);
+              dd.items[currentIdx].click();
+              return;
+            }
+            if (target.value.trim().length > 0 && dd.items.length > 0) {
+              e.preventDefault();
+              clearDropdownHighlight(dd.container);
+              dd.items[0].click();
+              return;
+            }
           }
           if (e.key === 'Escape') {
             e.preventDefault();
@@ -646,18 +922,40 @@ export default function GlobalKeyboardManager() {
             document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
             return;
           }
-        } else if (e.key === 'ArrowDown' && isQuickSearchOrInlineAdd(target)) {
-          // Jump straight into first visible table row or result card after filtering via search box
-          const scope = getTopOpenModal() || document.querySelector<HTMLElement>('main') || document.body;
-          const firstRow = Array.from(
-            scope.querySelectorAll<HTMLElement>('tbody tr[data-kbd-row], tbody tr[class*="cursor-pointer"], [data-nav-row]')
-          ).find(isVisible);
-          if (firstRow) {
+        } else if (e.key === 'ArrowDown') {
+          // If input sits inside a combobox with a chevron toggle, open the dropdown cleanly
+          const rel = target.closest('.relative');
+          const toggleBtn = rel
+            ? Array.from(rel.querySelectorAll<HTMLButtonElement>('button:not([disabled])')).find(
+                (btn) => isVisible(btn) && Boolean(btn.querySelector('svg.lucide-chevron-down, svg.lucide-chevrons-up-down'))
+              )
+            : null;
+          if (toggleBtn) {
             e.preventDefault();
-            if (!firstRow.hasAttribute('tabindex')) firstRow.setAttribute('tabindex', '0');
-            firstRow.focus();
-            firstRow.scrollIntoView({ block: 'nearest' });
+            toggleBtn.click();
+            requestAnimationFrame(() => {
+              const opened = findOpenSiblingDropdown(target);
+              if (opened && opened.items.length > 0) {
+                clearDropdownHighlight(opened.container);
+                opened.items[0].setAttribute('data-kbd-dd-active', 'true');
+                opened.items[0].scrollIntoView({ block: 'nearest' });
+              }
+            });
             return;
+          }
+          if (isQuickSearchOrInlineAdd(target)) {
+            // Jump straight into first visible table row or result card after filtering via search box
+            const scope = getTopOpenModal() || document.querySelector<HTMLElement>('main') || document.body;
+            const firstRow = Array.from(
+              scope.querySelectorAll<HTMLElement>('tbody tr[data-kbd-row], tbody tr[class*="cursor-pointer"], [data-nav-row]')
+            ).find(isVisible);
+            if (firstRow) {
+              e.preventDefault();
+              if (!firstRow.hasAttribute('tabindex')) firstRow.setAttribute('tabindex', '0');
+              firstRow.focus();
+              firstRow.scrollIntoView({ block: 'nearest' });
+              return;
+            }
           }
         }
       }
@@ -916,8 +1214,15 @@ export default function GlobalKeyboardManager() {
     };
 
     document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePopoverMouseDownCapture, true);
+    window.addEventListener('scroll', handlePopoverScrollOrResize, true);
+    window.addEventListener('resize', handlePopoverScrollOrResize);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePopoverMouseDownCapture, true);
+      window.removeEventListener('scroll', handlePopoverScrollOrResize, true);
+      window.removeEventListener('resize', handlePopoverScrollOrResize);
+      closeSelectPopover(false);
       clearSelectSearchHud();
       observer.disconnect();
       if (enhanceTimer) clearTimeout(enhanceTimer);
