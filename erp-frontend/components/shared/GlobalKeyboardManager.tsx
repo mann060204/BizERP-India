@@ -483,6 +483,7 @@ export default function GlobalKeyboardManager() {
 
     const isSearchableSelect = (sel: HTMLSelectElement): boolean => {
       if (sel.disabled || sel.multiple || sel.hasAttribute('data-native-select')) return false;
+      if (sel.hasAttribute('data-searchable-select')) return true;
       const enabledOpts = Array.from(sel.options).filter((o) => !o.disabled);
       return enabledOpts.length >= 6;
     };
@@ -491,10 +492,19 @@ export default function GlobalKeyboardManager() {
       closeSelectPopover(false);
       clearSelectSearchHud();
 
+      const allOpts = Array.from(select.options)
+        .filter((o) => !o.disabled)
+        .map((o) => ({
+          value: o.value,
+          label: (o.text || o.label || o.value).trim(),
+        }));
+
+      const maxLabelChars = allOpts.reduce((mx, o) => Math.max(mx, o.label.length), 0);
       const rect = select.getBoundingClientRect();
-      const width = Math.max(rect.width, 230);
-      const maxWidth = Math.min(380, window.innerWidth - 16);
-      const finalWidth = Math.min(width, maxWidth);
+      const contentWidth = Math.min(580, Math.max(260, Math.round(maxLabelChars * 7.2 + 40)));
+      const desiredWidth = Math.max(rect.width, contentWidth);
+      const maxViewportWidth = Math.max(240, window.innerWidth - 16);
+      const finalWidth = Math.min(desiredWidth, maxViewportWidth);
       const left = Math.max(8, Math.min(rect.left, window.innerWidth - finalWidth - 8));
       const spaceBelow = window.innerHeight - rect.bottom - 8;
       const spaceAbove = rect.top - 8;
@@ -530,7 +540,7 @@ export default function GlobalKeyboardManager() {
       searchWrap.appendChild(searchInput);
 
       const listEl = document.createElement('div');
-      listEl.style.cssText = 'max-height:240px;overflow-y:auto;padding:4px 0;background:#ffffff;';
+      listEl.style.cssText = 'max-height:260px;overflow-y:auto;padding:4px 0;background:#ffffff;';
 
       popover.appendChild(searchWrap);
       popover.appendChild(listEl);
@@ -538,13 +548,6 @@ export default function GlobalKeyboardManager() {
 
       activePopoverEl = popover;
       activePopoverSelect = select;
-
-      const allOpts = Array.from(select.options)
-        .filter((o) => !o.disabled)
-        .map((o) => ({
-          value: o.value,
-          label: (o.text || o.label || o.value).trim(),
-        }));
 
       let filteredOpts = allOpts;
       let highlightIdx = -1;
@@ -591,9 +594,9 @@ export default function GlobalKeyboardManager() {
             'font-size:12.5px',
             'border:none',
             'cursor:pointer',
-            'white-space:nowrap',
-            'overflow:hidden',
-            'text-overflow:ellipsis',
+            'white-space:normal',
+            'word-break:break-word',
+            'line-height:1.35',
             isHighlighted
               ? 'background:#dbeafe;color:#1e3a8a;font-weight:600;'
               : isSelected

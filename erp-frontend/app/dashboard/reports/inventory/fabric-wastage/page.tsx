@@ -142,27 +142,61 @@ export default function FabricWastageReportPage() {
     return list.filter((b: any) => (b.currentStock || 0) > 0.0001 || (editingEntry && String(b.batchNo) === String(editingEntry.batchNo)));
   }, [selectedProduct, editingEntry]);
 
-  const handleProductSelect = (pid: string) => {
+  const selectedBatch = useMemo(
+    () => availableBatchesForProduct.find((b: any) => String(b.batchNo) === String(formBatchNo)) || null,
+    [availableBatchesForProduct, formBatchNo]
+  );
+
+  const applyBatchAutoDefaults = (b: any, prod: any, mode: 'auto' | 'manual') => {
+    if (!b) {
+      setPurchaseRate(String(prod?.purchasePrice || 0));
+      setStorageLocation(prod?.location || 'Cut-Piece Rack');
+      if (mode === 'auto') {
+        setIssuedQty('');
+        setBilledQty('');
+      }
+      return;
+    }
+    setPurchaseRate(String(b.purchaseRate ?? prod?.purchasePrice ?? 0));
+    setStorageLocation(b.rack || b.location || prod?.location || 'Cut-Piece Rack');
+    if (mode === 'auto') {
+      setIssuedQty(String(b.currentStock ?? 0));
+      setBilledQty('');
+      setManualWastageQty('');
+    }
+  };
+
+  const handleProductSelect = (pid: string, modeOverride?: 'auto' | 'manual') => {
+    const mode = modeOverride || entryMode;
     setFormProductId(pid);
     const prod = products.find((p) => p._id === pid);
-    const batches = prod?.availableBatches || prod?.batches || [];
+    const batches = (prod?.availableBatches || prod?.batches || []).filter((b: any) => (b.currentStock || 0) > 0.0001);
     if (batches.length > 0) {
       const first = batches[0];
       setFormBatchNo(first.batchNo || '');
-      setPurchaseRate(String(first.purchaseRate || prod?.purchasePrice || 0));
-      setStorageLocation(first.location || prod?.location || 'Cut-Piece Rack');
+      applyBatchAutoDefaults(first, prod, mode);
     } else {
       setFormBatchNo('');
-      setPurchaseRate(String(prod?.purchasePrice || 0));
+      applyBatchAutoDefaults(null, prod, mode);
     }
   };
 
   const handleBatchSelect = (bNo: string) => {
     setFormBatchNo(bNo);
     const b = availableBatchesForProduct.find((x: any) => String(x.batchNo) === bNo);
-    if (b) {
-      if (b.purchaseRate) setPurchaseRate(String(b.purchaseRate));
-      if (b.location) setStorageLocation(b.location);
+    applyBatchAutoDefaults(b || null, selectedProduct, entryMode);
+  };
+
+  const handleEntryModeChange = (mode: 'auto' | 'manual') => {
+    setEntryMode(mode);
+    if (mode === 'auto') {
+      if (selectedBatch) {
+        applyBatchAutoDefaults(selectedBatch, selectedProduct, 'auto');
+      }
+    } else if (!editingEntry) {
+      setIssuedQty('');
+      setBilledQty('');
+      setManualWastageQty('');
     }
   };
 
@@ -182,22 +216,22 @@ export default function FabricWastageReportPage() {
   const openCreateModal = () => {
     setEditingEntry(null);
     setFormDate(new Date().toISOString().split('T')[0]);
-    const firstProd = products.find((p) => (p.availableBatches || p.batches || []).length > 0) || products[0];
-    if (firstProd) {
-      handleProductSelect(firstProd._id);
-    } else {
-      setFormProductId('');
-      setFormBatchNo('');
-      setPurchaseRate('0');
-    }
     setEntryMode('auto');
-    setIssuedQty('');
-    setBilledQty('');
-    setManualWastageQty('');
     setReason('Cutting Margin');
     setRemarks('');
     setStaffName('');
     setWastageType('Dead Wastage');
+    const firstProd = products.find((p) => (p.availableBatches || p.batches || []).some((b: any) => (b.currentStock || 0) > 0.0001)) || products[0];
+    if (firstProd) {
+      handleProductSelect(firstProd._id, 'auto');
+    } else {
+      setFormProductId('');
+      setFormBatchNo('');
+      setPurchaseRate('0');
+      setIssuedQty('');
+      setBilledQty('');
+      setManualWastageQty('');
+    }
     setShowModal(true);
   };
 
@@ -664,23 +698,24 @@ export default function FabricWastageReportPage() {
       {/* Record / Edit Wastage Modal */}
       {showModal && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 overflow-y-auto">
-          <form onSubmit={handleSaveWastage} className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden border border-slate-200 my-auto">
+          <form onSubmit={handleSaveWastage} className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl overflow-hidden border border-slate-200 my-auto">
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <h3 className="font-bold text-base">{editingEntry ? 'Edit Fabric Wastage Entry' : 'Record Fabric Cutting Wastage'}</h3>
               <button type="button" onClick={() => setShowModal(false)} className="text-slate-300 hover:text-white"><X className="w-5 h-5" /></button>
             </div>
 
             <div className="p-6 space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <div className="sm:col-span-3">
                   <label className="block font-bold uppercase text-slate-600 mb-1">Date</label>
                   <input type="date" required value={formDate} onChange={(e) => setFormDate(e.target.value)} className="erp-input w-full rounded-xl py-2" />
                 </div>
-                <div>
+                <div className="sm:col-span-4">
                   <label className="block font-bold uppercase text-slate-600 mb-1">Fabric Item *</label>
                   <select
                     required
                     disabled={!!editingEntry}
+                    data-searchable-select="true"
                     value={formProductId}
                     onChange={(e) => handleProductSelect(e.target.value)}
                     className="erp-input w-full rounded-xl py-2 disabled:bg-slate-100"
@@ -691,56 +726,117 @@ export default function FabricWastageReportPage() {
                     ))}
                   </select>
                 </div>
-                <div>
+                <div className="sm:col-span-5">
                   <label className="block font-bold uppercase text-slate-600 mb-1">Batch / Lot No *</label>
                   <select
                     required
                     disabled={!!editingEntry}
+                    data-searchable-select="true"
                     value={formBatchNo}
                     onChange={(e) => handleBatchSelect(e.target.value)}
-                    className="erp-input w-full rounded-xl py-2 disabled:bg-slate-100"
+                    className="erp-input w-full rounded-xl py-2 disabled:bg-slate-100 font-mono"
                   >
                     <option value="">-- Select Batch --</option>
                     {availableBatchesForProduct.map((b: any) => (
                       <option key={b._id || b.batchNo} value={b.batchNo}>
-                        {b.batchNo} (Avail: {b.currentStock} {selectedProduct?.unit || 'Mtr'}
-                        {b.shadeNo ? ` • Shade:${b.shadeNo}` : ''}
-                        {b.designNo ? ` • D:${b.designNo}` : ''}
-                        {b.shadeCode ? ` • ${b.shadeCode}` : ''}
-                        {b.rack ? ` • Rack:${b.rack}` : ''}
-                        {b.location ? ` • ${b.location}` : ''})
+                        {b.batchNo} — Avail: {b.currentStock} {selectedProduct?.unit || 'Mtr'}
+                        {b.shadeNo ? ` • Shade: ${b.shadeNo}` : ''}
+                        {b.designNo ? ` • D.No: ${b.designNo}` : ''}
+                        {b.shadeCode ? ` • Colour: ${b.shadeCode}` : ''}
+                        {b.rack ? ` • Rack: ${b.rack}` : ''}
+                        {b.location ? ` • Loc: ${b.location}` : ''}
                       </option>
                     ))}
                   </select>
                 </div>
               </div>
 
+              {selectedBatch && (
+                <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-700">
+                  <span><strong className="text-slate-900">Batch:</strong> <span className="font-mono font-bold text-indigo-700">{selectedBatch.batchNo}</span></span>
+                  <span><strong className="text-slate-900">Avail Qty:</strong> <span className="font-bold text-emerald-700">{selectedBatch.currentStock} {selectedProduct?.unit || 'Mtr'}</span></span>
+                  {selectedBatch.shadeNo && <span><strong>Shade:</strong> {selectedBatch.shadeNo}</span>}
+                  {selectedBatch.designNo && <span><strong>D.No:</strong> {selectedBatch.designNo}</span>}
+                  {selectedBatch.shadeCode && <span><strong>Colour:</strong> {selectedBatch.shadeCode}</span>}
+                  {selectedBatch.rack && <span><strong>Rack:</strong> {selectedBatch.rack}</span>}
+                  {selectedBatch.location && <span><strong>Loc:</strong> {selectedBatch.location}</span>}
+                  <span><strong>Rate:</strong> {fmtINR(selectedBatch.purchaseRate ?? selectedProduct?.purchasePrice ?? 0)}</span>
+                </div>
+              )}
+
               {/* Calculation Mode Switch */}
-              <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="font-bold text-slate-700">Calculation Mode:</span>
-                <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
-                  <input type="radio" checked={entryMode === 'auto'} onChange={() => setEntryMode('auto')} />
-                  Auto (Issued − Billed)
-                </label>
-                <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
-                  <input type="radio" checked={entryMode === 'manual'} onChange={() => setEntryMode('manual')} />
-                  Manual Wastage Qty
-                </label>
+              <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="flex flex-wrap items-center gap-4">
+                  <span className="font-bold text-slate-700">Calculation Mode:</span>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                    <input type="radio" checked={entryMode === 'auto'} onChange={() => handleEntryModeChange('auto')} />
+                    Auto (Issued − Billed)
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                    <input type="radio" checked={entryMode === 'manual'} onChange={() => handleEntryModeChange('manual')} />
+                    Manual Wastage Qty
+                  </label>
+                </div>
+                <span className="text-[11px] text-slate-500">
+                  {entryMode === 'auto'
+                    ? 'Auto-filled from selected batch stock'
+                    : 'Enter wastage and optional issued qty manually'}
+                </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div>
-                  <label className="block font-bold uppercase text-slate-600 mb-1">Issued Qty (Mtr)</label>
-                  <input type="number" step="0.001" min="0" value={issuedQty} onChange={(e) => setIssuedQty(e.target.value)} className="erp-input w-full rounded-xl py-2" />
+                  <label className="block font-bold uppercase text-slate-600 mb-1">
+                    Issued Qty ({selectedProduct?.unit || 'Mtr'})
+                  </label>
+                  <input
+                    type="number"
+                    step="0.001"
+                    min="0"
+                    value={issuedQty}
+                    onChange={(e) => setIssuedQty(e.target.value)}
+                    placeholder={entryMode === 'auto' ? 'Auto from batch' : 'Optional'}
+                    className="erp-input w-full rounded-xl py-2"
+                  />
                 </div>
                 <div>
-                  <label className="block font-bold uppercase text-slate-600 mb-1">Billed Qty (Mtr)</label>
-                  <input type="number" step="0.001" min="0" value={billedQty} onChange={(e) => setBilledQty(e.target.value)} disabled={entryMode === 'manual'} className="erp-input w-full rounded-xl py-2 disabled:bg-slate-100" />
+                  <label className="block font-bold uppercase text-slate-600 mb-1">
+                    Billed Qty ({selectedProduct?.unit || 'Mtr'})
+                  </label>
+                  <input
+                    type="number"
+                    step="0.001"
+                    min="0"
+                    value={billedQty}
+                    onChange={(e) => setBilledQty(e.target.value)}
+                    disabled={entryMode === 'manual'}
+                    placeholder={entryMode === 'auto' ? '0' : '—'}
+                    className="erp-input w-full rounded-xl py-2 disabled:bg-slate-100"
+                  />
                 </div>
-                {entryMode === 'manual' && (
+                {entryMode === 'manual' ? (
                   <div>
                     <label className="block font-bold uppercase text-slate-600 mb-1">Wastage Qty *</label>
-                    <input type="number" step="0.001" min="0.001" required value={manualWastageQty} onChange={(e) => setManualWastageQty(e.target.value)} className="erp-input w-full rounded-xl py-2" />
+                    <input
+                      type="number"
+                      step="0.001"
+                      min="0.001"
+                      required
+                      value={manualWastageQty}
+                      onChange={(e) => setManualWastageQty(e.target.value)}
+                      placeholder="Enter wastage"
+                      className="erp-input w-full rounded-xl py-2"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block font-bold uppercase text-slate-600 mb-1">Auto Wastage ({selectedProduct?.unit || 'Mtr'})</label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={String(liveMetrics.wst)}
+                      className="erp-input w-full rounded-xl py-2 bg-indigo-50/60 font-bold text-indigo-900 cursor-default"
+                    />
                   </div>
                 )}
                 <div>
