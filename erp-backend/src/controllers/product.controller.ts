@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middlewares/auth.middleware';
 import Product from '../models/Product.model';
 import Batch from '../models/Batch.model';
+import { isServiceProduct } from '../utils/inventorySafety';
 
 // GET /api/v1/products
 export const getProducts = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -67,8 +68,15 @@ export const createProduct = async (req: AuthRequest, res: Response): Promise<vo
       res.status(400).json({ message: 'Opening stock cannot be negative (must be >= 0).' });
       return;
     }
-    data.openingStock = openingQty;
-    data.currentStock = openingQty;
+    if (isServiceProduct(data)) {
+      data.type = 'service';
+      data.enableTracking = false;
+      data.openingStock = 0;
+      data.currentStock = 0;
+    } else {
+      data.openingStock = openingQty;
+      data.currentStock = openingQty;
+    }
     if (data.gstRate === '' || data.gstRate === undefined || data.gstRate === null) data.gstRate = 0;
     const product = await Product.create(data);
 
@@ -112,6 +120,13 @@ export const updateProduct = async (req: AuthRequest, res: Response): Promise<vo
     // Load current product to detect what changed
     const old = await Product.findOne({ _id: productId, businessId }).lean();
     if (!old) { res.status(404).json({ message: 'Product not found' }); return; }
+
+    if (isServiceProduct({ ...old, ...update })) {
+      update.type = 'service';
+      update.enableTracking = false;
+      update.openingStock = 0;
+      update.currentStock = 0;
+    }
 
     // ── Opening Stock sync ──────────────────────────────────────────────────
     // If openingStock is being explicitly set, cast it to a number first

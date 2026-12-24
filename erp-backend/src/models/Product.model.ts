@@ -44,7 +44,7 @@ export interface IProduct extends Document {
   sizeDimension?: string;
   rollLength?: string;
   swatchImage?: string;
-  productType?: 'Fabric' | 'Ready-made' | 'Customized' | 'Raw Material' | 'Finished Good' | 'WIP Component' | 'General' | 'Consumable';
+  productType?: 'Fabric' | 'Ready-made' | 'Customized' | 'Raw Material' | 'Finished Good' | 'WIP Component' | 'General' | 'Consumable' | 'Service';
   printDescription?: boolean;
   printBatchNo?: boolean;
   oneClickSale?: boolean;
@@ -101,7 +101,7 @@ const ProductSchema = new Schema<IProduct>(
     sizeDimension: { type: String, trim: true },
     rollLength: { type: String, trim: true },
     swatchImage: { type: String, trim: true },
-    productType: { type: String, enum: ['Fabric', 'Ready-made', 'Customized', 'Raw Material', 'Finished Good', 'WIP Component', 'General', 'Consumable'], default: 'General' },
+    productType: { type: String, enum: ['Fabric', 'Ready-made', 'Customized', 'Raw Material', 'Finished Good', 'WIP Component', 'General', 'Consumable', 'Service'], default: 'General' },
     printDescription: { type: Boolean, default: false },
     printBatchNo: { type: Boolean, default: false },
     oneClickSale: { type: Boolean, default: false },

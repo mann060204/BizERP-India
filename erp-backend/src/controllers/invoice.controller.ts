@@ -23,6 +23,7 @@ import {
   diffUnchangedStockItems,
   formatInsufficientBatchError,
   isNegativeStockAllowed,
+  isServiceProduct,
   normalizeStockQty,
   resolveStrictExistingBatch,
   runWithTransactionFallback,
@@ -59,7 +60,7 @@ async function applyInvoiceLineStockChange(params: {
   const prodQ = Product.findById(item.productId);
   if (session) prodQ.session(session);
   const product: any = await prodQ.lean();
-  if (!product) return;
+  if (!product || isServiceProduct(product)) return;
 
   const enteredUnit = item.enteredUnit || item.unit || product.unit;
   const usesSecondaryUnit = enteredUnit !== product.unit && Boolean(product.secondaryUnit);
@@ -230,7 +231,7 @@ async function validateInvoiceBatchStock(
     const pq = Product.findById(oldItem.productId);
     if (session) pq.session(session);
     const prod: any = await pq.lean();
-    if (!prod) continue;
+    if (!prod || isServiceProduct(prod)) continue;
     const oldEnteredUnit = oldItem.enteredUnit || oldItem.unit || prod.unit;
     if (Array.isArray(oldItem.batches) && oldItem.batches.length > 0) {
       let itemTotal = 0;
@@ -280,7 +281,7 @@ async function validateInvoiceBatchStock(
     const pq = Product.findOne({ _id: item.productId, businessId });
     if (session) pq.session(session);
     const prod: any = await pq.lean();
-    if (!prod) continue;
+    if (!prod || isServiceProduct(prod)) continue;
     const enteredUnit = item.enteredUnit || item.unit || prod.unit;
 
     if (Array.isArray(item.batches) && item.batches.length > 0) {
@@ -349,7 +350,7 @@ async function validateInvoiceBatchStock(
       if (prod.enableTracking && rawQty > 0) {
         return `Batch selection is required for batch-tracked item "${prod.name}". Please select an existing batch from the dropdown.`;
       }
-      if (rawQty > 0 && prod.type !== 'service') {
+      if (rawQty > 0 && !isServiceProduct(prod)) {
         const qtyMain = (enteredUnit !== prod.unit && prod.secondaryUnit)
           ? convertToMainUnit(rawQty, enteredUnit, prod, null)
           : rawQty;
@@ -373,7 +374,7 @@ async function validateInvoiceBatchStock(
       }
     }
     for (const [pKey, reqInfo] of Array.from(reqByProduct.entries())) {
-      if (reqInfo.prod.type === 'service') continue;
+      if (isServiceProduct(reqInfo.prod)) continue;
       const prevQty = prevByProduct.get(pKey) || 0;
       const additionalRequired = normalizeStockQty(reqInfo.qtyMain - prevQty);
       if (additionalRequired > MIN_POSITIVE_STOCK) {

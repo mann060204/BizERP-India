@@ -21,7 +21,14 @@ import DecimalNumberInput from '../../../../components/shared/DecimalNumberInput
 import { getSelectedBatchesMaxStock, getBatchMaxStockInUnit, getUsedBatchQtyInGrid, clampQtyToBatchLimit, round3 } from '../../../../lib/batchStockUtils';
 
 interface Customer { _id: string; name: string; mobile?: string; gstin?: string; billingAddress?: string; priceCategory?: string; openingBalance?: number; currentBalance?: number; }
-interface Product { _id: string; name: string; printName?: string; sellingPrice: number; sellingPrice2?: number; sellingPrice3?: number; gstRate: number; hsnCode?: string; unit: string; secondaryUnit?: string; secSalePrice?: number; conversionRate?: number; isDefaultSecondaryUnit?: boolean; mrp?: number; location?: string; currentStock?: number; group?: string; brand?: string; batches?: any[]; availableBatches?: any[]; description?: string; printDescription?: boolean; }
+interface Product { _id: string; name: string; printName?: string; type?: 'product' | 'service' | string; productType?: string; category?: string; enableTracking?: boolean; sellingPrice: number; sellingPrice2?: number; sellingPrice3?: number; gstRate: number; hsnCode?: string; unit: string; secondaryUnit?: string; secSalePrice?: number; conversionRate?: number; isDefaultSecondaryUnit?: boolean; mrp?: number; location?: string; currentStock?: number; group?: string; brand?: string; batches?: any[]; availableBatches?: any[]; description?: string; printDescription?: boolean; }
+const isServiceItem = (p?: Partial<Product> | null): boolean => {
+  if (!p) return false;
+  if (String(p.type || '').trim().toLowerCase() === 'service') return true;
+  if (String(p.productType || '').trim().toLowerCase() === 'service') return true;
+  const cat = String(p.category || '').trim().toLowerCase();
+  return (cat === 'service' || cat === 'services') && !p.enableTracking;
+};
 interface LineItem { 
   productId?: string; productName: string; printName?: string; hsnCode: string; batchNo: string; tag: string; description: string;
   quantity: number; actualQty?: number; unit: string; rate: number; mrp: number; discount: number; gstRate: number; cess: number;
@@ -384,10 +391,10 @@ export default function NewInvoicePage() {
       secSalePrice: p.secSalePrice,
       conversionRate: p.conversionRate,
       selectedBaseRate: initialRate,
-      enableTracking: p.enableTracking || false,  // for batch-rate lookup
+      enableTracking: isServiceItem(p) ? false : (p.enableTracking || false),  // for batch-rate lookup
     };
     setItemInput(newInput);
-    const availBatches = (p as any).availableBatches || (p as any).batches || [];
+    const availBatches = isServiceItem(p) ? [] : ((p as any).availableBatches || (p as any).batches || []);
     if (availBatches.length > 0) {
       setBatchOpenTrigger(t => t + 1);
     }
@@ -460,8 +467,10 @@ export default function NewInvoicePage() {
   const addItem = () => {
     if (!itemInput.productName) { toast.error('Select an item first'); return; }
 
-    const maxBatchStock = getCurrentMaxBatchStock(itemInput);
-    if (enableActualQty && maxBatchStock !== null && (itemInput.actualQty || 0) > maxBatchStock + 1e-6) {
+    const selectedProd = itemInput.productId ? products.find(p => p._id === itemInput.productId) : null;
+    const isService = isServiceItem(selectedProd);
+    const maxBatchStock = isService ? null : getCurrentMaxBatchStock(itemInput);
+    if (!isService && enableActualQty && maxBatchStock !== null && (itemInput.actualQty || 0) > maxBatchStock + 1e-6) {
       toast.error(`Actual Qty (${itemInput.actualQty}) cannot exceed available batch stock (${maxBatchStock} ${itemInput.unit})`);
       return;
     }
@@ -632,10 +641,14 @@ export default function NewInvoicePage() {
       return;
     }
     
-    // Check if we need to auto-assign any items (items without batchNo but with product Id)
-    const itemsToAssign = lineItems.filter(i => !i.batchNo && i.productId);
+    // Check if we need to auto-assign any items (items without batchNo but with non-service product Id)
+    const itemsToAssign = lineItems.filter(i => {
+      if (i.batchNo || !i.productId) return false;
+      const p = products.find(pr => pr._id === i.productId);
+      return !isServiceItem(p);
+    });
     if (itemsToAssign.length === 0) {
-      toast.error('All items already have batches assigned or no products selected.');
+      toast.error('All stock items already have batches assigned or only services selected.');
       return;
     }
 
@@ -1092,11 +1105,17 @@ export default function NewInvoicePage() {
                       <RotateCcw className="w-3.5 h-3.5" />
                     </button>
                   </label>
-                  {itemInput.productId && (
-                    <span className="text-[10px] text-slate-600">
-                      Stk: <span className="text-emerald-600 font-bold">{parseFloat((products.find(p => p._id === itemInput.productId)?.currentStock || 0).toFixed(2))}</span> | Rk: <span className="text-slate-900">{products.find(p => p._id === itemInput.productId)?.location || 'N/A'}</span>
-                    </span>
-                  )}
+                  {itemInput.productId && (() => {
+                    const prod = products.find(p => p._id === itemInput.productId);
+                    if (isServiceItem(prod)) {
+                      return <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-100 text-violet-700">Service Item</span>;
+                    }
+                    return (
+                      <span className="text-[10px] text-slate-600">
+                        Stk: <span className="text-emerald-600 font-bold">{parseFloat((prod?.currentStock || 0).toFixed(2))}</span> | Rk: <span className="text-slate-900">{prod?.location || 'N/A'}</span>
+                      </span>
+                    );
+                  })()}
                 </div>
                 <div className="relative">
                   <div className="flex w-full relative">
@@ -1134,7 +1153,11 @@ export default function NewInvoicePage() {
                         <div key={p._id} data-ac-active={itemHighlightIndex === idx ? 'true' : undefined} onClick={() => pickProduct(p)} className={`px-2 py-1.5 text-xs cursor-pointer border-b border-slate-200 flex justify-between items-center group ${itemHighlightIndex === idx ? 'bg-blue-100' : 'hover:bg-slate-100'}`}>
                           <div className="flex flex-col">
                             <span className="text-slate-900 font-medium">{p.name}</span>
-                            <span className="text-[9px] text-slate-600">Stock: <span className={p.currentStock! <= 0 ? 'text-red-600 font-bold' : 'text-emerald-600'}>{parseFloat((p.currentStock || 0).toFixed(2))}</span></span>
+                            {isServiceItem(p) ? (
+                              <span className="text-[9px] font-semibold text-violet-700">Service (No stock limit)</span>
+                            ) : (
+                              <span className="text-[9px] text-slate-600">Stock: <span className={p.currentStock! <= 0 ? 'text-red-600 font-bold' : 'text-emerald-600'}>{parseFloat((p.currentStock || 0).toFixed(2))}</span></span>
+                            )}
                           </div>
                           <div className="flex gap-2 items-center">
                              {p.sellingPrice2 && <span className="text-[9px] text-purple-400 bg-purple-900/20 px-1 rounded opacity-0 group-hover:opacity-100">W: ₹{p.sellingPrice2}</span>}
@@ -1149,6 +1172,7 @@ export default function NewInvoicePage() {
                 {/* Inline Batch Dropdown directly below Item Name as soon as item is selected */}
                 {itemInput.productId && (() => {
                   const prod = products.find(p => p._id === itemInput.productId);
+                  if (isServiceItem(prod)) return null;
                   const avail = prod?.availableBatches || prod?.batches || [];
                   return (
                     <InlineBatchSelect

@@ -35,6 +35,7 @@ const PRODUCT_TYPES = [
   'Finished Good',
   'WIP Component',
   'Consumable',
+  'Service',
 ];
 
 export const emptyItemForm = {
@@ -407,7 +408,12 @@ export default function QuickAddItemModal({
       for (const f of numFields) {
         payload[f] = parseFloat(payload[f]) || 0;
       }
-      if (payload.openingStock < 0) {
+      if (payload.type === 'service' || String(payload.productType || '').toLowerCase() === 'service') {
+        payload.type = 'service';
+        payload.enableTracking = false;
+        payload.openingStock = 0;
+        payload.openingStockValue = 0;
+      } else if (payload.openingStock < 0) {
         toast.error('Opening stock cannot be negative');
         setSaving(false);
         return;
@@ -498,8 +504,24 @@ export default function QuickAddItemModal({
               <div className="space-y-5">
                 {/* 1. Product & Classification Details */}
                 <section className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-                  <h4 className="text-sm font-bold text-slate-900 pb-2.5 mb-3.5 border-b border-slate-200">
-                    Product &amp; Classification Details
+                  <h4 className="text-sm font-bold text-slate-900 pb-2.5 mb-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+                    <span>Product &amp; Classification Details</span>
+                    <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setForm((p: any) => ({ ...p, type: 'product' }))}
+                        className={`px-2.5 py-1 rounded-md transition ${form.type !== 'service' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                      >
+                        Product
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setForm((p: any) => ({ ...p, type: 'service', enableTracking: false, openingStock: 0, openingStockValue: 0 }))}
+                        className={`px-2.5 py-1 rounded-md transition ${form.type === 'service' ? 'bg-violet-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                      >
+                        Service
+                      </button>
+                    </div>
                   </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <Select
@@ -513,6 +535,11 @@ export default function QuickAddItemModal({
                           nf.brand = '';
                           nf.group = '';
                           nf.subGroup = '';
+                        }
+                        if (['service', 'services'].includes(String(nf.category || '').trim().toLowerCase())) {
+                          nf.type = 'service';
+                          nf.enableTracking = false;
+                          nf.openingStock = 0;
                         }
                         setForm(nf);
                       }}
@@ -893,7 +920,15 @@ export default function QuickAddItemModal({
                       keyName="productType"
                       options={PRODUCT_TYPES}
                       form={form}
-                      setForm={setForm}
+                      setForm={(nf: any) => {
+                        if (String(nf.productType || '').toLowerCase() === 'service') {
+                          nf.type = 'service';
+                          nf.enableTracking = false;
+                          nf.openingStock = 0;
+                          nf.openingStockValue = 0;
+                        }
+                        setForm(nf);
+                      }}
                     />
                     <Input
                       label="Location / Rack"

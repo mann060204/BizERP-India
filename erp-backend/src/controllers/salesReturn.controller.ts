@@ -15,6 +15,7 @@ import {
   diffUnchangedStockItems,
   generateAutoBatchCode,
   isNegativeStockAllowed,
+  isServiceProduct,
   runWithTransactionFallback,
 } from '../utils/inventorySafety';
 
@@ -113,7 +114,7 @@ export const createSalesReturn = async (req: AuthRequest, res: Response): Promis
         const prodQ = Product.findOne({ _id: item.productId, businessId });
         if (session) prodQ.session(session);
         const prod: any = await prodQ.lean();
-        if (!prod) continue;
+        if (!prod || isServiceProduct(prod)) continue;
 
         await atomicAdjustProductStock({ businessId, productId: item.productId, delta: qty, allowNegative: true, session });
 
@@ -279,6 +280,10 @@ export const updateSalesReturn = async (req: AuthRequest, res: Response): Promis
         if (!oldItem.productId) continue;
         const qty = Number(oldItem.quantity || 0);
         if (qty <= 0) continue;
+        const oldProdQ = Product.findOne({ _id: oldItem.productId, businessId });
+        if (session) oldProdQ.session(session);
+        const oldProd: any = await oldProdQ.lean();
+        if (!oldProd || isServiceProduct(oldProd)) continue;
         const pKey = String(oldItem.productId);
         const isNetIncreaseOrSame = (nextByProd.get(pKey) || 0) >= (prevByProd.get(pKey) || 0) - 0.0001;
         await atomicAdjustProductStock({ businessId, productId: oldItem.productId, delta: -qty, allowNegative: allowNegative || isNetIncreaseOrSame, session });
@@ -301,7 +306,7 @@ export const updateSalesReturn = async (req: AuthRequest, res: Response): Promis
         const prodQ = Product.findOne({ _id: item.productId, businessId });
         if (session) prodQ.session(session);
         const prod: any = await prodQ.lean();
-        if (!prod) continue;
+        if (!prod || isServiceProduct(prod)) continue;
 
         await atomicAdjustProductStock({ businessId, productId: item.productId, delta: qty, allowNegative: true, session });
 

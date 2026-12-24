@@ -17,6 +17,7 @@ import {
   diffUnchangedStockItems,
   generateAutoBatchCode,
   isNegativeStockAllowed,
+  isServiceProduct,
   runWithTransactionFallback,
 } from '../utils/inventorySafety';
 
@@ -56,7 +57,7 @@ async function syncPurchaseBatches(params: {
     const prodQ = Product.findOne({ _id: li.productId, businessId });
     if (session) prodQ.session(session);
     const prod: any = await prodQ.lean();
-    if (!prod || !prod.enableTracking) continue;
+    if (!prod || isServiceProduct(prod) || !prod.enableTracking) continue;
     if (!coveredProducts.has(String(li.productId))) {
       const explicitBatch = String(li.batchNo || '').trim();
       const autoNo = (explicitBatch && explicitBatch !== '-')
@@ -89,6 +90,7 @@ async function syncPurchaseBatches(params: {
     const prodQ = Product.findOne({ _id: batch.productId, businessId });
     if (session) prodQ.session(session);
     const prod: any = await prodQ.lean();
+    if (isServiceProduct(prod)) continue;
     let cleanBatchNo = String(batch.batchNo || '').trim();
     if (!cleanBatchNo || cleanBatchNo === '-') {
       if (prod?.enableTracking) {
@@ -317,6 +319,10 @@ export const createPurchase = async (req: AuthRequest, res: Response): Promise<v
       for (const item of totals.lineItems as any[]) {
         const stockQty = getEffectiveStockQty(item);
         if (item.productId && stockQty > 0) {
+          const pq = Product.findOne({ _id: item.productId, businessId }).select('type productType category enableTracking');
+          if (session) pq.session(session);
+          const pDoc: any = await pq.lean();
+          if (pDoc && isServiceProduct(pDoc)) continue;
           await atomicAdjustProductStock({ businessId, productId: item.productId, delta: stockQty, allowNegative: true, session });
         }
       }
@@ -503,6 +509,10 @@ export const updatePurchase = async (req: AuthRequest, res: Response): Promise<v
           for (const item of existingPurchase.lineItems as any[]) {
             const oldStockQty = getEffectiveStockQty(item);
             if (item.productId && oldStockQty > 0) {
+              const pq = Product.findOne({ _id: item.productId, businessId }).select('type productType category enableTracking');
+              if (session) pq.session(session);
+              const pDoc: any = await pq.lean();
+              if (pDoc && isServiceProduct(pDoc)) continue;
               await atomicAdjustProductStock({
                 businessId,
                 productId: item.productId,
@@ -561,6 +571,10 @@ export const updatePurchase = async (req: AuthRequest, res: Response): Promise<v
         for (const item of totals.lineItems as any[]) {
           const newStockQty = getEffectiveStockQty(item);
           if (item.productId && newStockQty > 0) {
+            const pq = Product.findOne({ _id: item.productId, businessId }).select('type productType category enableTracking');
+            if (session) pq.session(session);
+            const pDoc: any = await pq.lean();
+            if (pDoc && isServiceProduct(pDoc)) continue;
             await atomicAdjustProductStock({
               businessId,
               productId: item.productId,

@@ -5,6 +5,17 @@ import Product from '../models/Product.model';
 
 export const MIN_POSITIVE_STOCK = 0.0001;
 
+export function isServiceProduct(prod: any): boolean {
+  if (!prod) return false;
+  const itemType = String(prod.type || '').trim().toLowerCase();
+  if (itemType === 'service') return true;
+  const prodType = String(prod.productType || '').trim().toLowerCase();
+  if (prodType === 'service') return true;
+  const cat = String(prod.category || '').trim().toLowerCase();
+  if ((cat === 'service' || cat === 'services') && !prod.enableTracking) return true;
+  return false;
+}
+
 export const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 export const round3 = (n: number) => Math.round((Number(n) || 0) * 1000) / 1000;
 

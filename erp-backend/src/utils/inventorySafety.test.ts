@@ -2,6 +2,7 @@ import {
   InventoryValidationError,
   diffUnchangedStockItems,
   formatInsufficientBatchError,
+  isServiceProduct,
   normalizeStockQty,
   round2,
   round3,
@@ -92,5 +93,14 @@ describe('inventorySafety helpers', () => {
     expect(diff2.changedOldItems[0].productId).toBe('p1');
     expect(diff2.changedNewItems).toHaveLength(1);
     expect(diff2.changedNewItems[0].productId).toBe('p1');
+  });
+
+  it('identifies service items across type, productType, and untracked Service category', () => {
+    expect(isServiceProduct({ type: 'service', name: 'Installation' })).toBe(true);
+    expect(isServiceProduct({ type: 'product', productType: 'Service', name: 'Stitching' })).toBe(true);
+    expect(isServiceProduct({ type: 'product', category: 'Services', enableTracking: false })).toBe(true);
+    expect(isServiceProduct({ type: 'product', category: 'Services', enableTracking: true })).toBe(false);
+    expect(isServiceProduct({ type: 'product', productType: 'Fabric', category: 'Curtains' })).toBe(false);
+    expect(isServiceProduct(null)).toBe(false);
   });
 });
