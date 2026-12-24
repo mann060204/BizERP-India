@@ -222,5 +222,77 @@ describe('ledgerDueReconciliation', () => {
       expect(reconciled[0].dueMetrics.daysLeft).toBe(0);
       expect(reconciled[0].dueMetrics.dueLabel).toBe('Due Today');
     });
+
+    it('excludes sub-rupee round-off paisa residuals (< ₹1.00) from overdue alerts and pending dues', () => {
+      const suppliers = [
+        { _id: 's1', name: 'Reliable Drapes', openingBalance: 0, balanceType: 'Credit', currentBalance: -0.37 },
+        { _id: 's2', name: 'Ashmita Enterprise', openingBalance: 0, balanceType: 'Credit', currentBalance: -0.6 },
+        { _id: 's3', name: 'Snf Shee Nidhi', openingBalance: 0, balanceType: 'Credit', currentBalance: -1425 },
+      ];
+      const ledgers = [
+        { _id: 'l1', supplierId: 's1', debit: 0, credit: 10000.37, referenceType: 'Purchase', referenceId: 'b1' },
+        { _id: 'l2', supplierId: 's1', debit: 10000, credit: 0, referenceType: 'Payment', referenceId: 'b1' },
+        { _id: 'l3', supplierId: 's2', debit: 0, credit: 5000.6, referenceType: 'Purchase', referenceId: 'b2' },
+        { _id: 'l4', supplierId: 's2', debit: 5000, credit: 0, referenceType: 'Payment', referenceId: 'b2' },
+        { _id: 'l5', supplierId: 's3', debit: 0, credit: 1425, referenceType: 'Purchase', referenceId: 'b3' },
+      ];
+      const docsByParty = new Map([
+        ['s1', [{ _id: 'b1', docNumber: 'SAP/02416', settledAmount: 10000 }]],
+        ['s2', [{ _id: 'b2', docNumber: '306', settledAmount: 5000 }]],
+        ['s3', [{ _id: 'b3', docNumber: '221226', settledAmount: 0 }]],
+      ]);
+
+      const { partyMap } = computePartyLedgerBalances(suppliers, ledgers, docsByParty, 'supplier');
+      expect(partyMap.get('s1')?.netDue).toBe(0);
+      expect(partyMap.get('s2')?.netDue).toBe(0);
+      expect(partyMap.get('s3')?.netDue).toBe(1425);
+
+      const reconciled = reconcileDocsAgainstLedger({
+        docs: [
+          {
+            _id: 'b1',
+            partyId: 's1',
+            docNumber: 'SAP/02416',
+            docDate: new Date('2026-09-21T00:00:00.000Z'),
+            dueDate: new Date('2026-09-30T00:00:00.000Z'),
+            grandTotal: 10000.37,
+            settledAmount: 10000,
+            rawBalance: 0.37,
+            status: 'partial',
+            raw: { _id: 'b1', billNumber: 'SAP/02416' },
+          },
+          {
+            _id: 'b2',
+            partyId: 's2',
+            docNumber: '306',
+            docDate: new Date('2026-05-04T00:00:00.000Z'),
+            dueDate: new Date('2026-05-04T00:00:00.000Z'),
+            grandTotal: 5000.6,
+            settledAmount: 5000,
+            rawBalance: 0.6,
+            status: 'partial',
+            raw: { _id: 'b2', billNumber: '306' },
+          },
+          {
+            _id: 'b3',
+            partyId: 's3',
+            docNumber: '221226',
+            docDate: new Date('2026-12-23T00:00:00.000Z'),
+            dueDate: new Date('2026-12-23T00:00:00.000Z'),
+            grandTotal: 1425,
+            settledAmount: 0,
+            rawBalance: 1425,
+            status: 'received',
+            raw: { _id: 'b3', billNumber: '221226' },
+          },
+        ],
+        partyLedgerMap: partyMap,
+        referenceNow: refNow,
+      });
+
+      expect(reconciled).toHaveLength(1);
+      expect(reconciled[0].doc.billNumber).toBe('221226');
+      expect(reconciled[0].balance).toBe(1425);
+    });
   });
 });

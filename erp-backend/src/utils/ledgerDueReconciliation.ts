@@ -7,7 +7,8 @@ import PurchaseBill from '../models/PurchaseBill.model';
 import { findDuplicatePartyPaymentLedgerIds, PartyLedgerEntryLike } from './ledgerHelpers';
 
 const round2 = (n: number): number => Math.round((Number(n) || 0) * 100) / 100;
-const DUST_THRESHOLD = 0.05;
+// Treat sub-rupee round-off paisa residuals (< ₹1.00) as settled so bills like ₹0.37 never display as "₹0 Overdue"
+const DUST_THRESHOLD = 0.99;
 
 const istDateFormatter = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Kolkata',

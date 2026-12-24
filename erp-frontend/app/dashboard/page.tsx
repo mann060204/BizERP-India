@@ -46,8 +46,14 @@ const fmt = (n: number) => {
   return `${sign}₹${abs.toFixed(0)}`;
 };
 
-const fmtFull = (n: number) =>
-  `₹${(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+const fmtFull = (n: number) => {
+  const val = Number(n || 0);
+  const hasPaise = Math.abs(val - Math.round(val)) >= 0.01;
+  return `₹${val.toLocaleString('en-IN', {
+    minimumFractionDigits: hasPaise ? 2 : 0,
+    maximumFractionDigits: 2,
+  })}`;
+};
 
 const fmtIstDate = (d: any) => {
   if (!d) return '—';
