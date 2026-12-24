@@ -1016,14 +1016,23 @@ export default function NewPurchasePage() {
                 </div>
 
                 {lastPrices.length > 0 && (
-                  <div className="mt-2 w-full p-2 bg-yellow-50 border border-yellow-100 rounded text-[10px] text-yellow-800">
-                    <p className="font-bold mb-1 border-b border-yellow-200 pb-1">Last Purchases</p>
-                    {lastPrices.slice(0,3).map((lp, idx) => (
-                      <div key={idx} className="flex justify-between border-b border-yellow-200/50 last:border-0 py-0.5">
-                        <span>{new Date(lp.date).toLocaleDateString('en-GB')}</span>
-                        <span className="font-medium text-xs">₹{lp.rate}</span>
-                      </div>
-                    ))}
+                  <div className="mt-2 w-full p-2.5 sm:p-3 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-100 shadow-sm">
+                    <p className="font-bold text-[11px] uppercase tracking-wider text-slate-200 mb-1.5 border-b border-slate-700 pb-1 flex items-center justify-between gap-2">
+                      <span>Last Purchase Price</span>
+                      <span className="text-[10px] font-medium text-slate-400">Latest {Math.min(3, lastPrices.length)}</span>
+                    </p>
+                    <div className="space-y-1">
+                      {lastPrices.slice(0, 3).map((lp, idx) => (
+                        <div key={idx} className="flex items-center justify-between gap-2 border-b border-slate-800 last:border-0 py-1">
+                          <span className="text-slate-300 font-medium tabular-nums">
+                            {new Date(lp.date).toLocaleDateString('en-GB')}
+                          </span>
+                          <span className="font-bold text-sm text-emerald-300 tabular-nums">
+                            ₹{Number(lp.rate || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
                 <div className="mt-2">
@@ -1042,7 +1051,7 @@ export default function NewPurchasePage() {
              </div>
 
              {/* Column 2 & 3: Payment Details & Remarks */}
-             <div className="erp-footer-box space-y-2 col-span-2 flex flex-col">
+             <div className="erp-footer-box space-y-2 col-span-1 md:col-span-2 flex flex-col">
                 <div className="bg-[#F1F5F9] p-1 text-[10px] font-bold text-center border border-slate-200">PAYMENT DETAILS & REMARKS</div>
                 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1">
@@ -1059,7 +1068,7 @@ export default function NewPurchasePage() {
                     )}
                     <div className="relative">
                       <span className="absolute left-1 top-1 text-[10px] text-slate-600">₹</span>
-                      <input type="number" value={amountPaid === 0 ? '' : amountPaid} onChange={e => setAmountPaid(parseFloat(e.target.value) || 0)} className="erp-input w-full pl-3 text-xs p-1 h-7 text-emerald-400 font-bold" placeholder="Amount Paid" />
+                      <input type="number" value={amountPaid === 0 ? '' : amountPaid} onChange={e => setAmountPaid(parseFloat(e.target.value) || 0)} className="erp-input w-full pl-3 text-xs p-1 h-7 text-emerald-700 font-bold" placeholder="Amount Paid" />
                     </div>
                     <div className="flex gap-1">
                       <input type="date" value={paymentDate} onChange={e => setPaymentDate(e.target.value)} className="erp-input w-full text-xs p-1 h-7" title="Payment Date" />

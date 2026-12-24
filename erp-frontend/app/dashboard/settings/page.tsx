@@ -57,6 +57,16 @@ const THEME_CONFIG = [
     badge: 'OFFICIAL v3',
   },
   {
+    key: 'newyear-gold',
+    label: 'New Year Midnight Gold 🥂',
+    desc: 'Midnight navy sidebar · Burnished Gold & Emerald contrast',
+    sidebar: '#0D1321',
+    active: '#B45309',
+    accent: '#0F766E',
+    bg: '#FAF8F5',
+    badge: 'NEW YEAR',
+  },
+  {
     key: 'summer',
     label: 'Summer 2026 ☀️',
     desc: 'Charcoal sidebar · Terracotta accent',
@@ -1496,7 +1506,7 @@ export default function SettingsPage() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {THEME_CONFIG.map((theme) => (
                   <button
                     key={theme.key}

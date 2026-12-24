@@ -49,6 +49,13 @@ const fmt = (n: number) => {
 const fmtFull = (n: number) =>
   `₹${(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 
+const fmtIstDate = (d: any) => {
+  if (!d) return '—';
+  const parsed = new Date(d);
+  if (isNaN(parsed.getTime())) return '—';
+  return parsed.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' });
+};
+
 // ── Compact Date Filter ─────────────────────────────────────────────────────
 function MiniFilter({ onChange, defaultPeriod = 'month' }: { onChange: (p: any) => void; defaultPeriod?: string }) {
   const [active, setActive] = useState(defaultPeriod);
@@ -244,11 +251,37 @@ export default function DashboardPage() {
     });
   }, []);
 
+  const loadKpiStats = useCallback(() => {
+    setKpiLoading(true);
+    Promise.all([
+      invoicesApi.summary({ period: kpiPeriod }).catch(() => ({ data: {} })),
+      purchasesApi.summary({ period: kpiPeriod }).catch(() => ({ data: {} })),
+      inventoryApi.list({ lowStock: 'true', limit: 1 }).catch(() => ({ data: {} })),
+      expensesApi.summary({ period: kpiPeriod }).catch(() => ({ data: {} })),
+    ]).then(([inv, pur, inven, exp]) => {
+      setStats({
+        sales: inv.data.monthSales || 0,
+        todaySales: inv.data.todaySales || 0,
+        received: inv.data.totalReceived || 0,
+        salesOutstanding: inv.data.outstanding || inv.data.totalOutstanding || 0,
+        purchases: pur.data.monthPurchases || 0,
+        paid: pur.data.totalPaid || 0,
+        lowStock: inven.data.lowStockCount || 0,
+        expenses: exp.data.monthTotal || 0,
+      });
+    }).finally(() => setKpiLoading(false));
+  }, [kpiPeriod]);
+
+  const refreshDashboardDues = useCallback(() => {
+    loadPendingAndDue();
+    loadKpiStats();
+  }, [loadPendingAndDue, loadKpiStats]);
+
   useEffect(() => {
-    const onRefresh = () => loadPendingAndDue();
+    const onRefresh = () => refreshDashboardDues();
     window.addEventListener('erp:refresh-due-alerts', onRefresh);
     return () => window.removeEventListener('erp:refresh-due-alerts', onRefresh);
-  }, [loadPendingAndDue]);
+  }, [refreshDashboardDues]);
 
   // Today's Activity — auto-refresh state
   const [todayActivity, setTodayActivity] = useState<any>(null);
@@ -304,25 +337,8 @@ export default function DashboardPage() {
   }, [loadPendingAndDue]);
 
   useEffect(() => {
-    setKpiLoading(true);
-    Promise.all([
-      invoicesApi.summary({ period: kpiPeriod }).catch(() => ({ data: {} })),
-      purchasesApi.summary({ period: kpiPeriod }).catch(() => ({ data: {} })),
-      inventoryApi.list({ lowStock: 'true', limit: 1 }).catch(() => ({ data: {} })),
-      expensesApi.summary({ period: kpiPeriod }).catch(() => ({ data: {} })),
-    ]).then(([inv, pur, inven, exp]) => {
-      setStats({
-        sales: inv.data.monthSales || 0,
-        todaySales: inv.data.todaySales || 0,
-        received: inv.data.totalReceived || 0,
-        salesOutstanding: inv.data.outstanding || inv.data.totalOutstanding || 0,
-        purchases: pur.data.monthPurchases || 0,
-        paid: pur.data.totalPaid || 0,
-        lowStock: inven.data.lowStockCount || 0,
-        expenses: exp.data.monthTotal || 0,
-      });
-    }).finally(() => setKpiLoading(false));
-  }, [kpiPeriod]);
+    loadKpiStats();
+  }, [loadKpiStats]);
 
   const fetchAll = useCallback((params: any) => {
     setTrendLoading(true); setInventoryLoading(true); setTopProfitLoading(true);
@@ -538,8 +554,8 @@ export default function DashboardPage() {
                                     {billNo}
                                   </Link>
                                 </td>
-                                <td className="py-2 px-3 text-slate-500">{billDt ? new Date(billDt).toLocaleDateString('en-IN') : '—'}</td>
-                                <td className="py-2 px-3 text-slate-600">{new Date(item.dueDate).toLocaleDateString('en-IN')}</td>
+                                <td className="py-2 px-3 text-slate-500">{fmtIstDate(billDt)}</td>
+                                <td className="py-2 px-3 text-slate-600">{fmtIstDate(item.dueDate)}</td>
                                 <td className="py-2 px-3 text-center">
                                   <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${item.daysLeft < 0 ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}>
                                     {item.dueLabel}
@@ -825,6 +841,7 @@ export default function DashboardPage() {
                           <tr className="border-b border-slate-100">
                             <th className="text-left py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">#</th>
                             <th className="text-left py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Customer</th>
+                            <th className="text-center py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Due / Days Left</th>
                             <th className="text-right py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Pending</th>
                           </tr>
                         </thead>
@@ -837,13 +854,33 @@ export default function DashboardPage() {
                                   {c.name}
                                 </Link>
                               </td>
+                              <td className="py-1.5 px-2 text-center">
+                                {c.earliestDueDate ? (
+                                  <div className="flex flex-col items-center gap-0.5">
+                                    <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                      c.daysLeft < 0
+                                        ? 'bg-red-100 text-red-700 border border-red-200'
+                                        : c.daysLeft === 0
+                                          ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    }`}>
+                                      {c.dueLabel}
+                                    </span>
+                                    <span className="text-[10px] text-slate-400">{fmtIstDate(c.earliestDueDate)}</span>
+                                  </div>
+                                ) : (
+                                  <span className="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                                    {c.dueLabel || 'Ledger Balance'}
+                                  </span>
+                                )}
+                              </td>
                               <td className={`py-1.5 px-2 text-right font-bold ${formatAccountingBalance(c.currentBalance, 'customer').colorClass}`}>{formatAccountingBalance(c.currentBalance, 'customer').text}</td>
                             </tr>
                           ))}
                         </tbody>
                         <tfoot className="sticky bottom-0 bg-white">
                           <tr className="border-t-2 border-slate-200">
-                            <td colSpan={2} className="py-2 px-2 text-[11px] font-bold text-slate-700 uppercase tracking-wider">Total Pending</td>
+                            <td colSpan={3} className="py-2 px-2 text-[11px] font-bold text-slate-700 uppercase tracking-wider">Total Pending ({pendingCustomers.length})</td>
                             <td className={`py-2 px-2 text-right font-bold ${formatAccountingBalance(pendingCustomers.reduce((s, c) => s + c.currentBalance, 0), 'customer').colorClass}`}>
                               {formatAccountingBalance(pendingCustomers.reduce((s, c) => s + c.currentBalance, 0), 'customer').text}
                             </td>
@@ -867,6 +904,7 @@ export default function DashboardPage() {
                           <tr className="border-b border-slate-100">
                             <th className="text-left py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">#</th>
                             <th className="text-left py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Supplier</th>
+                            <th className="text-center py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Due / Days Left</th>
                             <th className="text-right py-2 px-2 text-[11px] text-slate-500 font-bold uppercase tracking-wider">Pending</th>
                           </tr>
                         </thead>
@@ -879,13 +917,33 @@ export default function DashboardPage() {
                                   {s.name}
                                 </Link>
                               </td>
+                              <td className="py-1.5 px-2 text-center">
+                                {s.earliestDueDate ? (
+                                  <div className="flex flex-col items-center gap-0.5">
+                                    <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                      s.daysLeft < 0
+                                        ? 'bg-red-100 text-red-700 border border-red-200'
+                                        : s.daysLeft === 0
+                                          ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    }`}>
+                                      {s.dueLabel}
+                                    </span>
+                                    <span className="text-[10px] text-slate-400">{fmtIstDate(s.earliestDueDate)}</span>
+                                  </div>
+                                ) : (
+                                  <span className="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                                    {s.dueLabel || 'Ledger Balance'}
+                                  </span>
+                                )}
+                              </td>
                               <td className={`py-1.5 px-2 text-right font-bold ${formatAccountingBalance(s.currentBalance, 'supplier').colorClass}`}>{formatAccountingBalance(s.currentBalance, 'supplier').text}</td>
                             </tr>
                           ))}
                         </tbody>
                         <tfoot className="sticky bottom-0 bg-white">
                           <tr className="border-t-2 border-slate-200">
-                            <td colSpan={2} className="py-2 px-2 text-[11px] font-bold text-slate-700 uppercase tracking-wider">Total Pending</td>
+                            <td colSpan={3} className="py-2 px-2 text-[11px] font-bold text-slate-700 uppercase tracking-wider">Total Pending ({pendingSuppliers.length})</td>
                             <td className={`py-2 px-2 text-right font-bold ${formatAccountingBalance(pendingSuppliers.reduce((sum, s) => sum + s.currentBalance, 0), 'supplier').colorClass}`}>
                               {formatAccountingBalance(pendingSuppliers.reduce((sum, s) => sum + s.currentBalance, 0), 'supplier').text}
                             </td>
@@ -902,24 +960,48 @@ export default function DashboardPage() {
                 title="Customer Payment Due Dates & Days Left"
                 icon={<Clock className="w-5 h-5 text-indigo-500" />}
                 filter={
-                  <button
-                    type="button"
-                    onClick={() => setMinCustomerDue((m) => !m)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-600 hover:text-slate-900 transition"
-                    title={minCustomerDue ? 'Expand table' : 'Minimize table'}
-                  >
-                    {minCustomerDue ? (
-                      <>
-                        <ChevronDown className="w-3.5 h-3.5" />
-                        <span>Expand ({allPendingInvoices.length})</span>
-                      </>
-                    ) : (
-                      <>
-                        <ChevronUp className="w-3.5 h-3.5" />
-                        <span>Minimize</span>
-                      </>
+                  <div className="flex items-center gap-2 flex-wrap justify-end">
+                    {customerDueSummary && (
+                      <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-bold">
+                        {customerDueSummary.overdueCount > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-200">
+                            Overdue: {renderAmount(customerDueSummary.overdueAmount)}
+                          </span>
+                        )}
+                        {customerDueSummary.dueTodayCount > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                            Today: {renderAmount(customerDueSummary.dueTodayAmount)}
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          Bills Due: {renderAmount(customerDueSummary.totalPendingAmount)}
+                        </span>
+                        {Math.abs((customerDueSummary.totalLedgerPending || 0) - (customerDueSummary.totalPendingAmount || 0)) > 1 && (
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200" title="Total net receivable across all customer ledgers (includes opening balances & unbilled adjustments)">
+                            Ledger Due: {renderAmount(customerDueSummary.totalLedgerPending)}
+                          </span>
+                        )}
+                      </div>
                     )}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setMinCustomerDue((m) => !m)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-600 hover:text-slate-900 transition"
+                      title={minCustomerDue ? 'Expand table' : 'Minimize table'}
+                    >
+                      {minCustomerDue ? (
+                        <>
+                          <ChevronDown className="w-3.5 h-3.5" />
+                          <span>Expand ({allPendingInvoices.length})</span>
+                        </>
+                      ) : (
+                        <>
+                          <ChevronUp className="w-3.5 h-3.5" />
+                          <span>Minimize</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 }
                 loading={minCustomerDue ? false : dueLoading}
               >
@@ -957,8 +1039,8 @@ export default function DashboardPage() {
                                 {inv.customerName}
                               </Link>
                             </td>
-                            <td className="py-2 px-2 text-slate-500">{inv.invoiceDate ? new Date(inv.invoiceDate).toLocaleDateString('en-IN') : '—'}</td>
-                            <td className="py-2 px-2 text-slate-600">{new Date(inv.dueDate).toLocaleDateString('en-IN')}</td>
+                            <td className="py-2 px-2 text-slate-500">{fmtIstDate(inv.invoiceDate)}</td>
+                            <td className="py-2 px-2 text-slate-600">{fmtIstDate(inv.dueDate)}</td>
                             <td className="py-2 px-2 text-center">
                               <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
                                 inv.daysLeft < 0
@@ -990,6 +1072,17 @@ export default function DashboardPage() {
                           </tr>
                         ))}
                       </tbody>
+                      <tfoot className="sticky bottom-0 bg-white">
+                        <tr className="border-t-2 border-slate-200">
+                          <td colSpan={5} className="py-2 px-2 text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                            Total Reconciled Bills Due ({allPendingInvoices.length})
+                          </td>
+                          <td className="py-2 px-2 text-right font-bold text-indigo-700">
+                            {renderAmount(allPendingInvoices.reduce((s, inv) => s + Number(inv.balance || 0), 0))}
+                          </td>
+                          <td />
+                        </tr>
+                      </tfoot>
                     </table>
                   </div>
                 ))}
@@ -1001,24 +1094,48 @@ export default function DashboardPage() {
                 title="Purchase Payment Due Dates & Days Left"
                 icon={<Clock className="w-5 h-5 text-rose-500" />}
                 filter={
-                  <button
-                    type="button"
-                    onClick={() => setMinPurchaseDue((m) => !m)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-600 hover:text-slate-900 transition"
-                    title={minPurchaseDue ? 'Expand table' : 'Minimize table'}
-                  >
-                    {minPurchaseDue ? (
-                      <>
-                        <ChevronDown className="w-3.5 h-3.5" />
-                        <span>Expand ({allPendingBills.length})</span>
-                      </>
-                    ) : (
-                      <>
-                        <ChevronUp className="w-3.5 h-3.5" />
-                        <span>Minimize</span>
-                      </>
+                  <div className="flex items-center gap-2 flex-wrap justify-end">
+                    {dueSummary && (
+                      <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-bold">
+                        {dueSummary.overdueCount > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-200">
+                            Overdue: {renderAmount(dueSummary.overdueAmount)}
+                          </span>
+                        )}
+                        {dueSummary.dueTodayCount > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                            Today: {renderAmount(dueSummary.dueTodayAmount)}
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                          Bills Due: {renderAmount(dueSummary.totalPendingAmount)}
+                        </span>
+                        {Math.abs((dueSummary.totalLedgerPending || 0) - (dueSummary.totalPendingAmount || 0)) > 1 && (
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200" title="Total net payable across all supplier ledgers (includes opening balances & unbilled adjustments)">
+                            Ledger Payable: {renderAmount(dueSummary.totalLedgerPending)}
+                          </span>
+                        )}
+                      </div>
                     )}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setMinPurchaseDue((m) => !m)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-600 hover:text-slate-900 transition"
+                      title={minPurchaseDue ? 'Expand table' : 'Minimize table'}
+                    >
+                      {minPurchaseDue ? (
+                        <>
+                          <ChevronDown className="w-3.5 h-3.5" />
+                          <span>Expand ({allPendingBills.length})</span>
+                        </>
+                      ) : (
+                        <>
+                          <ChevronUp className="w-3.5 h-3.5" />
+                          <span>Minimize</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 }
                 loading={minPurchaseDue ? false : dueLoading}
               >
@@ -1056,8 +1173,8 @@ export default function DashboardPage() {
                                 {b.supplierName}
                               </Link>
                             </td>
-                            <td className="py-2 px-2 text-slate-500">{b.billDate ? new Date(b.billDate).toLocaleDateString('en-IN') : '—'}</td>
-                            <td className="py-2 px-2 text-slate-600">{new Date(b.dueDate).toLocaleDateString('en-IN')}</td>
+                            <td className="py-2 px-2 text-slate-500">{fmtIstDate(b.billDate)}</td>
+                            <td className="py-2 px-2 text-slate-600">{fmtIstDate(b.dueDate)}</td>
                             <td className="py-2 px-2 text-center">
                               <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
                                 b.daysLeft < 0
@@ -1089,6 +1206,17 @@ export default function DashboardPage() {
                           </tr>
                         ))}
                       </tbody>
+                      <tfoot className="sticky bottom-0 bg-white">
+                        <tr className="border-t-2 border-slate-200">
+                          <td colSpan={5} className="py-2 px-2 text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                            Total Reconciled Bills Due ({allPendingBills.length})
+                          </td>
+                          <td className="py-2 px-2 text-right font-bold text-rose-700">
+                            {renderAmount(allPendingBills.reduce((s, b) => s + Number(b.balance || 0), 0))}
+                          </td>
+                          <td />
+                        </tr>
+                      </tfoot>
                     </table>
                   </div>
                 ))}
@@ -1240,7 +1368,7 @@ export default function DashboardPage() {
           mode={paymentModalMode}
           initialEntity={payBillTarget?.customer || payBillTarget?.supplier}
           initialBill={payBillTarget}
-          onSuccess={loadPendingAndDue}
+          onSuccess={refreshDashboardDues}
           onClose={() => { setPaymentModalMode(null); setPayBillTarget(null); }}
         />
       )}

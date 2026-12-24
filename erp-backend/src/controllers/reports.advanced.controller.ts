@@ -8,6 +8,7 @@ import PurchaseBill from '../models/PurchaseBill.model';
 import Product from '../models/Product.model';
 import Expense from '../models/Expense.model';
 import { getDashboardDateRange } from './reports.controller';
+import { fetchReconciledCustomerDues, fetchReconciledSupplierDues } from '../utils/ledgerDueReconciliation';
 
 // --- COST CALCULATION HELPERS ---
 const getProductCostMap = async (businessId: mongoose.Types.ObjectId) => {
@@ -311,126 +312,76 @@ export const getCashFlowStatement = async (req: AuthRequest, res: Response) => {
 
 export const getOutstandingReceivables = async (req: AuthRequest, res: Response) => {
   try {
-    const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
-    
-    const invoices = await Invoice.find({ businessId, balance: { $gt: 0 }, status: { $nin: ['cancelled', 'draft'] } })
-      .populate('customerId', 'name mobile')
-      .lean();
+    const reconciled = await fetchReconciledCustomerDues(req.user!.businessId);
+    const totalReceivables = reconciled.summary.totalPendingAmount;
+    const overdueAmount = reconciled.summary.overdueAmount;
+    const dueTodayReceivables = reconciled.summary.dueTodayAmount;
 
-    let totalReceivables = 0;
-    let overdueAmount = 0;
-    let dueTodayReceivables = 0;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const data = invoices.map((inv: any) => {
-      totalReceivables += inv.balance;
-      const dueDate = inv.dueDate || inv.invoiceDate;
-      const dueMid = new Date(dueDate);
-      dueMid.setHours(0, 0, 0, 0);
-      const daysLeft = Math.round((dueMid.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-      const overdueDays = Math.max(0, -daysLeft);
-
-      if (daysLeft < 0) overdueAmount += inv.balance;
-      else if (daysLeft === 0) dueTodayReceivables += inv.balance;
-
-      const dueStatusLabel =
-        daysLeft < 0
-          ? `Overdue by ${Math.abs(daysLeft)} day${Math.abs(daysLeft) === 1 ? '' : 's'}`
-          : daysLeft === 0
-            ? 'Due Today'
-            : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`;
-
-      return {
-        _id: inv._id,
-        invoiceId: inv._id,
-        customerId: inv.customerId?._id || inv.customerId || null,
-        customer: inv.customerId?.name || inv.customerSnapshot?.name || 'Cash',
-        invoice: inv.invoiceNumber,
-        invoiceDate: inv.invoiceDate,
-        dueDate,
-        outstandingAmount: inv.balance,
-        agingDays: overdueDays,
-        daysLeft,
-        dueStatusLabel,
-      };
-    }).sort((a, b) => a.daysLeft - b.daysLeft || b.outstandingAmount - a.outstandingAmount);
+    const data = reconciled.allPendingBills.map((inv: any) => ({
+      _id: inv._id,
+      invoiceId: inv._id,
+      customerId: inv.customerId,
+      customer: inv.customerName,
+      invoice: inv.invoiceNumber,
+      invoiceDate: inv.invoiceDate,
+      dueDate: inv.dueDate,
+      outstandingAmount: inv.balance,
+      agingDays: inv.agingDays,
+      daysLeft: inv.daysLeft,
+      dueStatusLabel: inv.dueLabel,
+    }));
 
     res.status(200).json({
       success: true,
       data: {
         summary: {
           totalReceivables,
+          totalLedgerPending: reconciled.summary.totalLedgerPending,
           dueTodayReceivables,
           overdueAmount,
-          currentReceivables: totalReceivables - overdueAmount,
-          collectionEfficiency: totalReceivables > 0 ? ((totalReceivables - overdueAmount) / totalReceivables) * 100 : 100
+          currentReceivables: Math.max(0, totalReceivables - overdueAmount),
+          collectionEfficiency: totalReceivables > 0 ? ((totalReceivables - overdueAmount) / totalReceivables) * 100 : 100,
         },
-        data
-      }
+        data,
+      },
     });
   } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
 };
 
 export const getOutstandingPayables = async (req: AuthRequest, res: Response) => {
   try {
-    const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
-    
-    const bills = await PurchaseBill.find({ businessId, balance: { $gt: 0 }, status: { $nin: ['cancelled', 'draft'] } })
-      .populate('supplierId', 'name mobile')
-      .lean();
+    const reconciled = await fetchReconciledSupplierDues(req.user!.businessId);
+    const totalPayables = reconciled.summary.totalPendingAmount;
+    const overduePayables = reconciled.summary.overdueAmount;
+    const dueTodayPayables = reconciled.summary.dueTodayAmount;
 
-    let totalPayables = 0;
-    let overduePayables = 0;
-    let dueTodayPayables = 0;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const data = bills.map((bill: any) => {
-      totalPayables += bill.balance;
-      const dueDate = bill.dueDate || bill.billDate;
-      const dueMid = new Date(dueDate);
-      dueMid.setHours(0, 0, 0, 0);
-      const daysLeft = Math.round((dueMid.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-      const overdueDays = Math.max(0, -daysLeft);
-
-      if (daysLeft < 0) overduePayables += bill.balance;
-      else if (daysLeft === 0) dueTodayPayables += bill.balance;
-
-      const dueStatusLabel =
-        daysLeft < 0
-          ? `Overdue by ${Math.abs(daysLeft)} day${Math.abs(daysLeft) === 1 ? '' : 's'}`
-          : daysLeft === 0
-            ? 'Due Today'
-            : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`;
-
-      return {
-        _id: bill._id,
-        purchaseId: bill._id,
-        supplierId: bill.supplierId?._id || bill.supplierId || null,
-        supplier: bill.supplierId?.name || bill.supplierSnapshot?.name || 'Cash',
-        billNumber: bill.billNumber,
-        billDate: bill.billDate,
-        dueDate,
-        outstandingAmount: bill.balance,
-        agingDays: overdueDays,
-        daysLeft,
-        dueStatusLabel,
-      };
-    }).sort((a, b) => a.daysLeft - b.daysLeft || b.outstandingAmount - a.outstandingAmount);
+    const data = reconciled.allPendingBills.map((bill: any) => ({
+      _id: bill._id,
+      purchaseId: bill._id,
+      supplierId: bill.supplierId,
+      supplier: bill.supplierName,
+      billNumber: bill.billNumber,
+      billDate: bill.billDate,
+      dueDate: bill.dueDate,
+      outstandingAmount: bill.balance,
+      agingDays: bill.agingDays,
+      daysLeft: bill.daysLeft,
+      dueStatusLabel: bill.dueLabel,
+    }));
 
     res.status(200).json({
       success: true,
       data: {
         summary: {
           totalPayables,
+          totalLedgerPending: reconciled.summary.totalLedgerPending,
           overduePayables,
           dueTodayPayables,
-          currentPayables: totalPayables - overduePayables,
-          averagePaymentDays: data.length ? data.reduce((acc, b) => acc + b.agingDays, 0) / data.length : 0
+          currentPayables: Math.max(0, totalPayables - overduePayables),
+          averagePaymentDays: data.length ? data.reduce((acc, b) => acc + b.agingDays, 0) / data.length : 0,
         },
-        data
-      }
+        data,
+      },
     });
   } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
 };
