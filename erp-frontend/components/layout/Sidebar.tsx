@@ -24,8 +24,9 @@ import SidebarReminderBadge from './SidebarReminderBadge';
 import { useAppDispatch, useAppSelector } from '../../hooks/useRedux';
 import { logout } from '../../store/slices/authSlice';
 import { useEstimationDrawer } from '../estimation/EstimationContext';
+import { APP_VERSION } from '../../lib/version';
 
-const VERSION = 'v 4.0.1';
+const VERSION = `v ${APP_VERSION}`;
 
 const NAV_ITEMS = [
   { label: 'Dashboard',   href: '/dashboard',           icon: LayoutDashboard },
@@ -422,7 +423,7 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
           </div>
         ) : (
           <div className="text-center">
-            <span className="text-[9px] font-bold" style={{ color: 'var(--sidebar-text)', opacity: 0.6 }}>v4.0.1</span>
+            <span className="text-[9px] font-bold" style={{ color: 'var(--sidebar-text)', opacity: 0.6 }}>{`v${APP_VERSION}`}</span>
           </div>
         )}
       </div>
