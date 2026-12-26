@@ -714,6 +714,8 @@ export default function QuickAddItemModal({
                             <img
                               src={form.swatchImage}
                               alt="Product swatch"
+                              width={48}
+                              height={48}
                               className="w-12 h-12 rounded-md object-cover border border-slate-200 shrink-0"
                             />
                             <div className="min-w-0">

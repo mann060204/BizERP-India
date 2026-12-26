@@ -8,6 +8,8 @@ import Topbar from '../../components/layout/Topbar';
 import ProductQuickSearch from '../../components/shared/ProductQuickSearch';
 import { useAppSelector } from '../../hooks/useRedux';
 import QuickPaymentModal from './components/QuickPaymentModal';
+import { Skeleton } from '../../components/ui/Skeleton';
+import EmptyState from '../../components/ui/EmptyState';
 import { invoicesApi, purchasesApi, inventoryApi, dashboardApi, businessApi, expensesApi } from '../../lib/erp-api';
 import {
   TrendingUp, TrendingDown, CreditCard, Wallet, AlertTriangle,
@@ -118,7 +120,7 @@ function ChartCard({ title, icon, filter, loading, children, span = 1 }: any) {
         {filter}
       </div>
       {loading
-        ? <div className="h-64 flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin" style={{ color: 'var(--text-subtle)' }} /></div>
+        ? <Skeleton className="h-64 w-full rounded-xl" />
         : children}
     </div>
   );
@@ -600,7 +602,17 @@ export default function DashboardPage() {
 
             {/* KPI Strip */}
             {kpiLoading
-              ? <div className="h-20 flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin" style={{ color: 'var(--text-subtle)' }} /></div>
+              ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-7 gap-3">
+                  {Array.from({ length: 7 }).map((_, i) => (
+                    <div key={i} className="rounded-xl p-3 flex flex-col gap-2 min-h-[104px]" style={{ background: 'var(--bg-card)', border: '0.5px solid var(--border)' }}>
+                      <Skeleton className="w-8 h-8 rounded-lg" />
+                      <Skeleton className="h-6 w-20" />
+                      <Skeleton className="h-3 w-16" />
+                    </div>
+                  ))}
+                </div>
+              )
               : (
                 <div className="grid grid-cols-1 md:grid-cols-2 sm:grid-cols-3 xl:grid-cols-7 gap-3">
                   {orderedCards.map((card, index) => {
@@ -659,7 +671,13 @@ export default function DashboardPage() {
                 </div>
               </div>
               {activityLoading && !todayActivity
-                ? <div className="h-16 flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin" style={{ color: 'var(--text-subtle)' }} /></div>
+                ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2">
+                    {Array.from({ length: 7 }).map((_, i) => (
+                      <Skeleton key={i} className="h-[68px] w-full rounded-lg" />
+                    ))}
+                  </div>
+                )
                 : todayActivity ? (
                   <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2">
                     {[
@@ -678,7 +696,9 @@ export default function DashboardPage() {
                       </div>
                     ))}
                   </div>
-                ) : <p className="text-xs" style={{ color: 'var(--text-subtle)' }}>No data available</p>
+                ) : (
+                  <EmptyState variant="no-activity" compact />
+                )
               }
             </div>
 

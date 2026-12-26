@@ -1,11 +1,15 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import Topbar from '../../../components/layout/Topbar';
 import { purchasesApi } from '../../../lib/erp-api';
 import { Plus, Search, FileText, Loader2, CheckCircle, Clock, AlertCircle, XCircle, Printer, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ExportDropdown from '../../../components/shared/ExportDropdown';
+import { isRequestAborted, useAbortableRequest, useDebouncedValue } from '../../../hooks/useDebouncedSearch';
+import { useOptimisticMutation } from '../../../hooks/useOptimisticMutation';
+import { KpiCardsSkeleton, TableSkeleton } from '../../../components/ui/Skeleton';
+import EmptyState from '../../../components/ui/EmptyState';
 
 interface Purchase { _id: string; billNumber: string; billDate: string; dueDate?: string; supplierSnapshot: { name: string }; grandTotal: number; amountPaid: number; balance: number; status: string; paymentMode: string; }
 
@@ -23,67 +27,91 @@ const ITEMS_PER_PAGE = 20;
 export default function PurchasesPage() {
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(false);
   const [statusFilter, setStatusFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const { debouncedValue: debouncedSearch, isDebouncing } = useDebouncedValue(searchQuery, 350);
+  const { nextSignal, isLatest } = useAbortableRequest();
+  const { runOptimistic } = useOptimisticMutation();
   const [summary, setSummary] = useState<any>({});
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalPurchases, setTotalPurchases] = useState(0);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchQuery);
-      setCurrentPage(1);
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
+    setCurrentPage(1);
+  }, [debouncedSearch]);
+
+  const fetchData = useCallback(async () => {
+    const { signal, requestId } = nextSignal();
+    setLoading(true);
+    setFetchError(false);
+    try {
+      const activeSearch = debouncedSearch.trim();
+      const [purRes, sumRes] = await Promise.all([
+        purchasesApi.list({
+          status: statusFilter || undefined,
+          search: activeSearch || undefined,
+          limit: activeSearch ? 500 : ITEMS_PER_PAGE,
+          page: activeSearch ? 1 : currentPage,
+          signal,
+        }),
+        purchasesApi.summary({ signal }),
+      ]);
+      if (!isLatest(requestId)) return;
+      setPurchases(purRes.data.purchases);
+      setTotalPages(purRes.data.pages || 1);
+      setTotalPurchases(purRes.data.total || 0);
+      setSummary(sumRes.data);
+    } catch (err) {
+      if (isRequestAborted(err) || !isLatest(requestId)) return;
+      setFetchError(true);
+      toast.error('Failed to load purchases');
+    } finally {
+      if (isLatest(requestId)) setLoading(false);
+    }
+  }, [statusFilter, debouncedSearch, currentPage, nextSignal, isLatest]);
 
   useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true);
-      try {
-        const activeSearch = debouncedSearch.trim();
-        const [purRes, sumRes] = await Promise.all([
-          purchasesApi.list({
-            status: statusFilter || undefined,
-            search: activeSearch || undefined,
-            limit: activeSearch ? 500 : ITEMS_PER_PAGE,
-            page: activeSearch ? 1 : currentPage,
-          }),
-          purchasesApi.summary(),
-        ]);
-        setPurchases(purRes.data.purchases);
-        setTotalPages(purRes.data.pages || 1);
-        setTotalPurchases(purRes.data.total || 0);
-        setSummary(sumRes.data);
-      } catch { toast.error('Failed to load purchases'); }
-      finally { setLoading(false); }
-    };
     fetchData();
-  }, [statusFilter, debouncedSearch, currentPage]);
+  }, [fetchData]);
 
   const handleCancel = async (id: string, num: string) => {
     if (!confirm(`Cancel purchase bill ${num}?`)) return;
-    try { await purchasesApi.cancel(id); toast.success('Purchase bill cancelled'); 
-          // Keep it in the list but update status
-          setPurchases(pur => pur.map(p => p._id === id ? { ...p, status: 'cancelled' } : p)); 
-    }
-    catch { toast.error('Failed to cancel'); }
+    await runOptimistic({
+      key: `cancel-pur-${id}`,
+      getSnapshot: () => purchases,
+      applyOptimistic: () =>
+        setPurchases(pur => pur.map(p => (p._id === id ? { ...p, status: 'cancelled' } : p))),
+      rollback: prev => setPurchases(prev),
+      request: () => purchasesApi.cancel(id),
+      successMessage: 'Purchase bill cancelled',
+      errorMessage: 'Failed to cancel purchase bill',
+    });
   };
 
   const handleDelete = async (id: string, num: string) => {
     if (!confirm(`Are you sure you want to completely delete purchase bill ${num}? This cannot be undone.`)) return;
-    try { await purchasesApi.hardDelete(id); toast.success('Purchase bill deleted'); setPurchases(pur => pur.filter(p => p._id !== id)); }
-    catch { toast.error('Failed to delete'); }
+    await runOptimistic({
+      key: `delete-pur-${id}`,
+      getSnapshot: () => purchases,
+      applyOptimistic: () => setPurchases(pur => pur.filter(p => p._id !== id)),
+      rollback: prev => setPurchases(prev),
+      request: () => purchasesApi.hardDelete(id),
+      successMessage: 'Purchase bill deleted',
+      errorMessage: 'Failed to delete purchase bill',
+    });
   };
 
   return (
     <div className="flex flex-col min-h-screen">
       <Topbar title="Purchases" />
-      <main className="flex-1 p-6 space-y-6">
+      <main className="flex-1 p-3 sm:p-6 space-y-5 sm:space-y-6">
         {/* KPI Row */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        {loading && purchases.length === 0 ? (
+          <KpiCardsSkeleton count={3} />
+        ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
           {[
             { label: 'This Month', value: `₹${(summary.monthPurchases || 0).toFixed(2)}`, sub: `${summary.monthPurchaseCount || 0} bills`, color: 'text-emerald-400', bg: 'bg-emerald-400/10' },
             { label: 'Total Paid', value: `₹${(summary.totalPaid || 0).toFixed(2)}`, sub: 'Total payments made', color: 'text-blue-400', bg: 'bg-blue-400/10' },
@@ -96,11 +124,12 @@ export default function PurchasesPage() {
             </div>
           ))}
         </div>
+        )}
 
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <h2 className="text-xl font-bold text-slate-900">All Purchases</h2>
-          <div className="flex items-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+          <h2 className="text-lg sm:text-xl font-bold text-slate-900">All Purchases</h2>
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
             <ExportDropdown 
               data={purchases.filter(p => !statusFilter || p.status === statusFilter)}
               filename="Purchases_Export"
@@ -137,8 +166,11 @@ export default function PurchasesPage() {
               placeholder="Search Bill No, Supplier, Phone, Item..." 
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-8 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm"
+              className="w-full pl-9 pr-10 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm"
             />
+            {(isDebouncing || (loading && searchQuery)) && (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-primary absolute right-8 top-1/2 -translate-y-1/2" />
+            )}
             {searchQuery && (
               <button
                 type="button"
@@ -154,16 +186,33 @@ export default function PurchasesPage() {
 
         {/* Table */}
         {loading ? (
-          <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 text-slate-700 animate-spin" /></div>
+          <TableSkeleton rows={8} cols={7} withAvatar={false} />
+        ) : fetchError ? (
+          <EmptyState
+            variant="error"
+            title="Could not load purchase bills"
+            actionLabel="Retry"
+            onAction={fetchData}
+          />
         ) : purchases.length === 0 ? (
-          <div className="glass rounded-2xl p-16 text-center">
-            <FileText className="w-14 h-14 text-[#1A1A1A] mx-auto mb-4" />
-            <p className="text-slate-900 font-semibold text-lg">No purchases yet</p>
-            <p className="text-slate-600 text-sm mt-1 mb-6">Record your first purchase bill to update stock</p>
-            <Link href="/dashboard/purchases/new" className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-white hover:bg-primary-hover text-sm font-semibold hover:opacity-90 transition">
-              <Plus className="w-4 h-4" /> Add Purchase Bill
-            </Link>
-          </div>
+          debouncedSearch.trim() || statusFilter ? (
+            <EmptyState
+              variant="no-search"
+              title="We couldn't find any matching purchase bills."
+              description="Try adjusting your search keywords or reset the status filter."
+              actionLabel="Clear Filters"
+              onAction={() => { setSearchQuery(''); setStatusFilter(''); }}
+            />
+          ) : (
+            <EmptyState
+              variant="no-data"
+              icon={FileText}
+              title="No purchases yet"
+              description="Record your first purchase bill to update inventory stock and supplier balances."
+              actionLabel="Add Purchase Bill"
+              actionHref="/dashboard/purchases/new"
+            />
+          )
         ) : (
           <div className="glass rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
@@ -222,7 +271,7 @@ export default function PurchasesPage() {
                           </span>
                         </td>
                         <td className="px-5 py-4">
-                          <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition">
+                          <div className="flex items-center justify-end gap-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition">
                             <Link href={`/print/purchase/${pur._id}`} target="_blank" className="p-1.5 rounded-lg bg-[#E2E8F0] text-slate-600 hover:text-slate-900 hover:bg-[#D4D4D4] transition" title="Print Purchase Bill">
                               <Printer className="w-4 h-4" />
                             </Link>

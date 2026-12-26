@@ -40,7 +40,11 @@ const step2Schema = z.object({
 const step3Schema = z.object({
   mobile: z.string().regex(/^\d{10}$/, 'Enter a valid 10-digit mobile number'),
   email: z.string().email('Enter a valid email address'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters')
+    .regex(/[A-Za-z]/, 'Password must include a letter')
+    .regex(/[0-9]/, 'Password must include a number'),
   city: z.string().optional(),
   state: z.string().min(1, 'Please select your state'),
   pinCode: z.string().optional(),

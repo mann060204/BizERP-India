@@ -7,6 +7,9 @@ import toast from 'react-hot-toast';
 import QuickAddItemModal from '../../../components/modals/QuickAddItemModal';
 import DecimalNumberInput from '../../../components/shared/DecimalNumberInput';
 import { exportReportExcel, exportReportPDF, ExportColumn } from '../../../lib/report-export';
+import { isRequestAborted, useAbortableRequest, useDebouncedValue } from '../../../hooks/useDebouncedSearch';
+import { KpiCardsSkeleton, TableSkeleton } from '../../../components/ui/Skeleton';
+import EmptyState from '../../../components/ui/EmptyState';
 
 interface Product { _id: string; name: string; printName?: string; sku?: string; category?: string; group?: string; brand?: string; designNo?: string; shadeCode?: string; batchNo?: string; location?: string; unit: string; secondaryUnit?: string; conversionRate?: number; currentStock: number; reorderLevel: number; lowLevelLimit?: number; purchasePrice: number; sellingPrice?: number; mrp?: number; saleDiscount?: number; saleDiscountType?: string; gstRate?: number; hsnCode?: string; availableBatches?: BatchInfo[]; }
 interface BatchInfo { _id?: string; batchNo: string; shadeNo?: string; designNo?: string; shadeCode?: string; rack?: string; location?: string; purchaseRate?: number; unitCostRate?: number; batchStockValue?: number; currentStock: number; mrp?: number; salePrice?: number; manufacturingDate?: string; expiryDate?: string; }
@@ -49,6 +52,9 @@ export default function InventoryPage() {
     rackLocation: true,
   });
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(false);
+  const { debouncedValue: debouncedSearch, isDebouncing } = useDebouncedValue(search, 350);
+  const { nextSignal, isLatest } = useAbortableRequest();
   const [summary, setSummary] = useState({ totalStockValue: 0, lowStockCount: 0 });
 
   const [showModal, setShowModal] = useState(false);
@@ -66,20 +72,29 @@ export default function InventoryPage() {
   const [showAddItemModal, setShowAddItemModal] = useState(false);
 
   const fetchInventory = useCallback(async () => {
+    const { signal, requestId } = nextSignal();
     setLoading(true);
+    setFetchError(false);
     try {
       const { data } = await inventoryApi.list({
-        search,
+        search: debouncedSearch,
         lowStock: filter === 'low' ? 'true' : '',
         includeZero: !hideZeroStock || filter === 'all' || filter === 'negative' || filter === 'zero' ? 'true' : 'false',
         stockFilter: filter === 'low' ? 'all' : filter,
         limit: 500,
+        signal,
       });
+      if (!isLatest(requestId)) return;
       setInventory(data.inventory || []);
       setSummary({ totalStockValue: data.totalStockValue, lowStockCount: data.lowStockCount });
-    } catch { toast.error('Failed to load inventory'); }
-    finally { setLoading(false); }
-  }, [search, filter, hideZeroStock]);
+    } catch (err) {
+      if (isRequestAborted(err) || !isLatest(requestId)) return;
+      setFetchError(true);
+      toast.error('Failed to load inventory');
+    } finally {
+      if (isLatest(requestId)) setLoading(false);
+    }
+  }, [debouncedSearch, filter, hideZeroStock, nextSignal, isLatest]);
 
   useEffect(() => { fetchInventory(); }, [fetchInventory]);
 
@@ -356,8 +371,11 @@ export default function InventoryPage() {
   return (
     <div className="flex flex-col min-h-screen">
       <Topbar title="Inventory Management" />
-      <main className="flex-1 p-6 space-y-6">
+      <main className="flex-1 p-3 sm:p-6 space-y-5 sm:space-y-6">
         {/* KPI Row */}
+        {loading && inventory.length === 0 ? (
+          <KpiCardsSkeleton count={3} />
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           <div className="glass rounded-2xl p-4">
             <p className="text-slate-600 text-xs font-medium uppercase tracking-wider mb-1">Total Stock Value</p>
@@ -375,14 +393,23 @@ export default function InventoryPage() {
             <p className="text-slate-600 text-xs mt-0.5">Active products</p>
           </div>
         </div>
+        )}
 
         {/* Filters & Toolbar */}
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="relative min-w-[260px] flex-1">
+            <div className="relative min-w-[220px] w-full sm:w-auto flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-600" />
               <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search item, batch number, shade / colour, rack..."
-                className="w-full pl-9 pr-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 placeholder-[#475569] focus:outline-none focus:border-[#D4D4D4] transition text-sm" />
+                className="w-full pl-9 pr-12 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 placeholder-[#475569] focus:outline-none focus:border-[#D4D4D4] transition text-sm" />
+              {(isDebouncing || (loading && search)) && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-primary absolute right-8 top-1/2 -translate-y-1/2" />
+              )}
+              {search && (
+                <button type="button" onClick={() => setSearch('')} aria-label="Clear search" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -545,13 +572,33 @@ export default function InventoryPage() {
 
         {/* Table */}
         {loading ? (
-          <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 text-slate-700 animate-spin" /></div>
+          <TableSkeleton rows={8} cols={7} withAvatar={false} />
+        ) : fetchError ? (
+          <EmptyState
+            variant="error"
+            title="Could not load inventory"
+            actionLabel="Retry"
+            onAction={fetchInventory}
+          />
         ) : flattenedRows.length === 0 ? (
-          <div className="glass rounded-2xl p-16 text-center">
-            <Database className="w-14 h-14 text-[#1A1A1A] mx-auto mb-4" />
-            <p className="text-slate-900 font-semibold text-lg">No inventory items match the selected filter</p>
-            <p className="text-slate-600 text-sm mt-1">Adjust search keywords, toggle &quot;Hide Zero Stock&quot;, or add stock in Purchases.</p>
-          </div>
+          debouncedSearch.trim() ? (
+            <EmptyState
+              variant="no-search"
+              title="No inventory batches match your search."
+              description='Adjust search keywords, toggle "Hide Zero Stock", or reset filters.'
+              actionLabel="Clear Search"
+              onAction={() => setSearch('')}
+            />
+          ) : (
+            <EmptyState
+              variant="no-data"
+              icon={Database}
+              title="No inventory items match the selected filter"
+              description='Toggle "Hide Zero Stock", switch filters, or add stock in Purchases.'
+              actionLabel="Add Item"
+              onAction={() => setShowAddItemModal(true)}
+            />
+          )
         ) : (
           <div className="glass rounded-2xl overflow-hidden">
             <div className="erp-table-scroll overflow-auto max-h-[68vh] relative">

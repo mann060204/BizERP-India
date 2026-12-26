@@ -4,11 +4,14 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import connectDB from './config/db';
+import { getRedisClient } from './config/redis';
+import { cacheService } from './services/cache.service';
 import { notFound, errorHandler } from './middlewares/error.middleware';
 
 dotenv.config();
 
 const app = express();
+getRedisClient();
 
 // Connect to database middleware for Serverless
 app.use(async (req, res, next) => {
@@ -84,8 +87,13 @@ app.use('/api/v1/reconciliation', reconciliationRoutes);
 app.use('/api/v1/wastage', wastageRoutes);
 app.use('/api/v1/cutting-optimizer', cuttingOptimizerRoutes);
 
-app.get('/api/health', (req: Request, res: Response) => {
-  res.status(200).json({ status: 'OK', message: 'ERP API is running' });
+app.get('/api/health', async (_req: Request, res: Response) => {
+  const redis = await cacheService.getHealth();
+  res.status(200).json({
+    status: 'OK',
+    message: 'ERP API is running',
+    redis,
+  });
 });
 
 // Error Handling

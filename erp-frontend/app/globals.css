@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Inter:wght@300;400;500;600;700;800&display=swap');
+/* Fonts loaded cleanly via next/font/google (--font-inter, --font-jakarta) for zero CLS */
 
 @tailwind base;
 @tailwind components;
@@ -854,4 +854,70 @@ input, select, textarea, button, a, tr, [tabindex="0"] {
 }
 .skip-to-content:focus {
   top: 16px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   SKELETON LOADERS, SMOOTH PAGE TRANSITIONS & RESPONSIVE CLS GUARDRAILS
+   ═══════════════════════════════════════════════════════════════════════════ */
+@keyframes erpShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.erp-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(226, 232, 240, 0.72) 25%,
+    rgba(241, 245, 249, 0.96) 50%,
+    rgba(226, 232, 240, 0.72) 75%
+  );
+  background-size: 200% 100%;
+  animation: erpShimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes erpPageEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.erp-page-transition {
+  animation: erpPageEnter 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+/* Touch-friendly controls and compact mobile padding (320px - 767px) */
+@media (max-width: 767px) {
+  .erp-touch-target,
+  input.erp-input,
+  select.erp-input {
+    min-height: 40px;
+  }
+  table {
+    font-size: 12.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .erp-skeleton {
+    animation: none;
+  }
+  .erp-page-transition {
+    animation: none;
+    transform: none;
+  }
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
 }

@@ -4,10 +4,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Topbar from '../../../components/layout/Topbar';
 import { customersApi } from '../../../lib/erp-api';
-import { Plus, Search, Users, Phone, Edit2, Trash2, Loader2, User as UserIcon, Info } from 'lucide-react';
+import { Plus, Search, Users, Phone, Edit2, Trash2, Loader2, User as UserIcon, Info, X } from 'lucide-react';
 import { formatAccountingBalance } from '@/lib/utils';
 import toast from 'react-hot-toast';
 import ExportDropdown from '../../../components/shared/ExportDropdown';
+import { isRequestAborted, useAbortableRequest, useDebouncedValue } from '../../../hooks/useDebouncedSearch';
+import { useOptimisticMutation } from '../../../hooks/useOptimisticMutation';
+import { TableSkeleton } from '../../../components/ui/Skeleton';
+import EmptyState from '../../../components/ui/EmptyState';
 
 interface Customer { _id: string; name: string; mobile?: string; email?: string; gstin?: string; billingAddress?: any; openingBalance: number; currentBalance?: number; photo?: string; }
 
@@ -23,35 +27,54 @@ export default function CustomersPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(false);
+  const { debouncedValue: debouncedSearch, isDebouncing } = useDebouncedValue(search, 350);
+  const { nextSignal, isLatest } = useAbortableRequest();
+  const { runOptimistic } = useOptimisticMutation();
 
   const fetchCustomers = useCallback(async () => {
+    const { signal, requestId } = nextSignal();
     setLoading(true);
+    setFetchError(false);
     try {
-      const { data } = await customersApi.list({ search, limit: 100 });
+      const { data } = await customersApi.list({ search: debouncedSearch, limit: 100, signal });
+      if (!isLatest(requestId)) return;
       setCustomers(data.customers);
-    } catch { toast.error('Failed to load customers'); }
-    finally { setLoading(false); }
-  }, [search]);
+    } catch (err) {
+      if (isRequestAborted(err) || !isLatest(requestId)) return;
+      setFetchError(true);
+      toast.error('Failed to load customers');
+    } finally {
+      if (isLatest(requestId)) setLoading(false);
+    }
+  }, [debouncedSearch, nextSignal, isLatest]);
 
   useEffect(() => { fetchCustomers(); }, [fetchCustomers]);
 
   const handleDelete = async (id: string, name: string) => {
     if (!confirm(`Delete "${name}"? This action is irreversible.`)) return;
-    try { await customersApi.delete(id); toast.success('Customer deleted'); fetchCustomers(); }
-    catch { toast.error('Failed to delete'); }
+    await runOptimistic({
+      key: `delete-cust-${id}`,
+      getSnapshot: () => customers,
+      applyOptimistic: () => setCustomers(prev => prev.filter(c => c._id !== id)),
+      rollback: prev => setCustomers(prev),
+      request: () => customersApi.delete(id),
+      successMessage: 'Customer deleted',
+      errorMessage: 'Failed to delete customer',
+    });
   };
 
   return (
     <div className="flex flex-col min-h-screen">
       <Topbar title="Customers" />
-      <main className="flex-1 p-6 space-y-6">
+      <main className="flex-1 p-3 sm:p-6 space-y-5 sm:space-y-6">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
           <div>
-            <h2 className="text-xl font-bold text-slate-900">Customer Directory</h2>
+            <h2 className="text-lg sm:text-xl font-bold text-slate-900">Customer Directory</h2>
             <p className="text-slate-600 text-sm mt-0.5">{customers.length} customer{customers.length !== 1 ? 's' : ''} total</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
             <ExportDropdown 
               data={customers}
               filename="Customers_Export"
@@ -77,22 +100,47 @@ export default function CustomersPage() {
         </div>
 
         {/* Search */}
-        <div className="relative max-w-sm">
+        <div className="relative w-full max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-600" />
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by name, mobile, address, GSTIN..."
-            className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-900 placeholder-[#475569] focus:outline-none focus:border-[#D4D4D4] transition text-sm" />
+            className="w-full pl-9 pr-12 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-900 placeholder-[#475569] focus:outline-none focus:border-[#D4D4D4] transition text-sm" />
+          {(isDebouncing || (loading && search)) && (
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-primary absolute right-8 top-1/2 -translate-y-1/2" />
+          )}
+          {search && (
+            <button type="button" onClick={() => setSearch('')} aria-label="Clear search" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         {/* Table */}
         {loading ? (
-          <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 text-slate-700 animate-spin" /></div>
+          <TableSkeleton rows={7} cols={6} withAvatar />
+        ) : fetchError ? (
+          <EmptyState
+            variant="error"
+            title="Could not load customers"
+            actionLabel="Retry"
+            onAction={fetchCustomers}
+          />
         ) : customers.length === 0 ? (
-          <div className="glass rounded-2xl p-16 text-center">
-            <Users className="w-14 h-14 text-[#1A1A1A] mx-auto mb-4" />
-            <p className="text-slate-900 font-semibold text-lg">No customers yet</p>
-            <p className="text-slate-600 text-sm mt-1 mb-6">Add your first customer to get started</p>
-            <Link href="/dashboard/customers/new" className="inline-block px-5 py-2.5 rounded-xl bg-primary text-white hover:bg-primary-hover text-sm font-semibold hover:opacity-90 transition">Add Customer</Link>
-          </div>
+          debouncedSearch.trim() ? (
+            <EmptyState
+              variant="no-search"
+              actionLabel="Clear Search"
+              onAction={() => setSearch('')}
+            />
+          ) : (
+            <EmptyState
+              variant="no-data"
+              icon={Users}
+              title="No customers yet"
+              description="Add your first customer to manage billing, credit limits, and ledgers."
+              actionLabel="Add Customer"
+              actionHref="/dashboard/customers/new"
+            />
+          )
         ) : (
           <div className="glass rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
@@ -110,9 +158,9 @@ export default function CustomersPage() {
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-3">
                           {c.photo ? (
-                            <img src={c.photo} alt={c.name} className="w-8 h-8 rounded-lg object-cover border border-slate-200" />
+                            <img src={c.photo} alt={c.name} width={32} height={32} className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0" />
                           ) : (
-                            <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center text-slate-900 text-xs font-bold">{c.name.charAt(0).toUpperCase()}</div>
+                            <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center text-slate-900 text-xs font-bold shrink-0">{c.name.charAt(0).toUpperCase()}</div>
                           )}
                           <Link
                             href={`/dashboard/reports/customers/customer-360?customerId=${c._id}`}
@@ -143,7 +191,7 @@ export default function CustomersPage() {
                         </span>
                       </td>
                       <td className="px-5 py-4">
-                        <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="flex items-center gap-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity">
                           <button onClick={() => router.push(`/dashboard/customers/${c._id}?mode=view`)} className="p-1.5 rounded-lg hover:bg-blue-100 text-blue-600 hover:text-blue-700 transition" title="View Profile"><Info className="w-4 h-4" /></button>
                           <button onClick={() => router.push(`/dashboard/customers/${c._id}`)} className="p-1.5 rounded-lg hover:bg-[#E2E8F0] text-slate-600 hover:text-slate-900 transition" title="Edit Customer"><Edit2 className="w-4 h-4" /></button>
                           <button onClick={() => handleDelete(c._id, c.name)} className="p-1.5 rounded-lg hover:bg-red-900/20 text-slate-600 hover:text-red-400 transition" title="Delete Customer"><Trash2 className="w-4 h-4" /></button>

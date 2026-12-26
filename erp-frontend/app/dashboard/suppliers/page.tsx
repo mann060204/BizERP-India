@@ -8,6 +8,10 @@ import { formatAccountingBalance } from '@/lib/utils';
 import { Search, Loader2, Save, X, Truck, Edit2, Trash2, Info } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ExportDropdown from '../../../components/shared/ExportDropdown';
+import { isRequestAborted, useAbortableRequest, useDebouncedValue } from '../../../hooks/useDebouncedSearch';
+import { useOptimisticMutation } from '../../../hooks/useOptimisticMutation';
+import { TableSkeleton } from '../../../components/ui/Skeleton';
+import EmptyState from '../../../components/ui/EmptyState';
 
 interface Supplier { 
   _id: string; name: string; mobile?: string; email?: string; gstin?: string; pan?: string;
@@ -35,15 +39,27 @@ export default function SuppliersPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(false);
+  const { debouncedValue: debouncedSearch, isDebouncing } = useDebouncedValue(search, 350);
+  const { nextSignal, isLatest } = useAbortableRequest();
+  const { runOptimistic } = useOptimisticMutation();
 
   const fetchSuppliers = useCallback(async () => {
+    const { signal, requestId } = nextSignal();
     setLoading(true);
+    setFetchError(false);
     try {
-      const { data } = await suppliersApi.list({ search, limit: 100 });
+      const { data } = await suppliersApi.list({ search: debouncedSearch, limit: 100, signal });
+      if (!isLatest(requestId)) return;
       setSuppliers(data.suppliers);
-    } catch { toast.error('Failed to load suppliers'); }
-    finally { setLoading(false); }
-  }, [search]);
+    } catch (err) {
+      if (isRequestAborted(err) || !isLatest(requestId)) return;
+      setFetchError(true);
+      toast.error('Failed to load suppliers');
+    } finally {
+      if (isLatest(requestId)) setLoading(false);
+    }
+  }, [debouncedSearch, nextSignal, isLatest]);
 
   useEffect(() => { fetchSuppliers(); }, [fetchSuppliers]);
 
@@ -56,20 +72,27 @@ export default function SuppliersPage() {
 
   const handleDelete = async (id: string, name: string) => {
     if (!confirm(`Delete "${name}"? This action is irreversible.`)) return;
-    try { await suppliersApi.delete(id); toast.success('Supplier deleted'); fetchSuppliers(); }
-    catch { toast.error('Failed to delete'); }
+    await runOptimistic({
+      key: `delete-supp-${id}`,
+      getSnapshot: () => suppliers,
+      applyOptimistic: () => setSuppliers(prev => prev.filter(s => s._id !== id)),
+      rollback: prev => setSuppliers(prev),
+      request: () => suppliersApi.delete(id),
+      successMessage: 'Supplier deleted',
+      errorMessage: 'Failed to delete supplier',
+    });
   };
 
   return (
     <div className="flex flex-col min-h-screen bg-slate-50 transition-colors">
       <Topbar title="Suppliers" />
-      <main className="flex-1 p-6 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <main className="flex-1 p-3 sm:p-6 space-y-5 sm:space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
           <div>
-            <h2 className="text-xl font-bold text-slate-900">Supplier Directory</h2>
+            <h2 className="text-lg sm:text-xl font-bold text-slate-900">Supplier Directory</h2>
             <p className="text-slate-600 text-sm mt-0.5">{suppliers.length} supplier{suppliers.length !== 1 ? 's' : ''} total</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
             <ExportDropdown 
               data={suppliers}
               filename="Suppliers_Export"
@@ -93,21 +116,46 @@ export default function SuppliersPage() {
           </div>
         </div>
 
-        <div className="relative max-w-sm">
+        <div className="relative w-full max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-600" />
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search suppliers..."
-            className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-action-400 transition text-sm" />
+            className="w-full pl-9 pr-12 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-action-400 transition text-sm" />
+          {(isDebouncing || (loading && search)) && (
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-primary absolute right-8 top-1/2 -translate-y-1/2" />
+          )}
+          {search && (
+            <button type="button" onClick={() => setSearch('')} aria-label="Clear search" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         {loading ? (
-          <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 text-primary animate-spin" /></div>
+          <TableSkeleton rows={7} cols={6} withAvatar />
+        ) : fetchError ? (
+          <EmptyState
+            variant="error"
+            title="Could not load suppliers"
+            actionLabel="Retry"
+            onAction={fetchSuppliers}
+          />
         ) : suppliers.length === 0 ? (
-          <div className="bg-white rounded-2xl p-16 text-center border border-slate-200">
-            <Truck className="w-14 h-14 text-primary/50 mx-auto mb-4" />
-            <p className="text-slate-900 font-semibold text-lg">No suppliers yet</p>
-            <p className="text-slate-600 text-sm mt-1 mb-6">Add your first supplier to get started</p>
-            <button onClick={openCreate} className="px-5 py-2.5 rounded-xl bg-primary text-white text-sm font-semibold hover:bg-primary transition">Add Supplier</button>
-          </div>
+          debouncedSearch.trim() ? (
+            <EmptyState
+              variant="no-search"
+              actionLabel="Clear Search"
+              onAction={() => setSearch('')}
+            />
+          ) : (
+            <EmptyState
+              variant="no-data"
+              icon={Truck}
+              title="No suppliers yet"
+              description="Add your first supplier to track purchase bills, rates, and payables."
+              actionLabel="Add Supplier"
+              onAction={openCreate}
+            />
+          )
         ) : (
           <div className="bg-white rounded-2xl overflow-hidden border border-slate-200 shadow-sm">
             <div className="overflow-x-auto">
@@ -154,7 +202,7 @@ export default function SuppliersPage() {
                         </span>
                       </td>
                       <td className="px-5 py-4">
-                        <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="flex items-center gap-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity">
                           <button onClick={() => router.push(`/dashboard/suppliers/${s._id}?mode=view`)} className="p-1.5 rounded-lg hover:bg-blue-100 text-blue-600 hover:text-blue-700 transition" title="View Profile"><Info className="w-4 h-4" /></button>
                           <button onClick={() => openEdit(s)} className="p-1.5 rounded-lg hover:bg-[#E2E8F0] hover:bg-primary-hover text-slate-600 hover:text-slate-900 hover:text-gray-900 transition"><Edit2 className="w-4 h-4" /></button>
                           <button onClick={() => handleDelete(s._id, s.name)} className="p-1.5 rounded-lg hover:bg-red-900/20 text-slate-600 hover:text-red-400 transition"><Trash2 className="w-4 h-4" /></button>

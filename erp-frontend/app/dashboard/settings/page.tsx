@@ -38,6 +38,7 @@ import {
 import toast from 'react-hot-toast';
 import DocumentSequencesTab from './components/DocumentSequencesTab';
 import { applyTheme, getStoredTheme, type Theme } from '../../../components/ThemeProvider';
+import { CardGridSkeleton, ProfileHeaderSkeleton } from '../../../components/ui/Skeleton';
 import { PRINT_BILL_THEMES, PRINT_COLOR_STORAGE_KEY } from '../../../lib/printThemes';
 import {
   applyDateFormat,
@@ -238,6 +239,8 @@ export default function SettingsPage() {
       toast.error('Business name is required');
       return;
     }
+    const prevSnapshot = initialSnapshot;
+    const prevForm = form;
     setSaving(true);
     try {
       const payload = {
@@ -289,14 +292,18 @@ export default function SettingsPage() {
         enableActualQty: !!form.enableActualQty,
         ...(isAdmin ? { allowNegativeStock: !!form.allowNegativeStock } : {}),
       };
+      // Optimistically clear dirty pill & update cached profile immediately
+      setInitialSnapshot(JSON.stringify(form));
+      setCachedBusinessProfile(form);
       const res = await businessApi.updateProfile(payload);
       const updated = res.data?.business || form;
       setForm(updated);
       setInitialSnapshot(JSON.stringify(updated));
       setCachedBusinessProfile(updated);
       toast.success('Settings saved successfully');
-      setTimeout(() => window.location.reload(), 1100);
     } catch (e: any) {
+      setForm(prevForm);
+      setInitialSnapshot(prevSnapshot);
       toast.error(e.response?.data?.message || 'Failed to update settings');
     } finally {
       setSaving(false);
@@ -456,11 +463,12 @@ export default function SettingsPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col min-h-screen">
+      <div className="flex flex-col min-h-screen bg-[#F4F6F9]">
         <Topbar title="Settings" />
-        <div className="flex justify-center items-center flex-1 py-20">
-          <Loader2 className="w-8 h-8 text-slate-600 animate-spin" />
-        </div>
+        <main className="flex-1 p-3 sm:p-6 space-y-5 max-w-6xl mx-auto w-full">
+          <ProfileHeaderSkeleton />
+          <CardGridSkeleton count={6} />
+        </main>
       </div>
     );
   }
@@ -478,13 +486,13 @@ export default function SettingsPage() {
     <div className="flex flex-col min-h-screen bg-[#F4F6F9]">
       <Topbar title="Settings" />
 
-      <main className="flex-1 p-5 sm:p-6 space-y-5 max-w-6xl mx-auto w-full">
+      <main className="flex-1 p-3 sm:p-6 space-y-5 max-w-6xl mx-auto w-full">
         {/* Top Hero Header Card */}
-        <div className="bg-white rounded-2xl border border-slate-200/90 px-5 py-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="bg-white rounded-2xl border border-slate-200/90 px-4 sm:px-5 py-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
               {form.logo ? (
-                <img src={form.logo} alt={displayBizName} className="w-full h-full object-contain bg-white" />
+                <img src={form.logo} alt={displayBizName} width={48} height={48} className="w-full h-full object-contain bg-white" />
               ) : (
                 <Building2 className="w-6 h-6 text-slate-500" />
               )}
@@ -610,7 +618,7 @@ export default function SettingsPage() {
                 <div className="flex items-center gap-4 p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/80">
                   <div className="w-20 h-20 rounded-full bg-white border-2 border-slate-200 flex items-center justify-center overflow-hidden relative group shrink-0 shadow-sm">
                     {form.logo ? (
-                      <img src={form.logo} alt="Logo" className="w-full h-full object-contain bg-white" />
+                      <img src={form.logo} alt="Logo" width={80} height={80} className="w-full h-full object-contain bg-white" />
                     ) : (
                       <Building2 className="w-8 h-8 text-slate-400" />
                     )}

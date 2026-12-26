@@ -8,6 +8,10 @@ import { productsApi, businessApi } from '../../../../lib/erp-api';
 import { Plus, Search, Package, Edit2, Trash2, X, Loader2, Layers, Download, GitMerge, AlertTriangle, ChevronDown, ChevronUp, Copy } from 'lucide-react';
 import toast from 'react-hot-toast';
 import QuickAddItemModal from '../../../../components/modals/QuickAddItemModal';
+import { isRequestAborted, useAbortableRequest, useDebouncedValue } from '../../../../hooks/useDebouncedSearch';
+import { useOptimisticMutation } from '../../../../hooks/useOptimisticMutation';
+import { TableSkeleton } from '../../../../components/ui/Skeleton';
+import EmptyState from '../../../../components/ui/EmptyState';
 
 interface Product {
   _id: string; name: string; printName?: string; category?: string; group?: string; subGroup?: string; brand?: string;
@@ -32,6 +36,10 @@ export default function MastersPage() {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(false);
+  const { debouncedValue: debouncedSearch, isDebouncing } = useDebouncedValue(search, 350);
+  const { nextSignal, isLatest } = useAbortableRequest();
+  const { runOptimistic } = useOptimisticMutation();
 
   const [showModal, setShowModal] = useState(false);
   const [addDefaultType, setAddDefaultType] = useState<'product' | 'service'>('product');
@@ -72,13 +80,21 @@ export default function MastersPage() {
   }, []);
 
   const fetchProducts = useCallback(async () => {
+    const { signal, requestId } = nextSignal();
     setLoading(true);
+    setFetchError(false);
     try {
-      const { data } = await productsApi.list({ search, type: typeFilter || undefined, limit: 100 });
+      const { data } = await productsApi.list({ search: debouncedSearch, type: typeFilter || undefined, limit: 100, signal });
+      if (!isLatest(requestId)) return;
       setProducts(data.products);
-    } catch { toast.error('Failed to load items'); }
-    finally { setLoading(false); }
-  }, [search, typeFilter]);
+    } catch (err) {
+      if (isRequestAborted(err) || !isLatest(requestId)) return;
+      setFetchError(true);
+      toast.error('Failed to load items');
+    } finally {
+      if (isLatest(requestId)) setLoading(false);
+    }
+  }, [debouncedSearch, typeFilter, nextSignal, isLatest]);
 
   useEffect(() => { 
     fetchSettings();
@@ -115,8 +131,15 @@ export default function MastersPage() {
 
   const handleDelete = async (id: string, name: string) => {
     if (!confirm(`Delete "${name}"?`)) return;
-    try { await productsApi.delete(id); toast.success('Item deleted'); fetchProducts(); }
-    catch { toast.error('Failed to delete'); }
+    await runOptimistic({
+      key: `delete-prod-${id}`,
+      getSnapshot: () => products,
+      applyOptimistic: () => setProducts(prev => prev.filter(p => p._id !== id)),
+      rollback: prev => setProducts(prev),
+      request: () => productsApi.delete(id),
+      successMessage: 'Item deleted',
+      errorMessage: 'Failed to delete item',
+    });
   };
 
   const handleMergeDuplicates = async (groupItems: Product[], winnerId: string) => {
@@ -231,9 +254,9 @@ export default function MastersPage() {
   return (
     <div className="flex flex-col min-h-screen">
       <Topbar title="Items & Services" />
-      <main className="flex-1 p-6 space-y-6">
+      <main className="flex-1 p-3 sm:p-6 space-y-5 sm:space-y-6">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
           <div>
             <h2 className="text-xl font-bold text-slate-900">Items & Services</h2>
             <p className="text-slate-600 text-sm mt-0.5">{products.length} item{products.length !== 1 ? 's' : ''} in master</p>
@@ -263,7 +286,15 @@ export default function MastersPage() {
           <div className="relative flex-1 min-w-52">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-600" />
             <input ref={searchRef} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search items… (Ctrl+K)"
-              className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-900 placeholder-[#475569] focus:outline-none focus:border-[#D4D4D4] transition text-sm" />
+              className="w-full pl-9 pr-12 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-900 placeholder-[#475569] focus:outline-none focus:border-[#D4D4D4] transition text-sm" />
+            {(isDebouncing || (loading && search)) && (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-primary absolute right-8 top-1/2 -translate-y-1/2" />
+            )}
+            {search && (
+              <button type="button" onClick={() => setSearch('')} aria-label="Clear search" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
           {['', 'product', 'service'].map(t => (
             <button key={t} onClick={() => setTypeFilter(t)}
@@ -275,13 +306,31 @@ export default function MastersPage() {
 
         {/* Table */}
         {loading ? (
-          <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 text-slate-700 animate-spin" /></div>
+          <TableSkeleton rows={8} cols={7} withAvatar />
+        ) : fetchError ? (
+          <EmptyState
+            variant="error"
+            title="Could not load items"
+            actionLabel="Retry"
+            onAction={fetchProducts}
+          />
         ) : products.length === 0 ? (
-          <div className="glass rounded-2xl p-16 text-center">
-            <Package className="w-14 h-14 text-[#1A1A1A] mx-auto mb-4" />
-            <p className="text-slate-900 font-semibold text-lg">No items yet</p>
-            <p className="text-slate-600 text-sm mt-1 mb-6">Add your products and services from purchase/sales to start billing</p>
-          </div>
+          debouncedSearch.trim() || typeFilter ? (
+            <EmptyState
+              variant="no-search"
+              actionLabel="Clear Filters"
+              onAction={() => { setSearch(''); setTypeFilter(''); }}
+            />
+          ) : (
+            <EmptyState
+              variant="no-data"
+              icon={Package}
+              title="No items yet"
+              description="Add your products and services to start billing and tracking inventory."
+              actionLabel="Add Item"
+              onAction={() => { setEditing(null); setAddDefaultType('product'); setShowModal(true); }}
+            />
+          )
         ) : (
           <div className="glass rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
@@ -311,7 +360,7 @@ export default function MastersPage() {
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-3">
                           {p.swatchImage ? (
-                            <img src={p.swatchImage} alt={p.name} className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0" />
+                            <img src={p.swatchImage} alt={p.name} width={32} height={32} className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0" />
                           ) : (
                             <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold shrink-0 ${p.type === 'service' ? 'bg-violet-500/20 text-violet-300' : 'bg-primary/20 text-blue-300'}`}>
                               {p.type === 'service' ? 'S' : 'P'}
@@ -362,7 +411,7 @@ export default function MastersPage() {
                         ) : <span className="text-slate-600">N/A</span>}
                       </td>
                       <td className="px-5 py-4">
-                        <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                        <div className="flex items-center gap-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity">
                           <button onClick={() => openEdit(p)} aria-label={`Edit ${p.name}`} className="p-1.5 rounded-lg hover:bg-[#E2E8F0] text-slate-600 hover:text-slate-900 transition"><Edit2 className="w-4 h-4" /></button>
                           <button onClick={() => handleDelete(p._id, p.name)} aria-label={`Delete ${p.name}`} className="p-1.5 rounded-lg hover:bg-red-900/20 text-slate-600 hover:text-red-400 transition"><Trash2 className="w-4 h-4" /></button>
                           {isDup && (

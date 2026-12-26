@@ -30,11 +30,16 @@ if (typeof window !== 'undefined') {
   window.addEventListener('storage', clearSharedApiCache);
 }
 
-// Attach JWT token to every request
+// Attach JWT token & AbortController signal forwarding to every request
 api.interceptors.request.use((config) => {
   if (typeof window !== 'undefined') {
     const token = localStorage.getItem('erp_token');
     if (token) config.headers.Authorization = `Bearer ${token}`;
+  }
+  if (config.params && typeof config.params === 'object' && 'signal' in config.params) {
+    const { signal, ...rest } = config.params as Record<string, any>;
+    if (signal) config.signal = signal;
+    config.params = rest;
   }
   return config;
 });

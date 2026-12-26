@@ -1,5 +1,5 @@
-import mongoose, { Document, Schema, CallbackError } from 'mongoose';
-import bcrypt from 'bcrypt';
+import mongoose, { Document, Schema } from 'mongoose';
+import { hashPassword, isArgon2Hash, verifyPassword } from '../utils/password';
 
 export interface IUser extends Document {
   name: string;
@@ -31,17 +31,34 @@ const UserSchema = new Schema<IUser>(
   { timestamps: true }
 );
 
-// Hash password before saving — Mongoose v8: no `next` callback needed
-UserSchema.pre('save', async function () {
-  if (!this.isModified('password')) return;
-  this.password = await bcrypt.hash(this.password as string, 12);
+UserSchema.set('toJSON', {
+  transform(_doc, ret) {
+    delete (ret as any).password;
+    return ret;
+  },
 });
 
-// Compare password method
+UserSchema.set('toObject', {
+  transform(_doc, ret) {
+    delete (ret as any).password;
+    return ret;
+  },
+});
+
+// Hash password before saving using Argon2id — Mongoose v8: no `next` callback needed
+UserSchema.pre('save', async function () {
+  if (!this.isModified('password')) return;
+  const pwd = this.password as string;
+  if (isArgon2Hash(pwd)) return;
+  this.password = await hashPassword(pwd);
+});
+
+// Compare password method (supports Argon2id and legacy bcrypt verification)
 UserSchema.methods.comparePassword = async function (
   candidatePassword: string
 ): Promise<boolean> {
-  return bcrypt.compare(candidatePassword, this.password as string);
+  const { valid } = await verifyPassword(candidatePassword, this.password as string);
+  return valid;
 };
 
 export default mongoose.model<IUser>('User', UserSchema);

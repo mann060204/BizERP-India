@@ -10,10 +10,12 @@ import * as quotationController from '../controllers/quotation.controller';
 import * as upiReconciliationController from '../controllers/upiReconciliation.controller';
 import * as productPriceAnalyticsController from '../controllers/productPriceAnalytics.controller';
 import { protect, checkLockedFY } from '../middlewares/auth.middleware';
+import { CACHE_TTL, cacheResponse } from '../middlewares/cache.middleware';
 
 const router = express.Router();
 router.use(protect);
 router.use(checkLockedFY);
+router.use(cacheResponse('reports', CACHE_TTL.REPORTS));
 router.get('/pnl', reportsController.getProfitAndLoss as any);
 router.get('/gstr', reportsController.getGstReport as any);
 router.get('/daybook', reportsController.getDaybook as any);

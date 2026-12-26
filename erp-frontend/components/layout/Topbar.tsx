@@ -11,6 +11,7 @@ import TopbarReminderPill from './TopbarReminderPill';
 import toast from 'react-hot-toast';
 import FinancialYearDropdown from './FinancialYearDropdown';
 import QuickPaymentModal from '../../app/dashboard/components/QuickPaymentModal';
+import EmptyState from '../ui/EmptyState';
 
 export default function Topbar({ title }: { title?: string }) {
   const { user } = useAppSelector((s) => s.auth);
@@ -115,11 +116,11 @@ export default function Topbar({ title }: { title?: string }) {
 
   return (
     <>
-    <header className="topbar-root h-14 flex items-center justify-between px-5 sticky top-0 z-40">
+    <header className="topbar-root h-14 flex items-center justify-between px-3 sm:px-5 gap-2 sticky top-0 z-40">
       {/* Left */}
-      <div className="flex items-center gap-4">
-        <h1 className="text-slate-900 font-bold text-base ml-10 lg:ml-0 tracking-tight">{title || 'Dashboard'}</h1>
-        <div className="hidden sm:flex flex-col items-start">
+      <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+        <h1 className="text-slate-900 font-bold text-sm sm:text-base ml-10 lg:ml-0 tracking-tight truncate">{title || 'Dashboard'}</h1>
+        <div className="hidden sm:flex flex-col items-start shrink-0">
           <span className="topbar-clock px-3 py-1 text-[11px] font-bold rounded-lg min-w-[220px] text-center leading-5">
             {timeStr}
           </span>
@@ -130,7 +131,7 @@ export default function Topbar({ title }: { title?: string }) {
       <TopbarReminderPill />
 
       {/* Right */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
         {/* Persistent Customer & Purchase Due Notifications Bell */}
         <div className="relative" ref={notifRef}>
           <button
@@ -154,7 +155,7 @@ export default function Topbar({ title }: { title?: string }) {
           </button>
 
           {notifOpen && (
-            <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl z-50 overflow-hidden">
+            <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-16 sm:top-auto sm:mt-2 w-auto sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl z-50 overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-bold text-slate-900">Customer &amp; Supplier Due Alerts</p>
@@ -169,8 +170,12 @@ export default function Topbar({ title }: { title?: string }) {
 
               <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
                 {dueAlerts.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-slate-500">
-                    No customer or supplier payments due today or overdue.
+                  <div className="p-3">
+                    <EmptyState
+                      variant="no-notifications"
+                      compact
+                      description="No customer or supplier payments due today or overdue."
+                    />
                   </div>
                 ) : dueAlerts.map((b: any) => {
                   const isCust = b._partyType === 'customer';

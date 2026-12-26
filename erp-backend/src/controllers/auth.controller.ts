@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import Business from '../models/Business.model';
 import User from '../models/User.model';
 import { generateToken } from '../utils/jwt';
+import { hashPassword, validatePasswordStrength, verifyPassword } from '../utils/password';
 
 // @desc   Register a new business + admin user
 // @route  POST /api/v1/auth/register
@@ -12,6 +13,12 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       businessName, ownerName, gstin, pan, mobile, email, password,
       businessType, address, financialYearStart, financialYearLabel, invoicePrefix, bankDetails, isCompositionScheme,
     } = req.body;
+
+    const pwdCheck = validatePasswordStrength(password);
+    if (!pwdCheck.valid) {
+      res.status(400).json({ message: pwdCheck.message || 'Password does not meet security requirements' });
+      return;
+    }
 
     // Check if user already exists
     const existingUser = await User.findOne({ email });
@@ -84,8 +91,15 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const user = await User.findOne({ email });
-    if (!user || !(await user.comparePassword(password))) {
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail });
+    if (!user) {
+      res.status(401).json({ message: 'Invalid email or password' });
+      return;
+    }
+
+    const check = await verifyPassword(String(password), user.password as string);
+    if (!check.valid) {
       res.status(401).json({ message: 'Invalid email or password' });
       return;
     }
@@ -93,6 +107,19 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     if (!user.isActive) {
       res.status(403).json({ message: 'Account is deactivated. Contact your admin.' });
       return;
+    }
+
+    // Seamless atomic migration from legacy bcrypt/outdated params to Argon2id
+    if (check.needsUpgrade) {
+      try {
+        const upgradedHash = await hashPassword(String(password));
+        await User.updateOne(
+          { _id: user._id, password: user.password },
+          { $set: { password: upgradedHash } }
+        );
+      } catch {
+        // Non-fatal: login still succeeds and upgrades on next login
+      }
     }
 
     const token = generateToken(
@@ -134,12 +161,30 @@ export const getMe = async (req: any, res: Response): Promise<void> => {
 export const changePassword = async (req: any, res: Response): Promise<void> => {
   try {
     const { oldPassword, newPassword } = req.body;
+    if (!oldPassword || !newPassword) {
+      res.status(400).json({ message: 'Current and new passwords are required' });
+      return;
+    }
+    const pwdCheck = validatePasswordStrength(newPassword);
+    if (!pwdCheck.valid) {
+      res.status(400).json({ message: pwdCheck.message || 'New password does not meet security requirements' });
+      return;
+    }
+    if (oldPassword === newPassword) {
+      res.status(400).json({ message: 'New password must differ from current password' });
+      return;
+    }
     const user = await User.findById(req.user.userId);
-    if (!user || !(await user.comparePassword(oldPassword))) {
+    if (!user) {
+      res.status(404).json({ message: 'User not found' });
+      return;
+    }
+    const { valid } = await verifyPassword(String(oldPassword), user.password as string);
+    if (!valid) {
       res.status(401).json({ message: 'Current password is incorrect' });
       return;
     }
-    user.password = newPassword;
+    user.password = String(newPassword);
     await user.save();
     res.status(200).json({ message: 'Password changed successfully' });
   } catch (error: any) {

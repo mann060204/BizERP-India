@@ -1,11 +1,15 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import Topbar from '../../../components/layout/Topbar';
 import { invoicesApi } from '../../../lib/erp-api';
 import { Plus, Filter, Search, FileText, TrendingUp, Loader2, CheckCircle, Clock, AlertCircle, XCircle, Printer, MessageCircle, Mail, Edit3, Trash2, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ExportDropdown from '../../../components/shared/ExportDropdown';
+import { isRequestAborted, useAbortableRequest, useDebouncedValue } from '../../../hooks/useDebouncedSearch';
+import { useOptimisticMutation } from '../../../hooks/useOptimisticMutation';
+import { KpiCardsSkeleton, TableSkeleton } from '../../../components/ui/Skeleton';
+import EmptyState from '../../../components/ui/EmptyState';
 
 interface Invoice { _id: string; invoiceNumber: string; invoiceDate: string; customerSnapshot: { name: string; mobile?: string }; grandTotal: number; amountReceived: number; balance: number; status: string; paymentMode: string; }
 
@@ -22,56 +26,80 @@ const ITEMS_PER_PAGE = 20;
 export default function SalesPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(false);
   const [activeTab, setActiveTab] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const { debouncedValue: debouncedSearch, isDebouncing } = useDebouncedValue(searchQuery, 350);
+  const { nextSignal, isLatest } = useAbortableRequest();
+  const { runOptimistic } = useOptimisticMutation();
   const [summary, setSummary] = useState<any>({});
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalInvoices, setTotalInvoices] = useState(0);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchQuery);
-      setCurrentPage(1);
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
+    setCurrentPage(1);
+  }, [debouncedSearch]);
+
+  const fetchData = useCallback(async () => {
+    const { signal, requestId } = nextSignal();
+    setLoading(true);
+    setFetchError(false);
+    try {
+      const activeSearch = debouncedSearch.trim();
+      const [invRes, sumRes] = await Promise.all([
+        invoicesApi.list({
+          status: activeTab !== 'All' ? activeTab.toLowerCase() : undefined,
+          search: activeSearch || undefined,
+          limit: activeSearch ? 500 : ITEMS_PER_PAGE,
+          page: activeSearch ? 1 : currentPage,
+          signal,
+        }),
+        invoicesApi.summary({ signal }),
+      ]);
+      if (!isLatest(requestId)) return;
+      setInvoices(invRes.data.invoices);
+      setTotalPages(invRes.data.pages || 1);
+      setTotalInvoices(invRes.data.total || 0);
+      setSummary(sumRes.data);
+    } catch (err) {
+      if (isRequestAborted(err) || !isLatest(requestId)) return;
+      setFetchError(true);
+      toast.error('Failed to load invoices');
+    } finally {
+      if (isLatest(requestId)) setLoading(false);
+    }
+  }, [activeTab, currentPage, debouncedSearch, nextSignal, isLatest]);
 
   useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true);
-      try {
-        const activeSearch = debouncedSearch.trim();
-        const [invRes, sumRes] = await Promise.all([
-          invoicesApi.list({
-            status: activeTab !== 'All' ? activeTab.toLowerCase() : undefined,
-            search: activeSearch || undefined,
-            limit: activeSearch ? 500 : ITEMS_PER_PAGE,
-            page: activeSearch ? 1 : currentPage,
-          }),
-          invoicesApi.summary(),
-        ]);
-        setInvoices(invRes.data.invoices);
-        setTotalPages(invRes.data.pages || 1);
-        setTotalInvoices(invRes.data.total || 0);
-        setSummary(sumRes.data);
-      } catch { toast.error('Failed to load invoices'); }
-      finally { setLoading(false); }
-    };
     fetchData();
-  }, [activeTab, currentPage, debouncedSearch]);
+  }, [fetchData]);
 
   const handleCancel = async (id: string, num: string) => {
     if (!confirm(`Cancel invoice ${num}?`)) return;
-    try { await invoicesApi.cancel(id); toast.success('Invoice cancelled'); setInvoices(inv => inv.map(i => i._id === id ? { ...i, status: 'cancelled' } : i)); }
-    catch { toast.error('Failed to cancel'); }
+    await runOptimistic({
+      key: `cancel-inv-${id}`,
+      getSnapshot: () => invoices,
+      applyOptimistic: () =>
+        setInvoices(inv => inv.map(i => (i._id === id ? { ...i, status: 'cancelled' } : i))),
+      rollback: prev => setInvoices(prev),
+      request: () => invoicesApi.cancel(id),
+      successMessage: 'Invoice cancelled',
+      errorMessage: 'Failed to cancel invoice',
+    });
   };
 
   const handleDelete = async (id: string, num: string) => {
     if (!confirm(`⚠️ PERMANENTLY DELETE invoice ${num}?\n\nThis action CANNOT be undone. The invoice will be removed forever.`)) return;
-    try { await invoicesApi.hardDelete(id); toast.success('Invoice permanently deleted'); setInvoices(inv => inv.filter(i => i._id !== id)); }
-    catch (e: any) { toast.error(e.response?.data?.message || 'Failed to delete invoice'); }
+    await runOptimistic({
+      key: `delete-inv-${id}`,
+      getSnapshot: () => invoices,
+      applyOptimistic: () => setInvoices(inv => inv.filter(i => i._id !== id)),
+      rollback: prev => setInvoices(prev),
+      request: () => invoicesApi.hardDelete(id),
+      successMessage: 'Invoice permanently deleted',
+      errorMessage: 'Failed to delete invoice',
+    });
   };
 
   const handleWhatsApp = (inv: Invoice) => {
@@ -96,9 +124,12 @@ Thank you for your business!`;
   return (
     <div className="flex flex-col min-h-screen">
       <Topbar title="Sales" />
-      <main className="flex-1 p-6 space-y-6">
+      <main className="flex-1 p-3 sm:p-6 space-y-5 sm:space-y-6">
         {/* KPI Row */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        {loading && invoices.length === 0 ? (
+          <KpiCardsSkeleton count={4} />
+        ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           {[
             { label: 'This Month', value: `₹${(summary.monthSales || 0).toFixed(2)}`, sub: `${summary.monthInvoiceCount || 0} invoices`, color: 'text-emerald-400', bg: 'bg-emerald-400/10' },
             { label: "Today's Sales", value: `₹${(summary.todaySales || 0).toFixed(2)}`, sub: 'Today', color: 'text-blue-400', bg: 'bg-blue-400/10' },
@@ -112,11 +143,12 @@ Thank you for your business!`;
             </div>
           ))}
         </div>
+        )}
 
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <h2 className="text-xl font-bold text-slate-900">All Invoices</h2>
-          <div className="flex items-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+          <h2 className="text-lg sm:text-xl font-bold text-slate-900">All Invoices</h2>
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
             <ExportDropdown 
               data={filteredInvoices}
               filename="Sales_Export"
@@ -130,15 +162,18 @@ Thank you for your business!`;
                 { header: 'Status', render: (inv) => STATUS_CONFIG[inv.status]?.label || inv.status }
               ]}
             />
-            <div className="relative">
+            <div className="relative w-full sm:w-72">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input 
                 type="text" 
                 placeholder="Search Bill No, Name, Phone, Item..."
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                className="pl-9 pr-8 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary w-72 text-slate-900"
+                className="pl-9 pr-10 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full text-slate-900 bg-white"
               />
+              {(isDebouncing || (loading && searchQuery)) && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-primary absolute right-8 top-1/2 -translate-y-1/2" />
+              )}
               {searchQuery && (
                 <button
                   type="button"
@@ -175,16 +210,33 @@ Thank you for your business!`;
 
         {/* Table */}
         {loading ? (
-          <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 text-slate-700 animate-spin" /></div>
+          <TableSkeleton rows={8} cols={7} withAvatar={false} />
+        ) : fetchError ? (
+          <EmptyState
+            variant="error"
+            title="Could not load sales invoices"
+            actionLabel="Retry"
+            onAction={fetchData}
+          />
         ) : filteredInvoices.length === 0 ? (
-          <div className="glass rounded-2xl p-16 text-center">
-            <FileText className="w-14 h-14 text-[#1A1A1A] mx-auto mb-4" />
-            <p className="text-slate-900 font-semibold text-lg">No invoices yet</p>
-            <p className="text-slate-600 text-sm mt-1 mb-6">Create your first GST invoice to get started</p>
-            <Link href="/dashboard/sales/new" className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-white hover:bg-primary-hover text-sm font-semibold hover:opacity-90 transition">
-              <Plus className="w-4 h-4" /> Create Invoice
-            </Link>
-          </div>
+          debouncedSearch.trim() || activeTab !== 'All' ? (
+            <EmptyState
+              variant="no-search"
+              title="We couldn't find any matching invoices."
+              description="Try changing your search query or switching back to All statuses."
+              actionLabel="Clear Filters"
+              onAction={() => { setSearchQuery(''); setActiveTab('All'); }}
+            />
+          ) : (
+            <EmptyState
+              variant="no-data"
+              icon={FileText}
+              title="No invoices yet"
+              description="Create your first GST or Non-GST invoice to start tracking sales and receivables."
+              actionLabel="Create Invoice"
+              actionHref="/dashboard/sales/new"
+            />
+          )
         ) : (
           <div className="glass rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
@@ -239,7 +291,7 @@ Thank you for your business!`;
                             </div>
                         </td>
                         <td className="px-5 py-4">
-                          <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <div className="flex items-center gap-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity">
                             <Link href={`/print/invoice/${inv._id}`} target="_blank" className="p-1.5 rounded-lg bg-[#E2E8F0] text-slate-600 hover:text-slate-900 hover:bg-[#D4D4D4] transition tooltip" title="Print Invoice">
                               <Printer className="w-4 h-4" />
                             </Link>

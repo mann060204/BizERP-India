@@ -38,6 +38,10 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { ReminderRecord } from '../../../components/layout/TopbarReminderPill';
+import { useDebouncedValue } from '../../../hooks/useDebouncedSearch';
+import { useOptimisticMutation } from '../../../hooks/useOptimisticMutation';
+import { TableSkeleton } from '../../../components/ui/Skeleton';
+import EmptyState from '../../../components/ui/EmptyState';
 
 type TabKey = 'today' | 'overdue' | 'upcoming' | 'bills' | 'quotations' | 'pending' | 'done';
 type PartyType = 'General' | 'Customer' | 'Supplier' | 'Bill';
@@ -159,6 +163,8 @@ export default function RemindersPage() {
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>('today');
   const [search, setSearch] = useState('');
+  const { debouncedValue: debouncedSearch } = useDebouncedValue(search, 300);
+  const { runOptimistic } = useOptimisticMutation();
 
   const [customers, setCustomers] = useState<{ _id: string; name: string }[]>([]);
   const [suppliers, setSuppliers] = useState<{ _id: string; name: string }[]>([]);
@@ -315,20 +321,27 @@ export default function RemindersPage() {
   };
 
   const handleToggleDone = async (rem: ReminderRecord) => {
-    const nextStatus = rem.status === 'done' ? 'pending' : 'done';
-    try {
-      const res = await remindersApi.markDone(rem._id, nextStatus);
-      const nextRem = res.data?.nextReminder;
-      if (nextStatus === 'done' && nextRem?.reminderDate) {
-        toast.success(`Marked done! Next cycle set for ${nextRem.reminderDate}`);
-      } else {
-        toast.success(nextStatus === 'done' ? 'Reminder marked done' : 'Reminder reopened');
-      }
-      await fetchAll();
-      window.dispatchEvent(new Event('erp:refresh-reminders'));
-    } catch {
-      toast.error('Failed to update status');
-    }
+    const nextStatus: 'pending' | 'done' = rem.status === 'done' ? 'pending' : 'done';
+    await runOptimistic({
+      key: `toggle-rem-${rem._id}`,
+      getSnapshot: () => reminders,
+      applyOptimistic: () =>
+        setReminders((prev) =>
+          prev.map((r) => (r._id === rem._id ? { ...r, status: nextStatus } : r))
+        ),
+      rollback: (prev) => setReminders(prev),
+      request: () => remindersApi.markDone(rem._id, nextStatus),
+      onSuccess: (res) => {
+        const nextRem = res.data?.nextReminder;
+        if (nextStatus === 'done' && nextRem?.reminderDate) {
+          toast.success(`Next recurring reminder set for ${nextRem.reminderDate}`);
+        }
+        void fetchAll();
+        window.dispatchEvent(new Event('erp:refresh-reminders'));
+      },
+      successMessage: nextStatus === 'done' ? 'Reminder marked done' : 'Reminder reopened',
+      errorMessage: 'Failed to update reminder status',
+    });
   };
 
   const handleSnooze15m = async (rem: ReminderRecord) => {
@@ -357,15 +370,21 @@ export default function RemindersPage() {
 
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this reminder?')) return;
-    try {
-      await remindersApi.delete(id);
-      toast.success('Reminder deleted');
-      if (editingId === id) resetForm();
-      await fetchAll();
-      window.dispatchEvent(new Event('erp:refresh-reminders'));
-    } catch {
-      toast.error('Failed to delete reminder');
-    }
+    await runOptimistic({
+      key: `delete-rem-${id}`,
+      getSnapshot: () => reminders,
+      applyOptimistic: () => {
+        setReminders((prev) => prev.filter((r) => r._id !== id));
+        if (editingId === id) resetForm();
+      },
+      rollback: (prev) => setReminders(prev),
+      request: () => remindersApi.delete(id),
+      onSuccess: () => {
+        window.dispatchEvent(new Event('erp:refresh-reminders'));
+      },
+      successMessage: 'Reminder deleted',
+      errorMessage: 'Failed to delete reminder',
+    });
   };
 
   const handleScheduleQuotationFollowUp = async (qId: string, markCompleted = false) => {
@@ -857,17 +876,21 @@ export default function RemindersPage() {
           </div>
 
           {loading ? (
-            <div className="flex justify-center py-16">
-              <Loader2 className="w-7 h-7 animate-spin text-amber-600" />
+            <div className="p-4">
+              <TableSkeleton rows={5} cols={4} withAvatar={false} />
             </div>
           ) : activeTab === 'quotations' ? (
             filteredPendingQuotations.length === 0 ? (
-              <div className="p-12 text-center">
-                <BellRing className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-                <p className="text-sm font-semibold text-slate-700">No pending quotations older than 7 days</p>
-                <p className="text-xs text-slate-500 mt-1">
-                  Pending quotations automatically appear here when awaiting follow-up for more than 7 days.
-                </p>
+              <div className="p-6">
+                <EmptyState
+                  variant={debouncedSearch.trim() ? 'no-search' : 'no-data'}
+                  icon={BellRing}
+                  compact
+                  title={debouncedSearch.trim() ? "We couldn't find matching quotation follow-ups." : 'No pending quotations older than 7 days'}
+                  description="Pending quotations automatically appear here when awaiting follow-up for more than 7 days."
+                  actionLabel={debouncedSearch.trim() ? 'Clear Search' : undefined}
+                  onAction={debouncedSearch.trim() ? () => setSearch('') : undefined}
+                />
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -942,12 +965,16 @@ export default function RemindersPage() {
               </div>
             )
           ) : currentTabList.length === 0 ? (
-            <div className="p-12 text-center">
-              <BellRing className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-              <p className="text-sm font-semibold text-slate-700">No reminders in this view</p>
-              <p className="text-xs text-slate-500 mt-1">
-                Pick a bill preset or schedule a reminder above with your date, time, and ringtone.
-              </p>
+            <div className="p-6">
+              <EmptyState
+                variant={debouncedSearch.trim() ? 'no-search' : 'no-data'}
+                icon={BellRing}
+                compact
+                title={debouncedSearch.trim() ? "We couldn't find any matching reminders." : 'No reminders in this view'}
+                description="Pick a bill preset or schedule a reminder above with your date, time, and ringtone."
+                actionLabel={debouncedSearch.trim() ? 'Clear Search' : undefined}
+                onAction={debouncedSearch.trim() ? () => setSearch('') : undefined}
+              />
             </div>
           ) : (
             <div className="divide-y divide-slate-100">

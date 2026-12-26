@@ -63,7 +63,7 @@ export default function AuthShell({ children, mode, registerStep = 0 }: AuthShel
         <div className="relative z-10 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-md flex items-center justify-center p-2 shadow-lg shadow-indigo-950/50">
-              <img src="/logo.png" alt="BizERP Logo" className="w-full h-full object-contain" />
+              <img src="/logo.png" alt="BizERP Logo" width={28} height={28} className="w-full h-full object-contain" />
             </div>
             <div>
               <span className="text-xl font-extrabold tracking-tight text-white block leading-none">
@@ -228,7 +228,7 @@ export default function AuthShell({ children, mode, registerStep = 0 }: AuthShel
           {/* Mobile Brand Header */}
           <div className="flex items-center gap-2.5 mb-7 lg:hidden">
             <div className="w-10 h-10 rounded-xl bg-slate-900 flex items-center justify-center p-1.5 shadow-md">
-              <img src="/logo.png" alt="BizERP Logo" className="w-full h-full object-contain" />
+              <img src="/logo.png" alt="BizERP Logo" width={28} height={28} className="w-full h-full object-contain" />
             </div>
             <div>
               <span className="text-slate-900 font-extrabold text-lg block leading-none">BizERP</span>

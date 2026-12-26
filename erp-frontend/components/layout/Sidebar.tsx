@@ -281,7 +281,7 @@ export default function Sidebar({ collapsed, setCollapsed }: { collapsed?: boole
       {/* Logo Area */}
       <div className={`sidebar-logo-area flex items-center gap-3 px-4 py-4 ${isCollapsed ? 'justify-center' : ''}`}>
         <div className="sidebar-logo-badge w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 shadow-lg">
-          <img src="/logo.png" alt="Logo" className="w-6 h-6 object-contain" onError={(e: any) => { e.target.style.display='none'; }} />
+          <img src="/logo.png" alt="Logo" width={24} height={24} className="w-6 h-6 object-contain" onError={(e: any) => { e.target.style.display='none'; }} />
         </div>
         {!isCollapsed && (
           <div className="flex flex-col">

@@ -5,6 +5,10 @@ import Topbar from '../../../components/layout/Topbar';
 import { expensesApi, businessApi, accountsApi, paymentModesApi } from '../../../lib/erp-api';
 import { Plus, Search, Receipt, Trash2, Loader2, X, Edit, AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { isRequestAborted, useAbortableRequest } from '../../../hooks/useDebouncedSearch';
+import { useOptimisticMutation } from '../../../hooks/useOptimisticMutation';
+import { KpiCardsSkeleton, TableSkeleton } from '../../../components/ui/Skeleton';
+import EmptyState from '../../../components/ui/EmptyState';
 
 interface Expense { _id: string; category: string; amount: number; date: string; paymentMode: string; vendorName?: string; notes?: string; totalWithTax: number; bankAccountId?: string; }
 interface PaymentModeDoc { _id: string; name: string; ledgerType: 'CASH' | 'BANK'; linkedAccountId: any; isActive: boolean; }
@@ -19,7 +23,10 @@ function ExpensesContent() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(false);
   const [summary, setSummary] = useState<any>({ monthTotal: 0, byCategory: [] });
+  const { nextSignal, isLatest } = useAbortableRequest();
+  const { runOptimistic } = useOptimisticMutation();
 
   const [modes, setModes] = useState<PaymentModeDoc[]>([]);
   const [modeResolution, setModeResolution] = useState<{ resolved: boolean; account: any; ledgerType: string; warning: string | null } | null>(null);
@@ -83,17 +90,25 @@ function ExpensesContent() {
   };
 
   const fetchExpenses = useCallback(async () => {
+    const { signal, requestId } = nextSignal();
     setLoading(true);
+    setFetchError(false);
     try {
       const [expRes, sumRes] = await Promise.all([
-        expensesApi.list({ category: search || undefined, limit: 100 }),
-        expensesApi.summary()
+        expensesApi.list({ category: search || undefined, limit: 100, signal }),
+        expensesApi.summary({ signal })
       ]);
+      if (!isLatest(requestId)) return;
       setExpenses(expRes.data.expenses);
       setSummary(sumRes.data);
-    } catch { toast.error('Failed to load expenses'); }
-    finally { setLoading(false); }
-  }, [search]);
+    } catch (err) {
+      if (isRequestAborted(err) || !isLatest(requestId)) return;
+      setFetchError(true);
+      toast.error('Failed to load expenses');
+    } finally {
+      if (isLatest(requestId)) setLoading(false);
+    }
+  }, [search, nextSignal, isLatest]);
 
   useEffect(() => { fetchExpenses(); }, [fetchExpenses]);
 
@@ -196,16 +211,27 @@ function ExpensesContent() {
 
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this expense record?')) return;
-    try { await expensesApi.delete(id); toast.success('Expense deleted'); fetchExpenses(); }
-    catch { toast.error('Failed to delete'); }
+    await runOptimistic({
+      key: `delete-exp-${id}`,
+      getSnapshot: () => expenses,
+      applyOptimistic: () => setExpenses(prev => prev.filter(e => e._id !== id)),
+      rollback: prev => setExpenses(prev),
+      request: () => expensesApi.delete(id),
+      onSuccess: () => fetchExpenses(),
+      successMessage: 'Expense deleted',
+      errorMessage: 'Failed to delete expense',
+    });
   };
 
   return (
     <div className="flex flex-col min-h-screen">
       <Topbar title="Expenses" />
-      <main className="flex-1 p-6 space-y-6">
+      <main className="flex-1 p-3 sm:p-6 space-y-5 sm:space-y-6">
         {/* KPI Row */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {loading && expenses.length === 0 ? (
+          <KpiCardsSkeleton count={3} />
+        ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
           <div className="glass rounded-2xl p-6 lg:col-span-1 flex flex-col justify-center">
             <p className="text-slate-600 text-sm font-medium uppercase tracking-wider mb-2">Total Expenses (This Month)</p>
             <p className="text-3xl font-bold text-red-400">₹{(summary.monthTotal || 0).toFixed(2)}</p>
@@ -224,6 +250,7 @@ function ExpensesContent() {
             )}
           </div>
         </div>
+        )}
 
         {/* Header & Filters */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -242,13 +269,32 @@ function ExpensesContent() {
 
         {/* Table */}
         {loading ? (
-          <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 text-slate-700 animate-spin" /></div>
+          <TableSkeleton rows={6} cols={6} withAvatar={false} />
+        ) : fetchError ? (
+          <EmptyState
+            variant="error"
+            title="Could not load expenses"
+            actionLabel="Retry"
+            onAction={fetchExpenses}
+          />
         ) : expenses.length === 0 ? (
-          <div className="glass rounded-2xl p-16 text-center">
-            <Receipt className="w-14 h-14 text-[#1A1A1A] mx-auto mb-4" />
-            <p className="text-slate-900 font-semibold text-lg">No expenses found</p>
-            <p className="text-slate-600 text-sm mt-1">Record your first expense to track outflows</p>
-          </div>
+          search ? (
+            <EmptyState
+              variant="no-search"
+              title="No expenses found in this category."
+              actionLabel="Show All Categories"
+              onAction={() => setSearch('')}
+            />
+          ) : (
+            <EmptyState
+              variant="no-data"
+              icon={Receipt}
+              title="No expenses recorded yet"
+              description="Record your shop, salary, utility, and operational expenses to track cash outflows."
+              actionLabel="Record Expense"
+              onAction={openCreate}
+            />
+          )
         ) : (
           <div className="glass rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">

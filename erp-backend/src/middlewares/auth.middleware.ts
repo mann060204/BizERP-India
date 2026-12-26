@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyToken } from '../utils/jwt';
+import { autoInvalidateByRoute } from './cache.middleware';
 
 export interface AuthRequest extends Request {
   user?: {
@@ -19,7 +20,7 @@ export const protect = (req: AuthRequest, res: Response, next: NextFunction): vo
   try {
     const decoded = verifyToken(token);
     req.user = decoded;
-    next();
+    autoInvalidateByRoute(req, res, next);
   } catch (error) {
     res.status(401).json({ message: 'Not authorized, token invalid or expired' });
   }

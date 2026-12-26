@@ -7,11 +7,12 @@ import {
   deleteReminder,
 } from '../controllers/reminder.controller';
 import { protect } from '../middlewares/auth.middleware';
+import { CACHE_TTL, cacheResponse } from '../middlewares/cache.middleware';
 
 const router = Router();
 router.use(protect);
 
-router.get('/', getReminders);
+router.get('/', cacheResponse('reminders', CACHE_TTL.REMINDERS), getReminders);
 router.post('/', createReminder);
 router.put('/:id', updateReminder);
 router.patch('/:id/done', markReminderDone);
