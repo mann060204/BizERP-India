@@ -167,7 +167,7 @@ function Customer360Content() {
       { label: 'Amount (Rs.)', getValue: inv => Number(inv.grandTotal || 0).toFixed(2) },
       { label: 'Paid (Rs.)', getValue: inv => Number(inv.amountReceived || 0).toFixed(2) },
       { label: 'Balance (Rs.)', getValue: inv => Number(inv.balance ?? Math.max(0, (inv.grandTotal || 0) - (inv.amountReceived || 0))).toFixed(2) },
-      { label: 'Status', getValue: inv => inv.status || '-' },
+      { label: 'Status', getValue: inv => (inv.status === 'draft' ? 'unpaid' : (inv.status || '-')) },
     ];
     const footer = ['Total', `${sortedInvoices.length} invoices`, totalSales.toFixed(2), totalPaid.toFixed(2), outstanding.toFixed(2), ''];
     if (mode === 'excel') {
@@ -375,7 +375,7 @@ function Customer360Content() {
                                 <td className="py-2 text-right">{INR(inv.grandTotal)}</td>
                                 <td className="py-2 text-right text-emerald-600">{INR(inv.amountReceived)}</td>
                                 <td className="py-2 text-right text-amber-600">{INR(bal)}</td>
-                                <td className="py-2 text-center"><span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${inv.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : inv.status === 'partial' ? 'bg-amber-50 text-amber-700' : 'bg-red-50 text-red-700'}`}>{inv.status}</span></td>
+                                <td className="py-2 text-center"><span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${inv.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : inv.status === 'partial' ? 'bg-amber-50 text-amber-700' : 'bg-red-50 text-red-700'}`}>{inv.status === 'draft' ? 'unpaid' : inv.status}</span></td>
                               </tr>
                             );
                           })}
@@ -494,7 +494,7 @@ function Customer360Content() {
                       </select>
                       <button onClick={() => exportCSV(`invoices_${selected?.name}.csv`,
                         ['Invoice', 'Date', 'Amount', 'Paid', 'Balance', 'Status'],
-                        sortedInvoices.map(i => [i.invoiceNumber, new Date(i.invoiceDate).toLocaleDateString('en-IN'), i.grandTotal, i.amountReceived, i.balance ?? Math.max(0,(i.grandTotal||0)-(i.amountReceived||0)), i.status])
+                        sortedInvoices.map(i => [i.invoiceNumber, new Date(i.invoiceDate).toLocaleDateString('en-IN'), i.grandTotal, i.amountReceived, i.balance ?? Math.max(0,(i.grandTotal||0)-(i.amountReceived||0)), i.status === 'draft' ? 'unpaid' : i.status])
                       )} className="flex items-center gap-1 text-xs px-3 py-1 border border-slate-200 rounded-lg hover:bg-slate-50 transition">
                         <Download className="w-3 h-3" /> Export
                       </button>
@@ -545,7 +545,7 @@ function Customer360Content() {
                                     : inv.status === 'partial'
                                     ? 'bg-amber-50 text-amber-700'
                                     : 'bg-red-50 text-red-700'
-                                }`}>{inv.status}</span>
+                                }`}>{inv.status === 'draft' ? 'unpaid' : inv.status}</span>
                               </td>
                             </tr>
                           );

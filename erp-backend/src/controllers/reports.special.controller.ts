@@ -2003,7 +2003,7 @@ export const getSupplierWisePurchase = async (req: AuthRequest, res: Response) =
 export const getSupplierRateComparison = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
-    const bills = await PurchaseBill.find({ businessId, status: { $nin: ['cancelled', 'draft'] } }).lean();
+    const bills = await PurchaseBill.find({ businessId, status: { $ne: 'cancelled' } }).lean();
 
     const map = new Map<string, any>(); // key: itemId
 
@@ -2072,7 +2072,7 @@ export const getSupplierRateComparison = async (req: AuthRequest, res: Response)
 export const getSupplierItemHistory = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
-    const bills = await PurchaseBill.find({ businessId, status: { $nin: ['cancelled', 'draft'] } }).lean();
+    const bills = await PurchaseBill.find({ businessId, status: { $ne: 'cancelled' } }).lean();
 
     const data: any[] = [];
     const suppliers = new Set();
@@ -2120,7 +2120,7 @@ export const getSupplierItemHistory = async (req: AuthRequest, res: Response) =>
 export const getTopSuppliers = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
-    const bills = await PurchaseBill.find({ businessId, status: { $nin: ['cancelled', 'draft'] } }).lean();
+    const bills = await PurchaseBill.find({ businessId, status: { $ne: 'cancelled' } }).lean();
 
     const map = new Map<string, any>();
     let grandTotal = 0;
@@ -2201,7 +2201,7 @@ export const getPurchaseReturnReport = async (req: AuthRequest, res: Response) =
 export const getPurchaseSummaryReport = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
-    const bills = await PurchaseBill.find({ businessId, status: { $nin: ['cancelled', 'draft'] } }).lean();
+    const bills = await PurchaseBill.find({ businessId, status: { $ne: 'cancelled' } }).lean();
 
     const map = new Map<string, any>(); // group by YYYY-MM
     let totalPur = 0, totalBills = 0;
@@ -2396,8 +2396,8 @@ export const getSupplierWiseProfit = async (req: AuthRequest, res: Response) => 
     // We'll map items sold back to their primary supplier.
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
     const [invoices, bills] = await Promise.all([
-      Invoice.find({ businessId, status: { $nin: ['cancelled', 'draft'] } }).lean(),
-      PurchaseBill.find({ businessId, status: { $nin: ['cancelled', 'draft'] } }).lean()
+      Invoice.find({ businessId, status: { $ne: 'cancelled' } }).lean(),
+      PurchaseBill.find({ businessId, status: { $ne: 'cancelled' } }).lean()
     ]);
 
     // Map item -> primary supplier (latest supplier)

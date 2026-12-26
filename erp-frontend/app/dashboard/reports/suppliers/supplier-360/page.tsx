@@ -131,7 +131,7 @@ function Supplier360Content() {
       { label: 'Amount (Rs.)', getValue: p => Number(p.grandTotal || 0).toFixed(2) },
       { label: 'Paid (Rs.)', getValue: p => Number(p.amountPaid || 0).toFixed(2) },
       { label: 'Balance (Rs.)', getValue: p => Number(p.balance ?? Math.max(0, (p.grandTotal || 0) - (p.amountPaid || 0))).toFixed(2) },
-      { label: 'Status', getValue: p => p.status || '-' },
+      { label: 'Status', getValue: p => (p.status === 'draft' ? 'unpaid' : p.status || '-') },
     ];
     const footer = ['Total', `${safePurchases.length} bills`, totalPurchases.toFixed(2), totalPaid.toFixed(2), outstanding.toFixed(2), ''];
     if (mode === 'excel') {
@@ -431,7 +431,7 @@ function Supplier360Content() {
                                   : p.status === 'partial'
                                   ? 'bg-amber-50 text-amber-700'
                                   : 'bg-red-50 text-red-700'
-                              }`}>{p.status || '—'}</span>
+                              }`}>{p.status === 'draft' ? 'unpaid' : p.status || '—'}</span>
                             </td>
                           </tr>
                         );})}

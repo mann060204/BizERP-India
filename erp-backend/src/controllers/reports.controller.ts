@@ -1062,7 +1062,7 @@ export const getItemList = async (req: AuthRequest, res: Response) => {
 export const getSalesAging = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
-    const invoices = await Invoice.find({ businessId, status: { $nin: ['cancelled', 'draft'] } })
+    const invoices = await Invoice.find({ businessId, status: { $ne: 'cancelled' } })
       .populate('customerId', 'name')
       .sort({ dueDate: 1 });
       
@@ -1139,7 +1139,7 @@ export const getSalesItemwise = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
     const agg = await Invoice.aggregate([
-      { $match: { businessId, status: { $nin: ['cancelled', 'draft'] } } },
+      { $match: { businessId, status: { $ne: 'cancelled' } } },
       { $unwind: '$lineItems' },
       {
         $group: {
@@ -1190,8 +1190,8 @@ export const getSalesInvoicewise = async (req: AuthRequest, res: Response) => {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
     const { customerId, from, to } = req.query as any;
 
-    // Build strict query — always scoped to this business
-    const query: any = { businessId, status: { $nin: ['draft', 'cancelled'] } };
+    // Build strict query — include unpaid ('draft') and all active invoices; exclude only cancelled
+    const query: any = { businessId, status: { $ne: 'cancelled' } };
 
     // CRITICAL: filter by customer when provided (Customer 360 requirement)
     if (customerId) {
@@ -1306,7 +1306,7 @@ export const getInvoicewiseMargin = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
     const agg = await Invoice.aggregate([
-      { $match: { businessId, status: { $nin: ['cancelled', 'draft'] } } },
+      { $match: { businessId, status: { $ne: 'cancelled' } } },
       { $unwind: '$lineItems' },
       {
         $lookup: {
@@ -1374,7 +1374,7 @@ export const getItemwiseMargin = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
     const agg = await Invoice.aggregate([
-      { $match: { businessId, status: { $nin: ['cancelled', 'draft'] } } },
+      { $match: { businessId, status: { $ne: 'cancelled' } } },
       { $unwind: '$lineItems' },
       {
         $lookup: {
@@ -1439,7 +1439,7 @@ export const getCustomerwiseMargin = async (req: AuthRequest, res: Response) => 
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
     const agg = await Invoice.aggregate([
-      { $match: { businessId, status: { $nin: ['cancelled', 'draft'] } } },
+      { $match: { businessId, status: { $ne: 'cancelled' } } },
       { $unwind: '$lineItems' },
       {
         $lookup: {
@@ -1508,7 +1508,7 @@ export const getCustomerwiseMargin = async (req: AuthRequest, res: Response) => 
 export const getSalesInvoicewiseSummary = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
-    const invoices = await Invoice.find({ businessId, status: { $nin: ['draft', 'cancelled'] } }).sort({ invoiceDate: -1 });
+    const invoices = await Invoice.find({ businessId, status: { $ne: 'cancelled' } }).sort({ invoiceDate: -1 });
 
     let totalTaxable = 0;
     let totalGST = 0;
@@ -1552,7 +1552,7 @@ export const getSalesCustomerwiseSummary = async (req: AuthRequest, res: Respons
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
     const agg = await Invoice.aggregate([
-      { $match: { businessId, status: { $nin: ['cancelled', 'draft'] } } },
+      { $match: { businessId, status: { $ne: 'cancelled' } } },
       {
         $group: {
           _id: '$customerId',
@@ -1601,7 +1601,7 @@ export const getSalesItemwiseSummary = async (req: AuthRequest, res: Response) =
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
     const agg = await Invoice.aggregate([
-      { $match: { businessId, status: { $nin: ['cancelled', 'draft'] } } },
+      { $match: { businessId, status: { $ne: 'cancelled' } } },
       { $unwind: '$lineItems' },
       {
         $group: {
@@ -1651,7 +1651,7 @@ export const getSalesItemwiseSummary = async (req: AuthRequest, res: Response) =
 export const getSalesGST = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
-    const invoices = await Invoice.find({ businessId, status: { $nin: ['draft', 'cancelled'] } }).sort({ invoiceDate: -1 });
+    const invoices = await Invoice.find({ businessId, status: { $ne: 'cancelled' } }).sort({ invoiceDate: -1 });
 
     let taxableSales = 0;
     let cgstTotal = 0;
@@ -2190,7 +2190,7 @@ export const getCustomerAccountBalances = async (req: AuthRequest, res: Response
 export const getPurchaseAging = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
-    const bills = await PurchaseBill.find({ businessId, status: { $nin: ['cancelled', 'draft'] }, balance: { $gt: 0 } }).sort({ dueDate: 1 });
+    const bills = await PurchaseBill.find({ businessId, status: { $ne: 'cancelled' }, balance: { $gt: 0 } }).sort({ dueDate: 1 });
 
     let totalOutstandingPayables = 0;
     let overdueBills = 0;
@@ -2275,7 +2275,7 @@ export const getPurchasesBillwise = async (req: AuthRequest, res: Response) => {
     const { supplierId, from, to } = req.query as any;
 
     // Build strict query — always scoped to this business
-    const query: any = { businessId, status: { $nin: ['cancelled', 'draft'] } };
+    const query: any = { businessId, status: { $ne: 'cancelled' } };
 
     // CRITICAL: filter by supplier when provided (Supplier 360 requirement)
     if (supplierId) {
@@ -2407,7 +2407,7 @@ export const getPurchasesItemwise = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
     const agg = await PurchaseBill.aggregate([
-      { $match: { businessId, status: { $nin: ['cancelled', 'draft'] } } },
+      { $match: { businessId, status: { $ne: 'cancelled' } } },
       { $unwind: '$lineItems' },
       { $group: {
           _id: '$lineItems.productId',
@@ -2453,7 +2453,7 @@ export const getPurchasesItemwise = async (req: AuthRequest, res: Response) => {
 export const getPurchasesBillwiseSummary = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
-    const bills = await PurchaseBill.find({ businessId, status: { $nin: ['cancelled', 'draft'] } }).sort({ billDate: -1 });
+    const bills = await PurchaseBill.find({ businessId, status: { $ne: 'cancelled' } }).sort({ billDate: -1 });
 
     let taxablePurchases = 0;
     let totalGST = 0;
@@ -2497,7 +2497,7 @@ export const getPurchasesItemwiseSummary = async (req: AuthRequest, res: Respons
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
     const agg = await PurchaseBill.aggregate([
-      { $match: { businessId, status: { $nin: ['cancelled', 'draft'] } } },
+      { $match: { businessId, status: { $ne: 'cancelled' } } },
       { $unwind: '$lineItems' },
       { $group: {
           _id: '$lineItems.productId',
@@ -2546,7 +2546,7 @@ export const getPurchasesSupplierwise = async (req: AuthRequest, res: Response) 
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
     const agg = await PurchaseBill.aggregate([
-      { $match: { businessId, status: { $nin: ['cancelled', 'draft'] } } },
+      { $match: { businessId, status: { $ne: 'cancelled' } } },
       { $group: {
           _id: '$supplierId',
           supplierName: { $first: '$supplierSnapshot.name' },
@@ -2593,7 +2593,7 @@ export const getPurchasesSupplierwise = async (req: AuthRequest, res: Response) 
 export const getPurchasesGST = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
-    const bills = await PurchaseBill.find({ businessId, status: { $nin: ['cancelled', 'draft'] } }).sort({ billDate: -1 });
+    const bills = await PurchaseBill.find({ businessId, status: { $ne: 'cancelled' } }).sort({ billDate: -1 });
 
     let totalTaxablePurchases = 0;
     let totalInputGST = 0;
@@ -2834,7 +2834,7 @@ export const getIndirectExpenses = async (req: AuthRequest, res: Response) => {
 export const getGSTR1 = async (req: AuthRequest, res: Response) => {
   try {
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
-    const invoices = await Invoice.find({ businessId, status: { $nin: ['cancelled', 'draft'] } }).lean();
+    const invoices = await Invoice.find({ businessId, status: { $ne: 'cancelled' } }).lean();
 
     let totalTaxableSales = 0;
     let totalGSTCollected = 0;
@@ -2904,7 +2904,7 @@ export const getGSTR3B = async (req: AuthRequest, res: Response) => {
 
     // 1. Output GST (Sales)
     const sales = await Invoice.aggregate([
-      { $match: { businessId, status: { $nin: ['cancelled', 'draft'] } } },
+      { $match: { businessId, status: { $ne: 'cancelled' } } },
       { $group: {
           _id: '$invoiceType',
           taxableValue: { $sum: '$totalTaxableAmount' },
@@ -2933,7 +2933,7 @@ export const getGSTR3B = async (req: AuthRequest, res: Response) => {
 
     // 2. Input GST (Purchases + Expenses)
     const purchases = await PurchaseBill.aggregate([
-      { $match: { businessId, status: { $nin: ['cancelled', 'draft'] } } },
+      { $match: { businessId, status: { $ne: 'cancelled' } } },
       { $group: {
           _id: null,
           taxableValue: { $sum: '$totalTaxableAmount' },
@@ -3193,7 +3193,7 @@ export const getDashboardTopCustomers = async (req: AuthRequest, res: Response) 
     const limit = parseInt(req.query.limit as string) || 5;
 
     const agg = await Invoice.aggregate([
-      { $match: { businessId: new mongoose.Types.ObjectId(businessId), invoiceDate: { $gte: start, $lte: end }, status: { $nin: ['cancelled', 'draft'] } } },
+      { $match: { businessId: new mongoose.Types.ObjectId(businessId), invoiceDate: { $gte: start, $lte: end }, status: { $ne: 'cancelled' } } },
       {
         $group: {
           _id: { $ifNull: ['$customerId', '$customerSnapshot.name'] },

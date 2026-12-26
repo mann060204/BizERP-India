@@ -52,7 +52,7 @@ export const getItemReportByCustomer = async (req: AuthRequest, res: Response): 
     } = req.query as Record<string, string>;
     const { from, to } = parseDateBounds(fromDate, toDate);
 
-    const invMatch: any = { businessId, status: { $nin: ['cancelled', 'draft'] } };
+    const invMatch: any = { businessId, status: { $ne: 'cancelled' } };
     if (from || to) {
       invMatch.invoiceDate = {};
       if (from) invMatch.invoiceDate.$gte = from;
@@ -172,8 +172,8 @@ export const getStockItemDetailReport = async (req: AuthRequest, res: Response):
         )
           .sort({ batchNo: 1 })
           .lean(),
-        Invoice.find({ businessId, status: { $nin: ['cancelled', 'draft'] } }).lean(),
-        PurchaseBill.find({ businessId, status: { $nin: ['cancelled', 'draft'] } }).lean(),
+        Invoice.find({ businessId, status: { $ne: 'cancelled' } }).lean(),
+        PurchaseBill.find({ businessId, status: { $ne: 'cancelled' } }).lean(),
         SalesReturn.find({ businessId, status: { $nin: ['cancelled', 'draft'] } }).lean(),
         PurchaseReturn.find({ businessId, status: { $nin: ['cancelled', 'draft'] } }).lean(),
         InventoryAdjustment.find(
@@ -933,7 +933,7 @@ export const getCustomerReportByItem = async (req: AuthRequest, res: Response): 
     const { customerId, fromDate, toDate, search, category } = req.query as Record<string, string>;
     const { from, to } = parseDateBounds(fromDate, toDate);
 
-    const invMatch: any = { businessId, status: { $nin: ['cancelled', 'draft'] } };
+    const invMatch: any = { businessId, status: { $ne: 'cancelled' } };
     if (customerId) {
       if (customerId === 'cash') invMatch.customerId = { $exists: false };
       else invMatch.customerId = new mongoose.Types.ObjectId(customerId);
@@ -1063,8 +1063,8 @@ export const getDiscountReport = async (req: AuthRequest, res: Response): Promis
     const { fromDate, toDate, type = 'all', search } = req.query as Record<string, string>;
     const { from, to } = parseDateBounds(fromDate, toDate);
 
-    const invMatch: any = { businessId, status: { $nin: ['cancelled', 'draft'] } };
-    const billMatch: any = { businessId, status: { $nin: ['cancelled', 'draft'] } };
+    const invMatch: any = { businessId, status: { $ne: 'cancelled' } };
+    const billMatch: any = { businessId, status: { $ne: 'cancelled' } };
 
     if (from || to) {
       invMatch.invoiceDate = {};
