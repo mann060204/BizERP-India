@@ -1309,8 +1309,9 @@ export default function NewInvoicePage() {
                       const clampedActual = clampQtyToBatchLimit(val, maxBatchStock, itemInput.unit, 'Actual Qty');
                       setItemInput(prev => {
                         const singleBatchNo = prev.batches?.length === 1 ? prev.batches[0].batchNo : prev.batchNo;
+                        const singleBatchId = prev.batchId || prev.batches?.[0]?.batchId;
                         const nextBatches = singleBatchNo && (!prev.batches || prev.batches.length <= 1)
-                          ? [{ batchNo: singleBatchNo, quantity: clampedActual }]
+                          ? [{ batchId: singleBatchId, batchNo: singleBatchNo, quantity: clampedActual }]
                           : prev.batches;
                         return { ...prev, actualQty: clampedActual, batches: nextBatches };
                       });

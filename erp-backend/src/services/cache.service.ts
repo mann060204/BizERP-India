@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { getRedisClient, getRedisKeyPrefix, pingRedis } from '../config/redis';
+import { getRedisClient, getRedisKeyPrefix, pingRedis, waitForRedisClient } from '../config/redis';
 
 export interface CacheBackendAdapter {
   get(key: string): Promise<string | null>;
@@ -118,12 +118,27 @@ export class CacheService {
     }
   }
 
+  private async getAdapterForInvalidation(): Promise<CacheBackendAdapter | null> {
+    if (this.adapterOverride) {
+      return this.adapterOverride();
+    }
+    const client = await waitForRedisClient();
+    if (!client) return null;
+    return {
+      get: (key: string) => client.get(key),
+      set: async (key: string, value: string, ttlSeconds: number) => {
+        await client.set(key, value, 'EX', Math.max(1, Math.floor(ttlSeconds)));
+      },
+      incr: (key: string) => client.incr(key),
+    };
+  }
+
   /**
    * Atomically invalidates all cached query variants within one or more namespaces
    * for a specific tenant scope by incrementing the namespace epoch version key.
    */
   async invalidateNamespaces(tenantScope: string, namespaces: string[]): Promise<void> {
-    const adapter = this.getAdapter();
+    const adapter = await this.getAdapterForInvalidation();
     if (!adapter || !tenantScope || !namespaces.length) return;
     const unique = Array.from(new Set(namespaces));
     await Promise.all(

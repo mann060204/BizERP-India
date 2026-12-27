@@ -518,11 +518,26 @@ export default function EditInvoicePage() {
       ? itemInput.actualQty!
       : itemInput.quantity;
 
+    const enteredUnit = itemInput.unit || itemInput.primaryUnit || 'Nos';
+    const mainUnit = itemInput.primaryUnit || enteredUnit;
+    let convertedQty = itemInput.quantity;
+    let conversionRateUsed: number | undefined;
+    if (enteredUnit !== mainUnit && itemInput.secondaryUnit && enteredUnit === itemInput.secondaryUnit) {
+      const rate = itemInput.conversionRate || 0;
+      if (rate > 0) {
+        convertedQty = itemInput.quantity / rate;
+        conversionRateUsed = rate;
+      }
+    }
+
     const newItem = calculateItem({
       ...itemInput,
       batches: (itemInput.batches && itemInput.batches.length > 1)
         ? itemInput.batches
         : (itemInput.batchNo ? [{ batchId: (itemInput as any).batchId, batchNo: itemInput.batchNo, quantity: effectiveSingleBatchQty }] : []),
+      enteredUnit,
+      convertedQty,
+      conversionRateUsed,
     });
     if (editingItemIdx !== null) {
       setLineItems(prev => [newItem, ...prev]);
@@ -1160,8 +1175,9 @@ export default function EditInvoicePage() {
                       const clampedActual = clampQtyToBatchLimit(val, maxBatchStock, itemInput.unit, 'Actual Qty');
                       setItemInput(prev => {
                         const singleBatchNo = prev.batches?.length === 1 ? prev.batches[0].batchNo : prev.batchNo;
+                        const singleBatchId = (prev as any).batchId || (prev.batches?.[0] as any)?.batchId;
                         const nextBatches = singleBatchNo && (!prev.batches || prev.batches.length <= 1)
-                          ? [{ batchNo: singleBatchNo, quantity: clampedActual }]
+                          ? [{ batchId: singleBatchId, batchNo: singleBatchNo, quantity: clampedActual }]
                           : prev.batches;
                         return { ...prev, actualQty: clampedActual, batches: nextBatches };
                       });

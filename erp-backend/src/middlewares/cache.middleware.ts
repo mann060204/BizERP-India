@@ -73,7 +73,58 @@ export function cacheResponse(
 }
 
 /**
- * Invalidates one or more cached namespaces automatically after any successful mutation (2xx).
+ * Prevents proxy, CDN, browser, or Redis caching on live stock and batch endpoints
+ * so inventory deductions are always visible immediately on the first query.
+ */
+export function noStoreStockCache(_req: AuthRequest, res: Response, next: NextFunction): void {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.setHeader('X-Cache', 'BYPASS-LIVE-STOCK');
+  next();
+}
+
+function attachPreResponseInvalidation(res: Response, tenantScope: string, namespaces: string[]): void {
+  let started = false;
+  const runInvalidation = async () => {
+    if (started || res.statusCode < 200 || res.statusCode >= 300 || !tenantScope || !namespaces.length) {
+      return;
+    }
+    started = true;
+    try {
+      await cacheService.invalidateNamespaces(tenantScope, namespaces);
+    } catch {
+      // Fall back silently; MongoDB remains authoritative
+    }
+  };
+
+  const origJson = res.json.bind(res);
+  res.json = ((body: any) => {
+    if (!started && res.statusCode >= 200 && res.statusCode < 300) {
+      void runInvalidation().finally(() => origJson(body));
+      return res;
+    }
+    return origJson(body);
+  }) as any;
+
+  const origSend = res.send.bind(res);
+  res.send = ((body?: any) => {
+    if (!started && res.statusCode >= 200 && res.statusCode < 300) {
+      void runInvalidation().finally(() => origSend(body));
+      return res;
+    }
+    return origSend(body);
+  }) as any;
+
+  res.on('finish', () => {
+    if (!started && res.statusCode >= 200 && res.statusCode < 300) {
+      void runInvalidation();
+    }
+  });
+}
+
+/**
+ * Invalidates one or more cached namespaces automatically before sending a successful mutation response (2xx).
  */
 export function invalidateOnMutation(
   namespaces: string[],
@@ -84,14 +135,10 @@ export function invalidateOnMutation(
       next();
       return;
     }
-    res.on('finish', () => {
-      if (res.statusCode >= 200 && res.statusCode < 300) {
-        const tenantScope = resolveTenantScope(req, options?.scope);
-        if (tenantScope) {
-          void cacheService.invalidateNamespaces(tenantScope, namespaces);
-        }
-      }
-    });
+    const tenantScope = resolveTenantScope(req, options?.scope);
+    if (tenantScope) {
+      attachPreResponseInvalidation(res, tenantScope, namespaces);
+    }
     next();
   };
 }
@@ -136,10 +183,8 @@ export function autoInvalidateByRoute(req: AuthRequest, res: Response, next: Nex
     next();
     return;
   }
-  res.on('finish', () => {
-    if (res.statusCode >= 200 && res.statusCode < 300 && req.user?.businessId) {
-      void cacheService.invalidateNamespaces(String(req.user.businessId), matched.namespaces);
-    }
-  });
+  if (req.user?.businessId) {
+    attachPreResponseInvalidation(res, String(req.user.businessId), matched.namespaces);
+  }
   next();
 }

@@ -6,6 +6,7 @@ let redisClient: Redis | null = null;
 let initialized = false;
 let currentStatus: RedisRuntimeStatus = 'disabled';
 let lastErrorMsg: string | null = null;
+let connectPromise: Promise<void> | null = null;
 
 function isRedisConfigured(): boolean {
   if (process.env.REDIS_ENABLED === 'false' || process.env.NODE_ENV === 'test') {
@@ -84,13 +85,19 @@ export function getRedisClient(): Redis | null {
         if (currentStatus === 'ready') currentStatus = 'degraded';
       });
 
-      redisClient.connect().catch(() => {
-        currentStatus = 'degraded';
-      });
+      connectPromise = redisClient
+        .connect()
+        .catch(() => {
+          currentStatus = 'degraded';
+        })
+        .finally(() => {
+          connectPromise = null;
+        });
     } catch (err: any) {
       currentStatus = 'degraded';
       lastErrorMsg = err?.name || 'InitError';
       redisClient = null;
+      connectPromise = null;
     }
   }
 
@@ -98,6 +105,23 @@ export function getRedisClient(): Redis | null {
     return null;
   }
   return redisClient;
+}
+
+/**
+ * Waits briefly for an in-flight Redis connection (e.g. during cold serverless mutations)
+ * so cache invalidation is not silently skipped right after a database write.
+ */
+export async function waitForRedisClient(timeoutMs = 1500): Promise<Redis | null> {
+  const ready = getRedisClient();
+  if (ready) return ready;
+  if (!redisClient || currentStatus !== 'connecting' || !connectPromise) {
+    return null;
+  }
+  await Promise.race([
+    connectPromise,
+    new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+  ]);
+  return getRedisClient();
 }
 
 export async function pingRedis(): Promise<{

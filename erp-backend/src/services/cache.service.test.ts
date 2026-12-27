@@ -1,4 +1,5 @@
 import { CacheBackendAdapter, CacheService, isSensitivePath } from './cache.service';
+import { autoInvalidateByRoute } from '../middlewares/cache.middleware';
 
 class InMemoryRedisMock implements CacheBackendAdapter {
   public store = new Map<string, { value: string; expiresAt: number }>();
@@ -83,5 +84,45 @@ describe('Redis CacheService', () => {
     expect(isSensitivePath('/api/v1/auth/me')).toBe(true);
     expect(isSensitivePath('/api/v1/customers/123/payments')).toBe(true);
     expect(isSensitivePath('/api/v1/products')).toBe(false);
+  });
+
+  it('awaits namespace invalidation before sending 2xx mutation JSON response', async () => {
+    const order: string[] = [];
+    const { cacheService } = require('./cache.service');
+    const spy = jest.spyOn(cacheService, 'invalidateNamespaces').mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 15));
+      order.push('invalidated');
+    });
+
+    const req: any = {
+      method: 'POST',
+      originalUrl: '/api/v1/invoices',
+      user: { businessId: 'biz1', userId: 'u1', role: 'admin' },
+    };
+
+    const listeners: Record<string, Function[]> = {};
+    const sent = new Promise<void>((resolve) => {
+      const res: any = {
+        statusCode: 201,
+        json: (_body: any) => {
+          order.push('json_sent');
+          resolve();
+          return res;
+        },
+        send: (body?: any) => body,
+        on: (ev: string, fn: Function) => {
+          listeners[ev] = listeners[ev] || [];
+          listeners[ev].push(fn);
+        },
+      };
+
+      autoInvalidateByRoute(req, res, () => {
+        res.json({ ok: true });
+      });
+    });
+
+    await sent;
+    expect(order).toEqual(['invalidated', 'json_sent']);
+    spy.mockRestore();
   });
 });

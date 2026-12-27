@@ -521,9 +521,10 @@ export default function NewQuotationPage() {
 
       return {
         ...prev,
+        batchId: batchObj?._id || undefined,
         batchNo,
         actualQty: nextActualQty,
-        batches: batchNo && nextActualQty > 0 ? [{ batchNo, quantity: nextActualQty }] : [],
+        batches: batchNo && nextActualQty > 0 ? [{ batchId: batchObj?._id, batchNo, quantity: nextActualQty }] : [],
         rate: nextRate,
         mrp: nextMrp,
         primaryRate: nextPrimaryRate,
