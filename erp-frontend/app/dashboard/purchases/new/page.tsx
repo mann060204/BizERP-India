@@ -1196,7 +1196,7 @@ export default function NewPurchasePage() {
 
       {showEditSupplierModal && supplierSnapshot && (
         <QuickAddSupplierModal 
-          supplierToEdit={{ ...supplierSnapshot, _id: supplierId }}
+          supplierToEdit={suppliers.find((sup: any) => sup._id === supplierId) || { ...supplierSnapshot, _id: supplierId }}
           onClose={() => setShowEditSupplierModal(false)}
           onAdded={(s) => {
             setSuppliers(suppliers.map(sup => sup._id === s._id ? s : sup));

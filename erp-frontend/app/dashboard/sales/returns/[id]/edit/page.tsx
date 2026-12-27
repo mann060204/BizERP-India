@@ -80,6 +80,7 @@ export default function NewSalesReturnPage() {
   const [showAdvancedSearch, setShowAdvancedSearch] = useState(false);
   const [showQuickAddModal, setShowQuickAddModal] = useState(false);
   const [showQuickAddCustomerModal, setShowQuickAddCustomerModal] = useState(false);
+  const [customerToEdit, setCustomerToEdit] = useState<Customer | null>(null);
   const [advGroup, setAdvGroup] = useState('');
   const [advBrand, setAdvBrand] = useState('');
   const [advLocation, setAdvLocation] = useState('');
@@ -490,9 +491,14 @@ export default function NewSalesReturnPage() {
               <div className="flex justify-between items-center mb-1">
                  <label className="erp-label !mb-0 flex items-center gap-1.5">
                    Customer <span className="text-red-500">*</span>
-                   <button onClick={() => setShowQuickAddCustomerModal(true)} className="text-emerald-500 hover:text-emerald-400 bg-emerald-500/10 p-0.5 rounded transition" title="Add Customer">
+                   <button onClick={() => { setCustomerToEdit(null); setShowQuickAddCustomerModal(true); }} className="text-emerald-500 hover:text-emerald-400 bg-emerald-500/10 p-0.5 rounded transition" title="Add Customer">
                      <UserPlus className="w-3.5 h-3.5" />
                    </button>
+                   {selectedCustomer && (
+                     <button onClick={() => { setCustomerToEdit(selectedCustomer); setShowQuickAddCustomerModal(true); }} className="text-blue-500 hover:text-blue-400 bg-blue-500/10 p-0.5 rounded transition" title="Edit Customer">
+                       <Pencil className="w-3.5 h-3.5" />
+                     </button>
+                   )}
                  </label>
                  {selectedCustomer && (() => {
                     const bal = selectedCustomer.currentBalance !== undefined ? selectedCustomer.currentBalance : (selectedCustomer.openingBalance || 0);
@@ -1076,10 +1082,15 @@ export default function NewSalesReturnPage() {
       {/* Quick Add Customer Modal */}
       {showQuickAddCustomerModal && (
         <QuickAddCustomerModal 
+          initialData={customerToEdit}
           onClose={() => setShowQuickAddCustomerModal(false)}
           onAdded={(newCustomer) => {
             setShowQuickAddCustomerModal(false);
-            setCustomers([...customers, newCustomer]);
+            if (customerToEdit) {
+              setCustomers(customers.map(c => c._id === newCustomer._id ? newCustomer : c));
+            } else {
+              setCustomers([...customers, newCustomer]);
+            }
             pickCustomer(newCustomer);
           }}
         />

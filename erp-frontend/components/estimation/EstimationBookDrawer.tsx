@@ -49,7 +49,7 @@ import toast from 'react-hot-toast';
 import {
   Calculator, X, Minus, Maximize2, Minimize2, Plus, UserPlus,
   Save, Printer, FileText, MessageCircle, Download, FolderOpen,
-  Trash2, Loader2, ExternalLink, Search, CheckCircle2,
+  Trash2, Loader2, ExternalLink, Search, CheckCircle2, Pencil,
 } from 'lucide-react';
 
 type ActiveSection = EstimationSectionFilter;
@@ -182,6 +182,7 @@ export default function EstimationBookDrawer() {
   const [products, setProducts] = useState<any[]>([]);
   const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
   const [showQuickAddCustomer, setShowQuickAddCustomer] = useState(false);
+  const [customerToEdit, setCustomerToEdit] = useState<any | null>(null);
 
   const [savedListOpen, setSavedListOpen] = useState(false);
   const [savedEstimates, setSavedEstimates] = useState<any[]>([]);
@@ -1514,12 +1515,28 @@ export default function EstimationBookDrawer() {
               </div>
               <button
                 type="button"
-                onClick={() => setShowQuickAddCustomer(true)}
+                onClick={() => {
+                  setCustomerToEdit(null);
+                  setShowQuickAddCustomer(true);
+                }}
                 className="p-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition"
                 title="Create New Customer"
               >
                 <UserPlus className="w-3.5 h-3.5" />
               </button>
+              {selectedEstimationCustomer && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomerToEdit(selectedEstimationCustomer);
+                    setShowQuickAddCustomer(true);
+                  }}
+                  className="p-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 transition"
+                  title="Edit Customer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              )}
               {selectedEstimationCustomer && (() => {
                 const cp = resolveCustomerPricingProfile(selectedEstimationCustomer);
                 return (
@@ -1975,17 +1992,25 @@ export default function EstimationBookDrawer() {
         </footer>
       </aside>
 
-      {/* Inline Customer Creation Modal */}
+      {/* Inline Customer Creation / Edit Modal */}
       {showQuickAddCustomer && (
         <QuickAddCustomerModal
-          initialData={{ name: customerName, mobile: customerPhone }}
-          onClose={() => setShowQuickAddCustomer(false)}
-          onAdded={(created) => {
-            if (created?._id) {
-              setCustomers((prev) => [created, ...prev]);
-              selectCustomer(created);
+          initialData={customerToEdit || { name: customerName, mobile: customerPhone }}
+          onClose={() => {
+            setShowQuickAddCustomer(false);
+            setCustomerToEdit(null);
+          }}
+          onAdded={(savedCustomer) => {
+            if (savedCustomer?._id) {
+              setCustomers((prev) =>
+                customerToEdit
+                  ? prev.map((c) => (c._id === savedCustomer._id ? savedCustomer : c))
+                  : [savedCustomer, ...prev]
+              );
+              selectCustomer(savedCustomer);
             }
             setShowQuickAddCustomer(false);
+            setCustomerToEdit(null);
           }}
         />
       )}
