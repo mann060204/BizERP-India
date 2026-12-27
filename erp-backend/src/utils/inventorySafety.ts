@@ -72,6 +72,25 @@ export async function isNegativeStockAllowed(
 }
 
 /**
+ * Returns true if the product has at least one active batch with positive stock.
+ */
+export async function hasPositiveBatches(
+  businessId: any,
+  productId: any,
+  session: mongoose.ClientSession | null = null
+): Promise<boolean> {
+  if (!businessId || !productId) return false;
+  const q = Batch.countDocuments({
+    businessId,
+    productId,
+    isActive: true,
+    currentStock: { $gt: MIN_POSITIVE_STOCK },
+  });
+  if (session) q.session(session);
+  return (await q) > 0;
+}
+
+/**
  * Generates an automatic unique batch code: AUTO-YYYYMMDD-01
  */
 export async function generateAutoBatchCode(

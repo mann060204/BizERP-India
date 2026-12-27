@@ -13,6 +13,7 @@ import {
   atomicAdjustProductStock,
   formatInsufficientBatchError,
   generateAutoBatchCode,
+  hasPositiveBatches,
   isNegativeStockAllowed,
   normalizeStockQty,
   resolveStrictExistingBatch,
@@ -253,7 +254,8 @@ export const adjustInventory = async (req: AuthRequest, res: Response): Promise<
       let resolvedBatch: any = null;
 
       if (type === 'subtract') {
-        if (batchId || (batchNo && String(batchNo).trim()) || product.enableTracking) {
+        const hasBatchInput = Boolean(batchId || (batchNo && String(batchNo).trim()));
+        if (hasBatchInput || (product.enableTracking && await hasPositiveBatches(businessId, productId, session))) {
           const bDoc = await resolveStrictExistingBatch({
             businessId,
             productId,

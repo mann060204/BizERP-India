@@ -22,6 +22,7 @@ import {
   atomicAdjustProductStock,
   diffUnchangedStockItems,
   formatInsufficientBatchError,
+  hasPositiveBatches,
   isNegativeStockAllowed,
   isServiceProduct,
   normalizeStockQty,
@@ -129,11 +130,11 @@ export async function applyInvoiceLineStockChange(params: {
       batchUpdates.push({ batchId: bDoc._id, batchNo: bDoc.batchNo, qtyMain, batchDoc: bDoc });
     }
   } else if (direction === 'deduct' && product.enableTracking) {
-    // Batch-tracked items MUST reference a valid existing batch on Stock Out / Sales
+    // Batch-tracked items MUST reference a valid existing batch on Stock Out / Sales when active batches exist
     const rawQty = (item.actualQty !== undefined && item.actualQty !== null && Number(item.actualQty) > 0)
       ? Number(item.actualQty)
       : Number(item.quantity || 0);
-    if (rawQty > 0) {
+    if (rawQty > 0 && await hasPositiveBatches(businessId, item.productId, session)) {
       throw new InventoryValidationError(
         `Batch selection is required for batch-tracked item "${product.name}". Please select an existing batch from the dropdown.`
       );
@@ -347,7 +348,7 @@ export async function validateInvoiceBatchStock(
       const rawQty = item.actualQty !== undefined && item.actualQty !== null && Number(item.actualQty) > 0
         ? Number(item.actualQty)
         : Number(item.quantity || 0);
-      if (prod.enableTracking && rawQty > 0) {
+      if (prod.enableTracking && rawQty > 0 && await hasPositiveBatches(businessId, item.productId, session)) {
         return `Batch selection is required for batch-tracked item "${prod.name}". Please select an existing batch from the dropdown.`;
       }
       if (rawQty > 0 && !isServiceProduct(prod)) {
