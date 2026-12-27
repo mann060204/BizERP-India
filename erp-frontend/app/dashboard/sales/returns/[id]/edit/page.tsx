@@ -13,8 +13,16 @@ import {
 import toast from 'react-hot-toast';
 import QuickAddItemModal from '../../../../../../components/modals/QuickAddItemModal';
 import QuickAddCustomerModal from '../../../../../../components/modals/QuickAddCustomerModal';
+import {
+  resolveCustomerPricingProfile,
+  getCustomerBatchPrice,
+  getItemEffectiveRateForCustomer,
+  getCustomerDropdownPriceMeta,
+  repriceDraftItemForCustomer,
+  repriceLineItemsForCustomer,
+} from '../../../../../../lib/partyUtils';
 
-interface Customer { _id: string; name: string; mobile?: string; gstin?: string; billingAddress?: string; priceCategory?: string; openingBalance?: number; currentBalance?: number; }
+interface Customer { _id: string; name: string; mobile?: string; gstin?: string; billingAddress?: string; priceCategory?: string; customerType?: string; category?: string; openingBalance?: number; currentBalance?: number; }
 interface Product { _id: string; name: string; sellingPrice: number; sellingPrice2?: number; sellingPrice3?: number; gstRate: number; hsnCode?: string; unit: string; secondaryUnit?: string; secSalePrice?: number; conversionRate?: number; isDefaultSecondaryUnit?: boolean; mrp?: number; location?: string; currentStock?: number; group?: string; brand?: string; batches?: any[];  description?: string; printDescription?: boolean; }
 interface LineItem { 
   productId?: string; productName: string; hsnCode: string; batchNo: string; tag: string; description: string;
@@ -218,6 +226,7 @@ export default function NewSalesReturnPage() {
   });
 
   const pickCustomer = (c: Customer) => {
+    const prevCustomer = selectedCustomer;
     setSelectedCustomer(c);
     setCustomerSearch(c.name);
     setContactNo(c.mobile || '');
@@ -241,21 +250,30 @@ export default function NewSalesReturnPage() {
     
     setCustomerGstin(c.gstin || '');
     setShowCustomerDD(false);
+
+    setItemInput(prev => repriceDraftItemForCustomer(prev, c, products));
+    setLineItems(prev => repriceLineItemsForCustomer(prev, prevCustomer, c, products, calculateItem));
   };
 
   const pickProduct = async (p: Product) => {
-    const isWholesale = selectedCustomer?.priceCategory === 'Wholesale';
-    const primaryRate = isWholesale ? (p.sellingPrice2 || p.sellingPrice) : p.sellingPrice;
+    const { baseRate, unitRate, retailBaseRate } = getItemEffectiveRateForCustomer(p, selectedCustomer);
     const defaultUnit = p.isDefaultSecondaryUnit && p.secondaryUnit ? p.secondaryUnit : p.unit;
-    let initialRate = defaultUnit === p.secondaryUnit && p.secSalePrice ? p.secSalePrice : primaryRate;
+    let initialRate = unitRate;
     let initialMrp = p.mrp || p.sellingPrice;
     let initialBatchNo = '';
+    let resolvedBaseRate = baseRate;
     
     if (p.batches && p.batches.length > 0) {
       const b = p.batches[0];
       initialBatchNo = b.batchNo;
-      initialRate = b.salePrice;
-      initialMrp = b.mrp;
+      const batchTierRate = getCustomerBatchPrice(b, selectedCustomer);
+      if (batchTierRate > 0) {
+        resolvedBaseRate = batchTierRate;
+        initialRate = (defaultUnit === p.secondaryUnit && p.conversionRate)
+          ? batchTierRate / p.conversionRate
+          : batchTierRate;
+      }
+      initialMrp = b.mrp || initialMrp;
     }
 
     setItemInput(prev => ({
@@ -270,12 +288,12 @@ export default function NewSalesReturnPage() {
       unit: defaultUnit,
       primaryUnit: p.unit,
       secondaryUnit: p.secondaryUnit,
-      primaryRate: primaryRate,
+      primaryRate: retailBaseRate,
       sellingPrice2: p.sellingPrice2,
       sellingPrice3: p.sellingPrice3,
       secSalePrice: p.secSalePrice,
       conversionRate: p.conversionRate,
-      selectedBaseRate: initialRate
+      selectedBaseRate: resolvedBaseRate
     }));
     setItemSearch(p.name);
     setShowItemDD(false);
@@ -487,16 +505,19 @@ export default function NewSalesReturnPage() {
               </div>
               <div className="relative">
                 <div className="flex w-full relative">
-                  <input value={customerSearch} onChange={e => { setCustomerSearch(e.target.value); setShowCustomerDD(true); }} onFocus={() => setShowCustomerDD(true)} className="erp-input w-full pr-24" placeholder="Search customer..." />
-                  <button type="button" onClick={() => setShowCustomerDD(!showCustomerDD)} className="absolute right-8 top-1.5 text-slate-400 hover:text-slate-600 bg-white px-1">
+                  <input value={customerSearch} onChange={e => { setCustomerSearch(e.target.value); setShowCustomerDD(true); }} onFocus={() => setShowCustomerDD(true)} className="erp-input w-full pr-36" placeholder="Search customer..." />
+                  <button type="button" onClick={() => setShowCustomerDD(!showCustomerDD)} className="absolute right-1.5 top-1.5 text-slate-400 hover:text-slate-600 bg-white px-1">
                     <ChevronDown className="w-4 h-4" />
                   </button>
                 </div>
-                {selectedCustomer && (
-                   <span className={`absolute right-1 top-1 text-[9px] px-1.5 py-1 rounded font-bold uppercase tracking-wider ${selectedCustomer.priceCategory === 'Wholesale' ? 'bg-purple-100 text-purple-700' : 'bg-action-100 text-primary-hover'}`}>
-                      {selectedCustomer.priceCategory === 'Wholesale' ? 'Wholesaler' : 'Retailer'}
-                   </span>
-                )}
+                {selectedCustomer && (() => {
+                  const custPricing = resolveCustomerPricingProfile(selectedCustomer);
+                  return (
+                    <span title={`${selectedCustomer.customerType || custPricing.badgeLabel} • ${selectedCustomer.priceCategory || 'Retail'} Pricing`} className={`absolute right-7 top-1 text-[9px] px-1.5 py-1 rounded font-bold uppercase tracking-wider max-w-[110px] truncate ${custPricing.badgeClassName}`}>
+                      {custPricing.badgeLabel}
+                    </span>
+                  );
+                })()}
                 {showCustomerDD && filteredCustomers.length > 0 && (
                   <div className="absolute top-full left-0 right-0 bg-white border border-slate-200 z-50 max-h-40 overflow-y-auto shadow-2xl">
                     {filteredCustomers.map(c => (
@@ -601,8 +622,17 @@ export default function NewSalesReturnPage() {
                             <span className="text-[9px] text-slate-600">Stock: <span className={p.currentStock! <= 0 ? 'text-red-600 font-bold' : 'text-emerald-600'}>{parseFloat((p.currentStock || 0).toFixed(2))}</span></span>
                           </div>
                           <div className="flex gap-2 items-center">
-                             {p.sellingPrice2 && <span className="text-[9px] text-purple-400 bg-purple-900/20 px-1 rounded opacity-0 group-hover:opacity-100">W: ₹{p.sellingPrice2}</span>}
-                             <span className="text-slate-600 font-semibold text-xs">₹{p.sellingPrice}</span>
+                             {(() => {
+                               const pm = getCustomerDropdownPriceMeta(p, selectedCustomer);
+                               return (
+                                 <>
+                                   {pm.secondaryHint && (
+                                     <span className="text-[9px] text-slate-500 bg-slate-100 px-1 rounded opacity-0 group-hover:opacity-100">{pm.secondaryHint}</span>
+                                   )}
+                                   <span className={pm.priceClassName}>{pm.tierTag ? `${pm.tierTag} ` : ''}₹{pm.activePrice}</span>
+                                 </>
+                               );
+                             })()}
                           </div>
                         </div>
                       ))}

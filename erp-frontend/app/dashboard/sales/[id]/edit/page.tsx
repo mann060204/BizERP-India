@@ -18,8 +18,16 @@ import InlineBatchSelect from '../../../../../components/shared/InlineBatchSelec
 import DecimalNumberInput from '../../../../../components/shared/DecimalNumberInput';
 import { getSelectedBatchesMaxStock, getBatchMaxStockInUnit, getUsedBatchQtyInGrid, clampQtyToBatchLimit, round3 } from '../../../../../lib/batchStockUtils';
 import { convertQuantity } from '../../../../../lib/unitConversion';
+import {
+  resolveCustomerPricingProfile,
+  getCustomerBatchPrice,
+  getItemEffectiveRateForCustomer,
+  getCustomerDropdownPriceMeta,
+  repriceDraftItemForCustomer,
+  repriceLineItemsForCustomer,
+} from '../../../../../lib/partyUtils';
 
-interface Customer { _id: string; name: string; mobile?: string; gstin?: string; billingAddress?: string; priceCategory?: string; openingBalance?: number; currentBalance?: number; }
+interface Customer { _id: string; name: string; mobile?: string; gstin?: string; billingAddress?: string; priceCategory?: string; customerType?: string; category?: string; openingBalance?: number; currentBalance?: number; }
 interface Product { _id: string; name: string; printName?: string; type?: 'product' | 'service' | string; productType?: string; category?: string; enableTracking?: boolean; sellingPrice: number; sellingPrice2?: number; sellingPrice3?: number; gstRate: number; hsnCode?: string; unit: string; secondaryUnit?: string; secSalePrice?: number; conversionRate?: number; isDefaultSecondaryUnit?: boolean; mrp?: number; location?: string; currentStock?: number; group?: string; brand?: string; batches?: any[]; availableBatches?: any[]; description?: string; printDescription?: boolean; }
 const isServiceItem = (p?: Partial<Product> | null): boolean => {
   if (!p) return false;
@@ -351,6 +359,7 @@ export default function EditInvoicePage() {
   });
 
   const pickCustomer = (c: Customer) => {
+    const prevCustomer = selectedCustomer;
     setSelectedCustomer(c);
     setCustomerSearch(c.name);
     setContactNo(c.mobile || '');
@@ -376,13 +385,15 @@ export default function EditInvoicePage() {
     
     setCustomerGstin(c.gstin || '');
     setShowCustomerDD(false);
+
+    setItemInput(prev => repriceDraftItemForCustomer(prev, c, products));
+    setLineItems(prev => repriceLineItemsForCustomer(prev, prevCustomer, c, products, calculateItem));
   };
 
   const pickProduct = async (p: Product) => {
-    const isWholesale = selectedCustomer?.priceCategory === 'Wholesale';
-    const primaryRate = isWholesale ? (p.sellingPrice2 || p.sellingPrice) : p.sellingPrice;
+    const { baseRate, unitRate, retailBaseRate } = getItemEffectiveRateForCustomer(p, selectedCustomer);
     const defaultUnit = p.isDefaultSecondaryUnit && p.secondaryUnit ? p.secondaryUnit : p.unit;
-    let initialRate = defaultUnit === p.secondaryUnit && p.secSalePrice ? p.secSalePrice : primaryRate;
+    let initialRate = unitRate;
     let initialMrp = p.mrp || p.sellingPrice;
     let initialBatchNo = '';
 
@@ -402,12 +413,12 @@ export default function EditInvoicePage() {
       unit: defaultUnit,
       primaryUnit: p.unit,
       secondaryUnit: p.secondaryUnit,
-      primaryRate: primaryRate,
+      primaryRate: retailBaseRate,
       sellingPrice2: p.sellingPrice2,
       sellingPrice3: p.sellingPrice3,
       secSalePrice: p.secSalePrice,
       conversionRate: p.conversionRate,
-      selectedBaseRate: initialRate
+      selectedBaseRate: baseRate
     }));
     setItemSearch(p.name);
     setShowItemDD(false);
@@ -604,8 +615,7 @@ export default function EditInvoicePage() {
       let nextActualQty = prev.actualQty || 0;
 
       if (batchObj && batchNo) {
-        const isWholesale = selectedCustomer?.priceCategory === 'Wholesale';
-        const tierRate = isWholesale && batchObj.salePrice2 > 0 ? batchObj.salePrice2 : (batchObj.salePrice || 0);
+        const tierRate = getCustomerBatchPrice(batchObj, selectedCustomer);
         if (tierRate > 0) {
           nextBaseRate = tierRate;
           nextRate = (prev.unit === prev.secondaryUnit && prev.conversionRate)
@@ -906,16 +916,19 @@ export default function EditInvoicePage() {
                       }
                       else if (e.key === 'Escape') { setShowCustomerDD(false); }
                     }}
-                    className="erp-input w-full pr-24" placeholder="Search customer..." />
-                  <button type="button" onClick={() => setShowCustomerDD(!showCustomerDD)} className="absolute right-8 top-1.5 text-slate-400 hover:text-slate-600 bg-white px-1">
+                    className="erp-input w-full pr-36" placeholder="Search customer..." />
+                  <button type="button" onClick={() => setShowCustomerDD(!showCustomerDD)} className="absolute right-1.5 top-1.5 text-slate-400 hover:text-slate-600 bg-white px-1">
                     <ChevronDown className="w-4 h-4" />
                   </button>
                 </div>
-                {selectedCustomer && (
-                   <span className={`absolute right-1 top-1 text-[9px] px-1.5 py-1 rounded font-bold uppercase tracking-wider ${selectedCustomer.priceCategory === 'Wholesale' ? 'bg-purple-100 text-purple-700' : 'bg-action-100 text-primary-hover'}`}>
-                      {selectedCustomer.priceCategory === 'Wholesale' ? 'Wholesaler' : 'Retailer'}
-                   </span>
-                )}
+                {selectedCustomer && (() => {
+                  const custPricing = resolveCustomerPricingProfile(selectedCustomer);
+                  return (
+                    <span title={`${selectedCustomer.customerType || custPricing.badgeLabel} • ${selectedCustomer.priceCategory || 'Retail'} Pricing`} className={`absolute right-7 top-1 text-[9px] px-1.5 py-1 rounded font-bold uppercase tracking-wider max-w-[110px] truncate ${custPricing.badgeClassName}`}>
+                      {custPricing.badgeLabel}
+                    </span>
+                  );
+                })()}
                 {showCustomerDD && filteredCustomers.length > 0 && (
                   <div className="absolute top-full left-0 right-0 bg-white border border-slate-200 z-50 max-h-40 overflow-y-auto shadow-2xl">
                     {filteredCustomers.map((c, idx) => (
@@ -1030,8 +1043,17 @@ export default function EditInvoicePage() {
                             )}
                           </div>
                           <div className="flex gap-2 items-center">
-                             {p.sellingPrice2 && <span className="text-[9px] text-purple-400 bg-purple-900/20 px-1 rounded opacity-0 group-hover:opacity-100">W: ₹{p.sellingPrice2}</span>}
-                             <span className="text-slate-600 font-semibold text-xs">₹{p.sellingPrice}</span>
+                             {(() => {
+                               const pm = getCustomerDropdownPriceMeta(p, selectedCustomer);
+                               return (
+                                 <>
+                                   {pm.secondaryHint && (
+                                     <span className="text-[9px] text-slate-500 bg-slate-100 px-1 rounded opacity-0 group-hover:opacity-100">{pm.secondaryHint}</span>
+                                   )}
+                                   <span className={pm.priceClassName}>{pm.tierTag ? `${pm.tierTag} ` : ''}₹{pm.activePrice}</span>
+                                 </>
+                               );
+                             })()}
                           </div>
                         </div>
                       ))}
@@ -1041,6 +1063,7 @@ export default function EditInvoicePage() {
                     const prod = products.find(p => p._id === itemInput.productId);
                     if (isServiceItem(prod)) return null;
                     const avail = prod?.availableBatches || prod?.batches || [];
+                    const custPricing = resolveCustomerPricingProfile(selectedCustomer);
                     return (
                       <InlineBatchSelect
                         availableBatches={avail}
@@ -1048,7 +1071,8 @@ export default function EditInvoicePage() {
                         selectedBatches={itemInput.batches}
                         unit={itemInput.unit}
                         item={prod}
-                        isWholesale={selectedCustomer?.priceCategory === 'Wholesale'}
+                        isWholesale={custPricing.isWholesale}
+                        priceTier={custPricing.priceTier}
                         extraAllowedMap={getExtraAllowedMapForProduct(itemInput.productId, itemInput.unit, prod)}
                         autoOpenTrigger={batchOpenTrigger}
                         onChange={handleInputBatchChange}
@@ -1657,7 +1681,7 @@ export default function EditInvoicePage() {
           unit={pendingBatchItem.itemInputData.unit}
           availableBatches={pendingBatchItem.product.availableBatches || pendingBatchItem.product.batches || []}
           item={pendingBatchItem.product}
-          defaultPriceTier={selectedCustomer?.priceCategory === 'Wholesale' ? '2' : '1'}
+          defaultPriceTier={resolveCustomerPricingProfile(selectedCustomer).priceTier}
           onClose={() => {
             setShowBatchModal(false);
             setPendingBatchItem(null);

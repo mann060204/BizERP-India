@@ -34,6 +34,7 @@ import {
   parseGstinDetails,
   formatUdyamNumber,
   getStateByCode,
+  inferPriceCategoryFromCustomerType,
 } from '../../lib/partyUtils';
 import {
   CustomerMeasurement,
@@ -319,7 +320,19 @@ export default function CustomerManagementWorkspace({
   };
 
   const updateField = <K extends keyof PartyFormState>(key: K, value: PartyFormState[K]) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
+    setForm((prev) => {
+      const next: PartyFormState = { ...prev, [key]: value };
+      if (key === 'customerType') {
+        const inferred = inferPriceCategoryFromCustomerType(String(value || ''));
+        if (inferred) next.priceCategory = inferred;
+      } else if (key === 'category' && prev.priceCategory !== 'Custom') {
+        const inferred = inferPriceCategoryFromCustomerType(String(value || ''));
+        if (inferred && (inferred === 'Wholesale' || !prev.priceCategory)) {
+          next.priceCategory = inferred;
+        }
+      }
+      return next;
+    });
     if (key === 'name' || key === 'mobile') {
       setErrors((prev) => ({ ...prev, [key]: false }));
     }
@@ -419,7 +432,7 @@ export default function CustomerManagementWorkspace({
       const payloadForm: PartyFormState = {
         ...form,
         category: form.category || 'Regular',
-        customerType: form.customerType || 'Individual',
+        customerType: form.customerType || 'Retailer',
       };
       const payload = buildPartyPayload(payloadForm, photo, 'customer', !isNew);
 
@@ -866,7 +879,10 @@ export default function CustomerManagementWorkspace({
               </h2>
               <p className="text-xs font-medium text-[#475569] mt-0.5 truncate">
                 {isNew ? `${shortCode} (Pending)` : shortCode} &bull;{' '}
-                {form.category ? `${form.category} Customer` : 'Category Not Selected'}
+                {form.customerType || form.category
+                  ? `${form.customerType || form.category} Customer`
+                  : 'Category Not Selected'}
+                {form.priceCategory ? ` • ${form.priceCategory} Pricing` : ''}
               </p>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs font-semibold text-[#1E293B]">
                 <span className="inline-flex items-center gap-1.5">

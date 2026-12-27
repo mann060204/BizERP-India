@@ -43,6 +43,7 @@ import {
 } from '../../lib/estimationPdf';
 import { setCachedBusinessProfile } from '../../lib/report-export';
 import { customersApi, productsApi, businessApi, estimationsApi } from '../../lib/erp-api';
+import { getCustomerProductPrice, resolveCustomerPricingProfile } from '../../lib/partyUtils';
 import QuickAddCustomerModal from '../modals/QuickAddCustomerModal';
 import toast from 'react-hot-toast';
 import {
@@ -934,6 +935,19 @@ export default function EstimationBookDrawer() {
       .slice(0, 12);
   }, [customers, customerName]);
 
+  const selectedEstimationCustomer = useMemo(
+    () => customers.find((c: any) => String(c._id) === String(customerId)) || null,
+    [customers, customerId]
+  );
+
+  const customerPricedProducts = useMemo(() => {
+    if (!selectedEstimationCustomer) return products;
+    return products.map((p: any) => ({
+      ...p,
+      sellingPrice: getCustomerProductPrice(p, selectedEstimationCustomer),
+    }));
+  }, [products, selectedEstimationCustomer]);
+
   const selectCustomer = (c: any) => {
     setCustomerId(c._id);
     setCustomerName(c.name || '');
@@ -1506,6 +1520,14 @@ export default function EstimationBookDrawer() {
               >
                 <UserPlus className="w-3.5 h-3.5" />
               </button>
+              {selectedEstimationCustomer && (() => {
+                const cp = resolveCustomerPricingProfile(selectedEstimationCustomer);
+                return (
+                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${cp.badgeClassName}`}>
+                    {cp.badgeLabel}
+                  </span>
+                );
+              })()}
             </div>
 
             <div className="flex items-center gap-1.5 text-xs">
@@ -1586,7 +1608,7 @@ export default function EstimationBookDrawer() {
               settings={curtainSettings}
               extras={curtainExtras}
               summary={curtainSummary}
-              products={products}
+              products={customerPricedProducts}
               onUpdateSettings={setCurtainSettings}
               onResetSettings={() => {
                 setCurtainSettings(DEFAULT_CURTAIN_SETTINGS);
@@ -1637,7 +1659,7 @@ export default function EstimationBookDrawer() {
               settings={romanSettings}
               extras={romanExtras}
               summary={romanSummary}
-              products={products}
+              products={customerPricedProducts}
               onUpdateSettings={setRomanSettings}
               onResetSettings={() => {
                 setRomanSettings(DEFAULT_ROMAN_SETTINGS);
@@ -1682,7 +1704,7 @@ export default function EstimationBookDrawer() {
               settings={blindsSettings}
               extras={blindsExtras}
               summary={blindsSummary}
-              products={products}
+              products={customerPricedProducts}
               onUpdateSettings={setBlindsSettings}
               onResetSettings={() => {
                 setBlindsSettings(DEFAULT_BLINDS_SETTINGS);
@@ -1727,7 +1749,7 @@ export default function EstimationBookDrawer() {
               settings={mattressSettings}
               extras={mattressExtras}
               summary={mattressSummary}
-              products={products}
+              products={customerPricedProducts}
               onUpdateSettings={setMattressSettings}
               onSyncModelChange={(updatedModel) =>
                 setMattressRows((prev) =>
@@ -1792,7 +1814,7 @@ export default function EstimationBookDrawer() {
               settings={mosquitoSettings}
               extras={mosquitoExtras}
               summary={mosquitoSummary}
-              products={products}
+              products={customerPricedProducts}
               onUpdateSettings={setMosquitoSettings}
               onSyncCatalogRate={(updatedEntry) =>
                 setMosquitoRows((prev) =>

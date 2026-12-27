@@ -8,8 +8,9 @@ interface InlineBatchSelectProps {
   selectedBatchNo?: string;
   selectedBatches?: { batchNo: string; batchId?: string; quantity: number }[];
   unit?: string;
-  item?: { unit?: string; secondaryUnit?: string; conversionRate?: number; sellingPrice2?: number; designNo?: string; shadeCode?: string; location?: string } | null;
+  item?: { unit?: string; secondaryUnit?: string; conversionRate?: number; sellingPrice2?: number; sellingPrice3?: number; designNo?: string; shadeCode?: string; location?: string } | null;
   isWholesale?: boolean;
+  priceTier?: '1' | '2' | '3';
   extraAllowedMap?: Record<string, number>;
   onlyPositive?: boolean;
   placeholder?: string;
@@ -25,6 +26,7 @@ export default function InlineBatchSelect({
   unit,
   item,
   isWholesale,
+  priceTier,
   extraAllowedMap = {},
   onlyPositive = true,
   placeholder,
@@ -107,10 +109,17 @@ export default function InlineBatchSelect({
     };
   }, [open]);
 
+  const effectiveTier: '1' | '2' | '3' = priceTier || (isWholesale ? '2' : '1');
+  const getBatchTierPrice = (b: any) => {
+    if (effectiveTier === '3') return b.salePrice3 > 0 ? b.salePrice3 : (b.salePrice2 > 0 ? b.salePrice2 : (b.salePrice || 0));
+    if (effectiveTier === '2') return b.salePrice2 > 0 ? b.salePrice2 : (b.salePrice || 0);
+    return b.salePrice || 0;
+  };
+
   const formatOptionLabel = (b: any) => {
     const bNo = String(b.batchNo);
     const maxAvail = getBatchMaxStockInUnit(b, item, activeUnit, extraAllowedMap[bNo] || 0);
-    const price = isWholesale && b.salePrice2 > 0 ? b.salePrice2 : (b.salePrice || 0);
+    const price = getBatchTierPrice(b);
     const designNo = b.designNo || item?.designNo;
     const shadeCode = b.shadeCode || item?.shadeCode;
     const loc = b.location || item?.location;
@@ -335,7 +344,7 @@ export default function InlineBatchSelect({
             const selected = String(activeValue) === bNo;
             const highlighted = highlightIdx === idx;
             const maxAvail = getBatchMaxStockInUnit(b, item, activeUnit, extraAllowedMap[bNo] || 0);
-            const price = isWholesale && b.salePrice2 > 0 ? b.salePrice2 : (b.salePrice || 0);
+            const price = getBatchTierPrice(b);
             return (
               <button
                 key={b._id || bNo}

@@ -46,6 +46,19 @@ export const getCustomer = async (req: AuthRequest, res: Response): Promise<void
   } catch (e: any) { res.status(500).json({ message: e.message }); }
 };
 
+const inferPriceCategoryFromType = (customerType?: string, category?: string): string | null => {
+  const ct = String(customerType || '').trim().toLowerCase();
+  const cat = String(category || '').trim().toLowerCase();
+  const check = ct || cat;
+  if (!check) return null;
+  if (check.includes('wholesal') || check.includes('dealer')) return 'Wholesale';
+  if (check.includes('distributor')) return 'Distributor';
+  if (check.includes('manufacturer')) return 'Manufacturer';
+  if (check.includes('retail') || check === 'individual' || check === 'walk-in') return 'Retail';
+  if (cat.includes('wholesal') || cat.includes('dealer')) return 'Wholesale';
+  return null;
+};
+
 // POST /api/v1/customers
 export const createCustomer = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -73,8 +86,14 @@ export const createCustomer = async (req: AuthRequest, res: Response): Promise<v
       ? req.body.activities
       : [{ title: 'Customer Profile Created', meta: `${nowStr} - by Staff`, color: 'blue', createdAt: new Date() }];
 
+    const payload = { ...req.body };
+    if (!payload.priceCategory) {
+      const inferred = inferPriceCategoryFromType(payload.customerType, payload.category);
+      if (inferred) payload.priceCategory = inferred;
+    }
+
     const customer = await Customer.create({
-      ...req.body,
+      ...payload,
       activities: initialActivities,
       businessId: req.user!.businessId,
     });
@@ -106,9 +125,15 @@ export const updateCustomer = async (req: AuthRequest, res: Response): Promise<v
       }
     }
 
+    const updatePayload = { ...req.body };
+    if (!updatePayload.priceCategory && (updatePayload.customerType || updatePayload.category)) {
+      const inferred = inferPriceCategoryFromType(updatePayload.customerType, updatePayload.category);
+      if (inferred) updatePayload.priceCategory = inferred;
+    }
+
     const customer = await Customer.findOneAndUpdate(
       { _id: req.params['id'], businessId: req.user!.businessId },
-      req.body,
+      updatePayload,
       { new: true, runValidators: true }
     );
     if (!customer) { res.status(404).json({ message: 'Customer not found' }); return; }
