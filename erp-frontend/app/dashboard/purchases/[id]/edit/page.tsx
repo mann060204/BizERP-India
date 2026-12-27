@@ -11,6 +11,8 @@ import QuickAddItemModal from '../../../../../components/modals/QuickAddItemModa
 import QuickAddSupplierModal from '../../../../../components/modals/QuickAddSupplierModal';
 import PurchaseBatchPanel, { type PurchaseBatchRow } from '../../../../../components/purchases/PurchaseBatchPanel';
 import DecimalNumberInput from '../../../../../components/shared/DecimalNumberInput';
+import SerialReorderCell from '../../../../../components/shared/SerialReorderCell';
+import { useLineItemReorder } from '../../../../../hooks/useLineItemReorder';
 import { banksApi, accountsApi } from '../../../../../lib/erp-api';
 
 interface Supplier { _id: string; name: string; mobile?: string; gstin?: string; address?: string; currentBalance?: number; openingBalance?: number; }
@@ -95,6 +97,7 @@ export default function EditPurchasePage() {
   // Main List
   const [lineItems, setLineItems] = useState<LineItem[]>([]);
   const [editingItemIdx, setEditingItemIdx] = useState<number | null>(null);
+  const { moveItem, getDragRowProps, getDragRowClassName } = useLineItemReorder({ setLineItems, setEditingItemIdx });
 
   // Footer State
   const [showAdditionalDiscount, setShowAdditionalDiscount] = useState(false);
@@ -871,11 +874,19 @@ export default function EditPurchasePage() {
               ) : (
                 lineItems.map((item, idx) => (
                   <div 
-                    key={idx} 
-                    className={`grid ${purchaseType !== 'GST' ? (enableActualQty ? 'grid-cols-12' : 'grid-cols-11') : ''} hover:bg-slate-50 border-b border-slate-100 text-[11px] group`}
+                    key={idx}
+                    {...getDragRowProps(idx)}
+                    className={`grid ${purchaseType !== 'GST' ? (enableActualQty ? 'grid-cols-12' : 'grid-cols-11') : ''} hover:bg-slate-50 border-b border-slate-100 text-[11px] group ${getDragRowClassName(idx)}`}
                     style={purchaseType === 'GST' ? { gridTemplateColumns: enableActualQty ? 'repeat(16, minmax(0, 1fr))' : 'repeat(15, minmax(0, 1fr))' } : {}}
                   >
-                    <div className="col-span-1 border-r border-slate-100 px-2 py-1.5 text-center text-slate-600">{idx + 1}</div>
+                    <div className="col-span-1 border-r border-slate-100 px-1 py-1.5 text-center text-slate-600">
+                      <SerialReorderCell
+                        index={idx}
+                        total={lineItems.length}
+                        onMoveUp={() => moveItem(idx, idx - 1)}
+                        onMoveDown={() => moveItem(idx, idx + 1)}
+                      />
+                    </div>
                     <div className="col-span-3 border-r border-slate-100 px-2 py-1.5 font-medium text-slate-900">
                       {item.productName}
                       {item.tag && <span className="ml-2 text-[9px] bg-slate-200 px-1 rounded text-slate-600">{item.tag}</span>}

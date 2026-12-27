@@ -9,6 +9,8 @@ import toast from 'react-hot-toast';
 import QuickAddItemModal from '../../../../../components/modals/QuickAddItemModal';
 import QuickAddSupplierModal from '../../../../../components/modals/QuickAddSupplierModal';
 import InlineBatchSelect from '../../../../../components/shared/InlineBatchSelect';
+import SerialReorderCell from '../../../../../components/shared/SerialReorderCell';
+import { useLineItemReorder } from '../../../../../hooks/useLineItemReorder';
 
 interface Supplier { _id: string; name: string; mobile?: string; gstin?: string; address?: string; }
 interface Product { _id: string; name: string; purchaseReturnPrice: number; gstRate: number; hsnCode?: string; unit: string; mrp?: number;  description?: string; printDescription?: boolean; batches?: any[]; availableBatches?: any[]; enableTracking?: boolean; }
@@ -107,6 +109,7 @@ export default function NewpurchaseReturnPage() {
 
   // Main List
   const [lineItems, setLineItems] = useState<LineItem[]>([]);
+  const { moveItem, getDragRowProps, getDragRowClassName } = useLineItemReorder({ setLineItems });
 
   // Footer State
   const [showAdditionalDiscount, setShowAdditionalDiscount] = useState(false);
@@ -642,8 +645,19 @@ export default function NewpurchaseReturnPage() {
                 <div className="p-10 text-center text-slate-400 italic text-sm">No items added yet.</div>
               ) : (
                 lineItems.map((item, idx) => (
-                  <div key={idx} className={`grid ${ purchaseReturnType !== 'Non-GST' ? 'grid-cols-13' : 'grid-cols-10' } hover:bg-slate-50 border-b border-slate-100 text-[11px] group`}>
-                    <div className="border-r border-slate-100 px-2 py-1.5 text-center text-slate-600">{idx + 1}</div>
+                  <div
+                    key={idx}
+                    {...getDragRowProps(idx)}
+                    className={`grid ${ purchaseReturnType !== 'Non-GST' ? 'grid-cols-13' : 'grid-cols-10' } hover:bg-slate-50 border-b border-slate-100 text-[11px] group ${getDragRowClassName(idx)}`}
+                  >
+                    <div className="border-r border-slate-100 px-1 py-1.5 text-center text-slate-600">
+                      <SerialReorderCell
+                        index={idx}
+                        total={lineItems.length}
+                        onMoveUp={() => moveItem(idx, idx - 1)}
+                        onMoveDown={() => moveItem(idx, idx + 1)}
+                      />
+                    </div>
                     <div className="border-r border-slate-100 px-2 py-1.5 font-medium text-slate-900">
                       {item.productName}
                       {item.tag && <span className="ml-2 text-[9px] bg-slate-200 px-1 rounded text-slate-600">{item.tag}</span>}

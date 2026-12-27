@@ -16,6 +16,8 @@ import QuickAddItemModal from '../../../../../components/modals/QuickAddItemModa
 import QuickAddCustomerModal from '../../../../../components/modals/QuickAddCustomerModal';
 import ManualBatchSelectModal from '../../../../../components/modals/ManualBatchSelectModal';
 import InlineBatchSelect from '../../../../../components/shared/InlineBatchSelect';
+import SerialReorderCell from '../../../../../components/shared/SerialReorderCell';
+import { useLineItemReorder } from '../../../../../hooks/useLineItemReorder';
 import LiveProfitLossPanel from '../../../../../components/quotations/LiveProfitLossPanel';
 import LostQuotationModal from '../../../../../components/quotations/LostQuotationModal';
 import { getBatchMaxStockInUnit, getUsedBatchQtyInGrid, getSelectedBatchesMaxStock, clampQtyToBatchLimit, round3 } from '../../../../../lib/batchStockUtils';
@@ -105,6 +107,7 @@ export default function NewQuotationPage() {
 
   // Main List
   const [lineItems, setLineItems] = useState<LineItem[]>([]);
+  const { moveItem, getDragRowProps, getDragRowClassName } = useLineItemReorder({ setLineItems });
 
   // Footer State
   const [soldBy, setSoldBy] = useState('');
@@ -973,8 +976,19 @@ export default function NewQuotationPage() {
                 <div className="p-10 text-center text-slate-400 italic text-sm">No items added yet...</div>
               ) : (
                 lineItems.map((item, idx) => (
-                  <div key={idx} className="grid grid-cols-12 erp-grid-row group">
-                    <div className="col-span-1 erp-grid-cell text-slate-600">{idx + 1}</div>
+                  <div
+                    key={idx}
+                    {...getDragRowProps(idx)}
+                    className={`grid grid-cols-12 erp-grid-row group ${getDragRowClassName(idx)}`}
+                  >
+                    <div className="col-span-1 erp-grid-cell text-slate-600">
+                      <SerialReorderCell
+                        index={idx}
+                        total={lineItems.length}
+                        onMoveUp={() => moveItem(idx, idx - 1)}
+                        onMoveDown={() => moveItem(idx, idx + 1)}
+                      />
+                    </div>
                     <div className="col-span-3 erp-grid-cell font-medium flex flex-col justify-center">
                       <div>
                         {item.productName}{item.printName?.trim() ? <span className="ml-1.5 text-[10px] font-semibold text-indigo-600">(Print: {item.printName})</span> : null}

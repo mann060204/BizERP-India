@@ -16,6 +16,8 @@ import QuickAddCustomerModal from '../../../../../components/modals/QuickAddCust
 import ManualBatchSelectModal from '../../../../../components/modals/ManualBatchSelectModal';
 import InlineBatchSelect from '../../../../../components/shared/InlineBatchSelect';
 import DecimalNumberInput from '../../../../../components/shared/DecimalNumberInput';
+import SerialReorderCell from '../../../../../components/shared/SerialReorderCell';
+import { useLineItemReorder } from '../../../../../hooks/useLineItemReorder';
 import { getSelectedBatchesMaxStock, getBatchMaxStockInUnit, getUsedBatchQtyInGrid, clampQtyToBatchLimit, round3 } from '../../../../../lib/batchStockUtils';
 import { convertQuantity } from '../../../../../lib/unitConversion';
 import {
@@ -117,6 +119,7 @@ export default function EditInvoicePage() {
   // Main List
   const [lineItems, setLineItems] = useState<LineItem[]>([]);
   const [editingItemIdx, setEditingItemIdx] = useState<number | null>(null);
+  const { moveItem, getDragRowProps, getDragRowClassName } = useLineItemReorder({ setLineItems, setEditingItemIdx });
 
   // Footer State
   const [soldBy, setSoldBy] = useState('');
@@ -1319,7 +1322,8 @@ export default function EditInvoicePage() {
                 lineItems.map((item, idx) => (
                   <div
                     key={idx}
-                    className="grid erp-grid-row group"
+                    {...getDragRowProps(idx)}
+                    className={`grid erp-grid-row group ${getDragRowClassName(idx)}`}
                     style={{
                       gridTemplateColumns:
                         invoiceType === 'GST'
@@ -1331,7 +1335,14 @@ export default function EditInvoicePage() {
                               : '0.5fr 4fr 0.9fr 0.8fr 1fr 0.8fr 1.3fr 0.7fr')
                     }}
                   >
-                    <div className="erp-grid-cell text-slate-600">{idx + 1}</div>
+                    <div className="erp-grid-cell text-slate-600">
+                      <SerialReorderCell
+                        index={idx}
+                        total={lineItems.length}
+                        onMoveUp={() => moveItem(idx, idx - 1)}
+                        onMoveDown={() => moveItem(idx, idx + 1)}
+                      />
+                    </div>
                     <div className="erp-grid-cell font-medium flex items-center overflow-hidden whitespace-nowrap min-w-0">
                       <span className="truncate" title={item.productName}>{item.productName}{item.printName?.trim() ? <span className="ml-1.5 text-[10px] font-semibold text-indigo-600">(Print: {item.printName})</span> : null}</span>
                       {item.tag && <span className="ml-1 text-[9px] bg-[#E2E8F0] px-1 rounded text-slate-600 whitespace-nowrap">{item.tag}</span>}

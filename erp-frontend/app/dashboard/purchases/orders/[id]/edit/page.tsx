@@ -8,6 +8,8 @@ import { ChevronDown, Loader2, Plus, ArrowRight, X, Edit, Trash2, Search, Save, 
 import toast from 'react-hot-toast';
 import QuickAddItemModal from '../../../../../../components/modals/QuickAddItemModal';
 import QuickAddSupplierModal from '../../../../../../components/modals/QuickAddSupplierModal';
+import SerialReorderCell from '../../../../../../components/shared/SerialReorderCell';
+import { useLineItemReorder } from '../../../../../../hooks/useLineItemReorder';
 
 interface Supplier { _id: string; name: string; mobile?: string; gstin?: string; address?: string; }
 interface Product { _id: string; name: string; purchasePrice: number; gstRate: number; hsnCode?: string; unit: string; mrp?: number;  description?: string; printDescription?: boolean; }
@@ -101,6 +103,7 @@ export default function EditPurchaseOrderPage() {
 
   // Main List
   const [lineItems, setLineItems] = useState<LineItem[]>([]);
+  const { moveItem, getDragRowProps, getDragRowClassName } = useLineItemReorder({ setLineItems });
 
   // Footer State
   const [showAdditionalDiscount, setShowAdditionalDiscount] = useState(false);
@@ -599,8 +602,20 @@ export default function EditPurchaseOrderPage() {
                 <div className="p-10 text-center text-slate-600 italic text-sm"></div>
               ) : (
                 lineItems.map((item, idx) => (
-                  <div key={idx} className="grid erp-grid-row group text-[11px]" style={{ gridTemplateColumns: purchaseType !== 'Non-GST' ? '0.6fr 2.4fr 0.7fr 0.7fr 0.9fr 0.8fr 0.7fr 0.8fr 0.8fr 0.8fr 0.7fr 1.3fr' : '0.6fr 2.8fr 0.8fr 0.8fr 1fr 0.9fr 1.3fr' }}>
-                    <div className="border-r border-slate-200 px-2 py-1.5 text-center text-slate-600">{idx + 1}</div>
+                  <div
+                    key={idx}
+                    {...getDragRowProps(idx)}
+                    className={`grid erp-grid-row group text-[11px] ${getDragRowClassName(idx)}`}
+                    style={{ gridTemplateColumns: purchaseType !== 'Non-GST' ? '0.6fr 2.4fr 0.7fr 0.7fr 0.9fr 0.8fr 0.7fr 0.8fr 0.8fr 0.8fr 0.7fr 1.3fr' : '0.6fr 2.8fr 0.8fr 0.8fr 1fr 0.9fr 1.3fr' }}
+                  >
+                    <div className="border-r border-slate-200 px-1 py-1.5 text-center text-slate-600">
+                      <SerialReorderCell
+                        index={idx}
+                        total={lineItems.length}
+                        onMoveUp={() => moveItem(idx, idx - 1)}
+                        onMoveDown={() => moveItem(idx, idx + 1)}
+                      />
+                    </div>
                     <div className="border-r border-slate-200 px-2 py-1.5 font-medium">
                       {item.productName}
                       {item.tag && <span className="ml-2 text-[9px] bg-[#E2E8F0] px-1 rounded text-slate-600">{item.tag}</span>}

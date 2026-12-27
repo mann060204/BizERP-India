@@ -9,6 +9,8 @@ import toast from 'react-hot-toast';
 import QuickAddItemModal from '../../../../../../components/modals/QuickAddItemModal';
 import QuickAddSupplierModal from '../../../../../../components/modals/QuickAddSupplierModal';
 import InlineBatchSelect from '../../../../../../components/shared/InlineBatchSelect';
+import SerialReorderCell from '../../../../../../components/shared/SerialReorderCell';
+import { useLineItemReorder } from '../../../../../../hooks/useLineItemReorder';
 
 interface Supplier { _id: string; name: string; mobile?: string; gstin?: string; address?: string; }
 interface Product { _id: string; name: string; purchaseReturnPrice: number; gstRate: number; hsnCode?: string; unit: string; mrp?: number;  description?: string; printDescription?: boolean; batches?: any[]; availableBatches?: any[]; enableTracking?: boolean; }
@@ -105,6 +107,7 @@ export default function EditpurchaseReturnPage() {
 
   // Main List
   const [lineItems, setLineItems] = useState<LineItem[]>([]);
+  const { moveItem, getDragRowProps, getDragRowClassName } = useLineItemReorder({ setLineItems });
 
   // Footer State
   const [showAdditionalDiscount, setShowAdditionalDiscount] = useState(false);
@@ -641,8 +644,19 @@ export default function EditpurchaseReturnPage() {
                 <div className="p-10 text-center text-slate-600 italic text-sm"></div>
               ) : (
                 lineItems.map((item, idx) => (
-                  <div key={idx} className="grid grid-cols-10 erp-grid-row group text-[11px]">
-                    <div className="border-r border-slate-200 px-2 py-1.5 text-center text-slate-600">{idx + 1}</div>
+                  <div
+                    key={idx}
+                    {...getDragRowProps(idx)}
+                    className={`grid grid-cols-10 erp-grid-row group text-[11px] ${getDragRowClassName(idx)}`}
+                  >
+                    <div className="border-r border-slate-200 px-1 py-1.5 text-center text-slate-600">
+                      <SerialReorderCell
+                        index={idx}
+                        total={lineItems.length}
+                        onMoveUp={() => moveItem(idx, idx - 1)}
+                        onMoveDown={() => moveItem(idx, idx + 1)}
+                      />
+                    </div>
                     <div className="border-r border-slate-200 px-2 py-1.5 font-medium">
                       {item.productName}
                       {item.tag && <span className="ml-2 text-[9px] bg-[#E2E8F0] px-1 rounded text-slate-600">{item.tag}</span>}
