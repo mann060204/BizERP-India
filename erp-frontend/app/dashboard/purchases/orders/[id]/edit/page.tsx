@@ -220,6 +220,11 @@ export default function EditPurchaseOrderPage() {
     setSupplierAddress(addrStr);
     setSupplierGstin(s.gstin || '');
     setShowSupplierDD(false);
+    if (itemInput.productId) {
+      purchasesApi.getLastPrices(s._id, itemInput.productId)
+        .then(({ data }) => setLastPrices(data.prices || []))
+        .catch(() => setLastPrices([]));
+    }
   };
 
   const pickProduct = async (p: Product) => {
@@ -237,14 +242,10 @@ export default function EditPurchaseOrderPage() {
     setItemSearch(p.name);
     setShowItemDD(false);
 
-    if (supplierId) {
-      try {
-        const { data } = await purchasesApi.getLastPrices(supplierId, p._id);
-        setLastPrices(data.prices || []);
-      } catch (err) {
-        setLastPrices([]);
-      }
-    } else {
+    try {
+      const { data } = await purchasesApi.getLastPrices(supplierId || '', p._id);
+      setLastPrices(data.prices || []);
+    } catch (err) {
       setLastPrices([]);
     }
   };
@@ -492,6 +493,24 @@ export default function EditPurchaseOrderPage() {
                       ))}
                     </div>
                   )}
+                  {itemInput.productId && lastPrices.length > 0 && (
+                    <div className="relative group/lastbuy mt-1 inline-block">
+                      <div className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 cursor-pointer flex items-center gap-1">
+                        Last Purchased: ₹{lastPrices[0].rate} ({new Date(lastPrices[0].date).toLocaleDateString('en-IN')})
+                        <svg className="w-3 h-3 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+                      </div>
+                      <div className="absolute top-full left-0 z-50 mt-1 hidden group-hover/lastbuy:block bg-white border border-slate-200 p-1 rounded-lg shadow-2xl min-w-max">
+                        <div className="text-[10px] px-2 py-1 text-slate-600 font-bold uppercase tracking-wider border-b border-slate-200 mb-1">Last 5 Purchases</div>
+                        {lastPrices.slice(0, 5).map((lp, i) => (
+                          <div key={i} onClick={() => setItemInput(prev => ({ ...prev, rate: Number(lp.rate || 0) }))} className="px-3 py-1.5 text-xs text-slate-700 flex justify-between gap-4 border-b border-slate-100 last:border-0 hover:bg-emerald-50 cursor-pointer">
+                            <span>{new Date(lp.date).toLocaleDateString('en-IN')}</span>
+                            <span className="font-semibold text-emerald-600">₹{lp.rate}</span>
+                            <span className="text-[9px] text-slate-400">{lp.billNumber || lp.orderNumber ? `#${lp.billNumber || lp.orderNumber}` : ''}{lp.supplierName ? ` • ${lp.supplierName}` : ''}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
               <div>
@@ -504,12 +523,28 @@ export default function EditPurchaseOrderPage() {
                 <label className="erp-label block mb-1">Quantity <span className="text-red-500">*</span></label>
                 <input type="number" value={itemInput.quantity === 0 ? '' : itemInput.quantity} step="0.001" onChange={e => setItemInput({...itemInput, quantity: parseFloat(e.target.value) || 0})} className="erp-input w-full" />
               </div>
-              <div>
-                <label className="erp-label block mb-1">Purchase Price <span className="text-red-500">*</span></label>
+              <div className="relative group">
+                <label className="erp-label block mb-1">Purchase Price <span className="text-[9px] text-blue-500 lowercase cursor-pointer">(options)▼</span> <span className="text-red-500">*</span></label>
                 <div className="flex">
                    <span className="bg-[#1e3a8a] text-white px-2 py-1 text-xs border border-slate-200 border-r-0 flex items-center">₹</span>
                    <input type="number" value={itemInput.rate === 0 ? '' : itemInput.rate} onChange={e => setItemInput({...itemInput, rate: parseFloat(e.target.value) || 0})} className="erp-input w-full rounded-none" />
                 </div>
+                {itemInput.productId && (lastPrices.length > 0 || itemInput.mrp > 0) && (
+                  <div className="absolute top-full left-0 z-50 mt-1 hidden group-hover:block bg-white border border-slate-200 p-1 rounded-lg shadow-2xl min-w-max border-t-[#0078D7]">
+                    <div className="text-[10px] px-2 py-1 text-slate-600 font-bold uppercase tracking-wider border-b border-slate-200 mb-1">Purchase Options</div>
+                    {itemInput.mrp > 0 && (
+                      <div onClick={() => setItemInput(prev => ({ ...prev, rate: itemInput.mrp }))} className="px-3 py-1.5 text-xs text-orange-600 hover:bg-[#F1F5F9] cursor-pointer flex justify-between gap-4 rounded">
+                        <span>M.R.P.</span> <span>₹{itemInput.mrp}</span>
+                      </div>
+                    )}
+                    {lastPrices.slice(0, 5).map((lp, i) => (
+                      <div key={i} onClick={() => setItemInput(prev => ({ ...prev, rate: Number(lp.rate || 0) }))} className="px-3 py-1.5 text-xs text-emerald-700 hover:bg-[#F1F5F9] cursor-pointer flex justify-between gap-4 rounded border-t border-slate-100">
+                        <span>Last ({new Date(lp.date).toLocaleDateString('en-IN')}{lp.billNumber ? ` #${lp.billNumber}` : ''})</span>
+                        <span className="font-semibold">₹{lp.rate}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
               <div>
                 <label className="erp-label block mb-1">Discount</label>
@@ -656,13 +691,16 @@ export default function EditPurchaseOrderPage() {
               )}
 
               {lastPrices.length > 0 && (
-                <div className="mt-4 w-full p-2 bg-blue-50 border border-blue-100 rounded text-[10px] text-blue-800">
-                  <p className="font-bold mb-1 border-b border-blue-200 pb-1">Last 5 purchases/orders ({itemInput.productName})</p>
-                  {lastPrices.map((lp, idx) => (
-                    <div key={idx} className="flex justify-between border-b border-blue-200/50 last:border-0 py-1">
-                      <span>{new Date(lp.date).toLocaleDateString('en-GB')}</span>
-                      <span>{lp.orderNumber}</span>
-                      <span className="font-medium text-sm">₹{lp.rate}</span>
+                <div className="mt-4 w-full p-2.5 bg-[#0F172A] border border-[#334155] rounded-lg text-xs text-[#F8FAFC] shadow-sm">
+                  <p className="font-bold text-[11px] uppercase tracking-wider text-[#F8FAFC] mb-1.5 border-b border-[#334155] pb-1 flex items-center justify-between">
+                    <span>Last 5 Purchases ({itemInput.productName})</span>
+                    <span className="text-[10px] font-semibold text-[#CBD5E1]">{lastPrices.length}</span>
+                  </p>
+                  {lastPrices.slice(0, 5).map((lp, idx) => (
+                    <div key={idx} onClick={() => setItemInput(prev => ({ ...prev, rate: Number(lp.rate || 0) }))} className="flex justify-between items-center gap-2 border-b border-[#1E293B] last:border-0 py-1 hover:bg-[#1E293B] px-1 rounded cursor-pointer">
+                      <span className="text-[#F8FAFC] tabular-nums">{new Date(lp.date).toLocaleDateString('en-GB')}</span>
+                      <span className="text-[#94A3B8] text-[10px] truncate">{lp.billNumber || lp.orderNumber || ''}</span>
+                      <span className="font-bold text-sm text-[#6EE7B7] tabular-nums">₹{lp.rate}</span>
                     </div>
                   ))}
                 </div>

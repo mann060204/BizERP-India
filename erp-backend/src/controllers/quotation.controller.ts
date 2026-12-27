@@ -8,6 +8,13 @@ import User from '../models/User.model';
 import AuditLog from '../models/AuditLog.model';
 import { calculateInvoiceTotals } from '../services/gst.service';
 import { generateSequenceNumber } from '../utils/sequenceGenerator';
+import { AccountingService } from '../services/accounting.service';
+import { applyInvoiceLineStockChange, validateInvoiceBatchStock } from './invoice.controller';
+import {
+  InventoryValidationError,
+  isNegativeStockAllowed,
+  runWithTransactionFallback,
+} from '../utils/inventorySafety';
 import {
   computeConversionMetrics,
   isConvertedStatus,
@@ -288,97 +295,159 @@ export const convertToInvoice = async (req: Request, res: Response) => {
 
     const actor = await User.findById(userId).select('name').lean();
     const salespersonName = quotation.soldBy || actor?.name || 'Staff';
-    
+
+    const mappedLineItems = quotation.lineItems.map((item: any) => ({
+      productId: item.productId,
+      productName: item.productName,
+      printName: item.printName,
+      hsnCode: item.hsnCode,
+      batchId: item.batchId,
+      batchNo: item.batchNo,
+      batches: Array.isArray(item.batches) ? item.batches.map((b: any) => ({
+        batchId: b.batchId,
+        batchNo: b.batchNo,
+        quantity: b.quantity,
+      })) : undefined,
+      tag: item.tag,
+      description: item.description,
+      quantity: item.quantity,
+      actualQty: item.actualQty,
+      unit: item.unit,
+      enteredUnit: item.enteredUnit,
+      convertedQty: item.convertedQty,
+      conversionRateUsed: item.conversionRateUsed,
+      rate: item.rate,
+      mrp: item.mrp,
+      discount: item.discount,
+      discountAmount: item.discountAmount,
+      discountType: item.discountType,
+      taxableAmount: item.taxableAmount,
+      gstRate: item.gstRate,
+      cess: item.cess,
+      cgst: item.cgst,
+      sgst: item.sgst,
+      igst: item.igst,
+      totalAmount: item.totalAmount,
+    }));
+
+    // Pre-validate stock before consuming an invoice sequence number
+    const preErr = await validateInvoiceBatchStock(businessId, mappedLineItems);
+    if (preErr) {
+      return res.status(400).json({ message: preErr });
+    }
+
     // Auto increment logic for invoice
     const business = await Business.findById(businessId);
     let nextNumber = '';
+    const docKey = quotation.quotationType === 'NON-GST' ? 'NON_GST_INVOICE' : 'GST_INVOICE';
     if (business) {
-      const docKey = quotation.quotationType === 'NON-GST' ? 'NON_GST_INVOICE' : 'GST_INVOICE';
       const seqConfig = business.documentSequences?.get(docKey);
       const nextNum = seqConfig?.nextNumber || 1;
-      
       const fallbackPrefix = quotation.quotationType === 'NON-GST' ? (business.nonGstInvoicePrefix || 'NON-GST') : (business.invoicePrefix || 'INV');
       const format = seqConfig?.format || `${fallbackPrefix}-YYYY-SEQ`;
       nextNumber = generateSequenceNumber(format, nextNum, business.financialYearStart || 4);
-      
-      const updateData: any = {};
-      updateData[`documentSequences.${docKey}.nextNumber`] = nextNum + 1;
-      await Business.findByIdAndUpdate(businessId, { $set: updateData });
     }
 
-    // Explicit mapping to prevent any schema mismatch issues
-    const invoiceData = {
-      businessId,
-      invoiceNumber: nextNumber,
-      invoiceDate: new Date(),
-      dueDate: quotation.dueDate,
-      customerId: quotation.customerId,
-      customerSnapshot: quotation.customerSnapshot,
-      placeOfSupply: quotation.placeOfSupply,
-      isInterState: quotation.isInterState,
-      invoiceType: quotation.quotationType,
-      sourceQuotationId: quotation._id,
-      sourceQuotationNumber: quotation.quotationNumber,
-      lineItems: quotation.lineItems.map(item => ({
-        productId: item.productId,
-        productName: item.productName,
-        printName: item.printName,
-        hsnCode: item.hsnCode,
-        batchNo: item.batchNo,
-        tag: item.tag,
-        description: item.description,
-        quantity: item.quantity,
-        actualQty: item.actualQty,
-        unit: item.unit,
-        rate: item.rate,
-        mrp: item.mrp,
-        discount: item.discount,
-        taxableAmount: item.taxableAmount,
-        gstRate: item.gstRate,
-        cess: item.cess,
-        cgst: item.cgst,
-        sgst: item.sgst,
-        igst: item.igst,
-        totalAmount: item.totalAmount
-      })),
-      subtotal: quotation.subtotal,
-      totalDiscount: quotation.totalDiscount,
-      discountAmount: quotation.discountAmount,
-      totalTaxableAmount: quotation.totalTaxableAmount,
-      totalCGST: quotation.totalCGST,
-      totalSGST: quotation.totalSGST,
-      totalIGST: quotation.totalIGST,
-      totalGST: quotation.totalGST,
-      shippingCharge: quotation.shippingCharge,
-      grandTotal: quotation.grandTotal,
-      amountReceived: 0,
-      balance: quotation.grandTotal,
-      status: 'draft',
-      paymentMode: 'Cash',
-      billTo: quotation.billTo,
-      contactNo: quotation.contactNo,
-      soldBy: salespersonName,
-      txnId: quotation.txnId,
-      isReverseCharge: quotation.isReverseCharge,
-      printDescription: !!quotation.printDescription,
-      notes: quotation.notes,
-      remarks: quotation.remarks,
-      deliveryTerms: quotation.deliveryTerms,
-      createdBy: userId
-    };
-    
-    const invoice = new Invoice(invoiceData);
-    const createdInvoice = await invoice.save();
-    
-    // Update quotation linking & status
-    quotation.status = 'Converted';
-    quotation.convertedInvoiceId = createdInvoice._id as any;
-    quotation.convertedInvoiceNumber = createdInvoice.invoiceNumber;
-    quotation.convertedAt = new Date();
-    quotation.convertedBy = userId;
-    quotation.convertedByName = salespersonName;
-    quotation.followUpStatus = 'Completed';
-    await quotation.save();
+    const createdInvoice = await runWithTransactionFallback(async (session) => {
+      const allowNegative = await isNegativeStockAllowed(businessId, session);
+      const txBatchErr = await validateInvoiceBatchStock(businessId, mappedLineItems, [], session);
+      if (txBatchErr) {
+        throw new InventoryValidationError(txBatchErr, 400);
+      }
+
+      for (const item of mappedLineItems) {
+        const hasStockQty =
+          Number(item.quantity) > 0 ||
+          Number(item.actualQty) > 0 ||
+          (Array.isArray(item.batches) && item.batches.some((b: any) => Number(b?.quantity) > 0));
+        if (item.productId && hasStockQty) {
+          await applyInvoiceLineStockChange({
+            businessId,
+            userId,
+            invoiceNumber: nextNumber,
+            documentType: 'Invoice',
+            item,
+            direction: 'deduct',
+            attachAudit: true,
+            allowNegative,
+            session,
+          });
+        }
+      }
+
+      if (business) {
+        await Business.findByIdAndUpdate(
+          businessId,
+          { $inc: { [`documentSequences.${docKey}.nextNumber`]: 1 } },
+          session ? { session } : undefined
+        );
+      }
+
+      const invoiceData = {
+        businessId,
+        invoiceNumber: nextNumber,
+        invoiceDate: new Date(),
+        dueDate: quotation.dueDate,
+        customerId: quotation.customerId,
+        customerSnapshot: quotation.customerSnapshot,
+        placeOfSupply: quotation.placeOfSupply,
+        isInterState: quotation.isInterState,
+        invoiceType: quotation.quotationType,
+        sourceQuotationId: quotation._id,
+        sourceQuotationNumber: quotation.quotationNumber,
+        lineItems: mappedLineItems,
+        subtotal: quotation.subtotal,
+        totalDiscount: quotation.totalDiscount,
+        discountAmount: quotation.discountAmount,
+        totalTaxableAmount: quotation.totalTaxableAmount,
+        totalCGST: quotation.totalCGST,
+        totalSGST: quotation.totalSGST,
+        totalIGST: quotation.totalIGST,
+        totalGST: quotation.totalGST,
+        shippingCharge: quotation.shippingCharge,
+        shippingGstRate: quotation.shippingGstRate || 0,
+        grandTotal: quotation.grandTotal,
+        amountReceived: 0,
+        balance: quotation.grandTotal,
+        status: 'draft' as const,
+        paymentMode: 'Cash' as const,
+        billTo: quotation.billTo,
+        contactNo: quotation.contactNo,
+        soldBy: salespersonName,
+        txnId: quotation.txnId,
+        isReverseCharge: quotation.isReverseCharge,
+        printDescription: !!quotation.printDescription,
+        notes: quotation.notes,
+        remarks: quotation.remarks,
+        deliveryTerms: quotation.deliveryTerms,
+        createdBy: userId,
+      };
+
+      const invoiceDoc = new Invoice(invoiceData);
+      const savedInvoice = await invoiceDoc.save(session ? { session } : undefined);
+
+      await Quotation.updateOne(
+        { _id: quotation._id, businessId },
+        {
+          $set: {
+            status: 'Converted',
+            convertedInvoiceId: savedInvoice._id,
+            convertedInvoiceNumber: savedInvoice.invoiceNumber,
+            convertedAt: new Date(),
+            convertedBy: userId,
+            convertedByName: salespersonName,
+            followUpStatus: 'Completed',
+          },
+        },
+        session ? { session } : undefined
+      );
+
+      return savedInvoice;
+    });
+
+    await AccountingService.recordSalesInvoice(createdInvoice).catch((err) => {
+      console.error('Ledger sync warning on convertToInvoice:', err);
+    });
 
     await Reminder.updateMany(
       { businessId, quotationId: quotation._id, status: 'pending' },
@@ -397,11 +466,54 @@ export const convertToInvoice = async (req: Request, res: Response) => {
         convertedInvoiceNumber: createdInvoice.invoiceNumber,
       }),
     }).catch(() => {});
-    
+
     res.status(201).json(createdInvoice);
   } catch (error: any) {
     console.error('Error in convertToInvoice:', error);
-    res.status(500).json({ message: error.message || 'Validation Failed' });
+    const code = error instanceof InventoryValidationError ? error.statusCode : 500;
+    res.status(code).json({ message: error.message || 'Validation Failed' });
+  }
+};
+
+// GET /api/v1/quotations/last-price
+export const getCustomerLastQuotationPrice = async (req: Request, res: Response) => {
+  try {
+    const businessId = (req as any).user.businessId;
+    const { customerId, productId } = req.query as { customerId?: string; productId?: string };
+    if (!customerId || !productId) {
+      return res.status(400).json({ message: 'customerId and productId are required' });
+    }
+
+    const quotations = await Quotation.find({
+      businessId,
+      customerId,
+      'lineItems.productId': productId,
+      status: { $nin: ['Cancelled', 'Rejected'] },
+    })
+      .sort({ quotationDate: -1, createdAt: -1 })
+      .limit(5)
+      .lean();
+
+    if (!quotations || quotations.length === 0) {
+      return res.json({ lastPrice: null, lastPrices: [] });
+    }
+
+    const lastPrices = quotations.map((q: any) => {
+      const li = (q.lineItems || []).find((item: any) => String(item.productId) === String(productId));
+      return {
+        price: li?.rate || 0,
+        date: q.quotationDate,
+        quotationNumber: q.quotationNumber,
+      };
+    });
+
+    res.json({
+      lastPrice: lastPrices[0].price,
+      quotationDate: lastPrices[0].date,
+      lastPrices,
+    });
+  } catch (error: any) {
+    res.status(500).json({ message: error.message });
   }
 };
 

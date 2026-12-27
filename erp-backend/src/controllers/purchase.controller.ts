@@ -851,28 +851,31 @@ export const getPurchaseSummary = async (req: AuthRequest, res: Response): Promi
 // GET /api/v1/purchases/last-prices
 export const getLastPurchasePrices = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { supplierId, productId } = req.query;
-    if (!supplierId || !productId) {
-      res.status(400).json({ message: 'Supplier ID and Product ID are required' });
+    const { supplierId, productId } = req.query as { supplierId?: string; productId?: string };
+    if (!productId) {
+      res.status(400).json({ message: 'Product ID is required' });
       return;
     }
     const businessId = req.user!.businessId;
-    const purchases = await PurchaseBill.find({
+    const query: any = {
       businessId,
-      supplierId: supplierId as string,
-      'lineItems.productId': productId as string,
-      status: { $ne: 'cancelled' }
-    })
-      .sort({ billDate: -1 })
+      'lineItems.productId': productId,
+      status: { $ne: 'cancelled' },
+    };
+    if (supplierId) query.supplierId = supplierId;
+
+    const purchases = await PurchaseBill.find(query)
+      .sort({ billDate: -1, createdAt: -1 })
       .limit(5)
-      .select('billDate billNumber lineItems');
+      .select('billDate billNumber supplierSnapshot lineItems');
 
     const history = purchases.map(p => {
       const item = p.lineItems.find(i => i.productId?.toString() === productId.toString());
       return {
         date: p.billDate,
         billNumber: p.billNumber,
-        rate: item?.rate || 0
+        supplierName: p.supplierSnapshot?.name || '',
+        rate: item?.rate || 0,
       };
     });
 

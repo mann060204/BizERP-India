@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useRouter, useParams } from "next/navigation";
 import Topbar from '../../../../../components/layout/Topbar';
-import { customersApi, productsApi, quotationsApi, businessApi } from '../../../../../lib/erp-api';
+import { customersApi, productsApi, quotationsApi, invoicesApi, businessApi } from '../../../../../lib/erp-api';
 import { formatAccountingBalance } from '../../../../../lib/utils';
 import { 
   Plus, Trash2, Search, Loader2, Save, CheckCircle, 
@@ -91,6 +91,7 @@ export default function NewQuotationPage() {
   const [showItemDD, setShowItemDD] = useState(false);
   const [itemHighlightIndex, setItemHighlightIndex] = useState(-1);
   const [lastPrices, setLastPrices] = useState<{ price: number, date: string, invoiceNumber?: string }[]>([]);
+  const [lastQuotationPrices, setLastQuotationPrices] = useState<{ price: number, date: string, quotationNumber?: string }[]>([]);
   const [showBatchModal, setShowBatchModal] = useState(false);
   const [pendingBatchItem, setPendingBatchItem] = useState<{ product: Product, quantity: number, itemInputData: any } | null>(null);
   const [pendingBatchRowIdx, setPendingBatchRowIdx] = useState<number | null>(null);
@@ -254,6 +255,52 @@ export default function NewQuotationPage() {
     return true;
   });
 
+  const fetchCustomerPriceHistory = async (custId?: string, prodId?: string) => {
+    if (!custId || !prodId) {
+      setLastPrices([]);
+      setLastQuotationPrices([]);
+      return;
+    }
+    const [invRes, qtnRes] = await Promise.allSettled([
+      invoicesApi.getLastPrice(custId, prodId),
+      quotationsApi.getLastPrice(custId, prodId),
+    ]);
+
+    if (invRes.status === 'fulfilled' && invRes.value?.data) {
+      const data = invRes.value.data;
+      if (data.lastPrices && data.lastPrices.length > 0) {
+        setLastPrices(data.lastPrices.map((lp: any) => ({
+          price: lp.price,
+          date: new Date(lp.date).toLocaleDateString('en-IN'),
+          invoiceNumber: lp.invoiceNumber,
+        })));
+      } else if (data.lastPrice !== null && data.lastPrice !== undefined) {
+        setLastPrices([{ price: data.lastPrice, date: new Date(data.invoiceDate).toLocaleDateString('en-IN') }]);
+      } else {
+        setLastPrices([]);
+      }
+    } else {
+      setLastPrices([]);
+    }
+
+    if (qtnRes.status === 'fulfilled' && qtnRes.value?.data) {
+      const qData = qtnRes.value.data;
+      if (qData.lastPrices && qData.lastPrices.length > 0) {
+        setLastQuotationPrices(qData.lastPrices.map((lp: any) => ({
+          price: lp.price,
+          date: new Date(lp.date).toLocaleDateString('en-IN'),
+          quotationNumber: lp.quotationNumber,
+        })));
+      } else if (qData.lastPrice !== null && qData.lastPrice !== undefined) {
+        setLastQuotationPrices([{ price: qData.lastPrice, date: new Date(qData.quotationDate).toLocaleDateString('en-IN') }]);
+      } else {
+        setLastQuotationPrices([]);
+      }
+    } else {
+      setLastQuotationPrices([]);
+    }
+  };
+
   const pickCustomer = (c: Customer) => {
     const prevCustomer = selectedCustomer;
     setSelectedCustomer(c);
@@ -282,6 +329,9 @@ export default function NewQuotationPage() {
 
     setItemInput(prev => repriceDraftItemForCustomer(prev, c, products));
     setLineItems(prev => repriceLineItemsForCustomer(prev, prevCustomer, c, products, calculateItem));
+    if (itemInput.productId) {
+      void fetchCustomerPriceHistory(c._id, itemInput.productId);
+    }
   };
 
   const pickProduct = async (p: Product) => {
@@ -319,24 +369,7 @@ export default function NewQuotationPage() {
       setBatchOpenTrigger(prev => prev + 1);
     }
 
-    if (selectedCustomer?._id) {
-      try {
-        const { data } = await invoicesApi.getLastPrice(selectedCustomer._id, p._id);
-        if (data && data.lastPrices && data.lastPrices.length > 0) {
-          setLastPrices(data.lastPrices.map((lp: any) => ({
-            price: lp.price,
-            date: new Date(lp.date).toLocaleDateString('en-IN'),
-            invoiceNumber: lp.invoiceNumber
-          })));
-        } else if (data && data.lastPrice !== null) {
-          setLastPrices([{ price: data.lastPrice, date: new Date(data.invoiceDate).toLocaleDateString('en-IN') }]);
-        } else {
-          setLastPrices([]);
-        }
-      } catch (e) {
-        setLastPrices([]);
-      }
-    }
+    await fetchCustomerPriceHistory(selectedCustomer?._id, p._id);
   };
 
   const calculateItem = (item: LineItem, invType = quotationType, interState = isInterState) => {
@@ -381,13 +414,27 @@ export default function NewQuotationPage() {
       toast.error(`Actual Qty (${actualVal}) cannot exceed available batch stock (${maxBatchStock} ${itemInput.unit})`);
       return;
     }
-    const batchDeductQty = enableActualQty ? actualVal : itemInput.quantity;
+    const enteredUnit = itemInput.unit || itemInput.primaryUnit || 'Nos';
+    const mainUnit = itemInput.primaryUnit || enteredUnit;
+    let convertedQty = itemInput.quantity;
+    let conversionRateUsed: number | undefined;
+    if (enteredUnit !== mainUnit && itemInput.secondaryUnit && enteredUnit === itemInput.secondaryUnit) {
+      const cRate = itemInput.conversionRate || 0;
+      if (cRate > 0) {
+        convertedQty = itemInput.quantity / cRate;
+        conversionRateUsed = cRate;
+      }
+    }
+    const batchDeductQty = enableActualQty && actualVal > 0 ? actualVal : itemInput.quantity;
     const newItem = calculateItem({
       ...itemInput,
       actualQty: enableActualQty ? actualVal : undefined,
       batches: (itemInput.batches && itemInput.batches.length > 1)
         ? itemInput.batches
-        : (itemInput.batchNo && batchDeductQty > 0 ? [{ batchNo: itemInput.batchNo, quantity: batchDeductQty }] : []),
+        : (itemInput.batchNo && batchDeductQty > 0 ? [{ batchId: (itemInput as any).batchId, batchNo: itemInput.batchNo, quantity: batchDeductQty }] : []),
+      enteredUnit,
+      convertedQty,
+      conversionRateUsed,
     });
     setLineItems([...lineItems, newItem]);
     // Reset input
@@ -398,6 +445,7 @@ export default function NewQuotationPage() {
     });
     setItemSearch('');
     setLastPrices([]);
+    setLastQuotationPrices([]);
   };
 
   const handleBatchModalConfirm = (selectedBatches: any[]) => {
@@ -782,22 +830,52 @@ export default function NewQuotationPage() {
                     />
                   );
                 })()}
-                {itemInput.productId && lastPrices.length > 0 && (
-                  <div className="relative group/lastsold mt-1 inline-block">
-                    <div className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 cursor-pointer flex items-center gap-1">
-                      Last Sold: ₹{lastPrices[0].price} ({lastPrices[0].date})
-                      <svg className="w-3 h-3 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
-                    </div>
-                    <div className="absolute top-full left-0 z-50 mt-1 hidden group-hover/lastsold:block bg-white border border-slate-200 p-1 rounded-lg shadow-2xl min-w-max">
-                       <div className="text-[10px] px-2 py-1 text-slate-600 font-bold uppercase tracking-wider border-b border-slate-200 mb-1">Last 5 Sales</div>
-                       {lastPrices.map((lp, i) => (
-                         <div key={i} className="px-3 py-1.5 text-xs text-slate-700 flex justify-between gap-4 border-b border-slate-100 last:border-0 hover:bg-slate-50 cursor-default">
-                           <span>{lp.date}</span> 
-                           <span className="font-semibold text-emerald-600">₹{lp.price}</span>
-                           <span className="text-[9px] text-slate-400">{lp.invoiceNumber ? `#${lp.invoiceNumber}` : ''}</span>
-                         </div>
-                       ))}
-                    </div>
+                {itemInput.productId && (lastPrices.length > 0 || lastQuotationPrices.length > 0) && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                    {lastPrices.length > 0 && (
+                      <div className="relative group/lastsold inline-block">
+                        <div className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 cursor-pointer flex items-center gap-1">
+                          Last Sold: ₹{lastPrices[0].price} ({lastPrices[0].date})
+                          <svg className="w-3 h-3 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+                        </div>
+                        <div className="absolute top-full left-0 z-50 mt-1 hidden group-hover/lastsold:block bg-white border border-slate-200 p-1 rounded-lg shadow-2xl min-w-max">
+                           <div className="text-[10px] px-2 py-1 text-slate-600 font-bold uppercase tracking-wider border-b border-slate-200 mb-1">Last 5 Sales</div>
+                           {lastPrices.map((lp, i) => (
+                             <div key={i} onClick={() => {
+                               const basePrice = lp.price;
+                               const newRate = (itemInput.unit === itemInput.secondaryUnit && itemInput.conversionRate) ? basePrice / itemInput.conversionRate : basePrice;
+                               setItemInput(prev => ({ ...prev, rate: newRate, selectedBaseRate: basePrice }));
+                             }} className="px-3 py-1.5 text-xs text-slate-700 flex justify-between gap-4 border-b border-slate-100 last:border-0 hover:bg-emerald-50 cursor-pointer">
+                               <span>{lp.date}</span> 
+                               <span className="font-semibold text-emerald-600">₹{lp.price}</span>
+                               <span className="text-[9px] text-slate-400">{lp.invoiceNumber ? `#${lp.invoiceNumber}` : ''}</span>
+                             </div>
+                           ))}
+                        </div>
+                      </div>
+                    )}
+                    {lastQuotationPrices.length > 0 && (
+                      <div className="relative group/lastqtn inline-block">
+                        <div className="text-[10px] text-indigo-700 font-semibold bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200 cursor-pointer flex items-center gap-1">
+                          Last Quoted: ₹{lastQuotationPrices[0].price} ({lastQuotationPrices[0].date})
+                          <svg className="w-3 h-3 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+                        </div>
+                        <div className="absolute top-full left-0 z-50 mt-1 hidden group-hover/lastqtn:block bg-white border border-slate-200 p-1 rounded-lg shadow-2xl min-w-max">
+                           <div className="text-[10px] px-2 py-1 text-slate-600 font-bold uppercase tracking-wider border-b border-slate-200 mb-1">Last 5 Quotations</div>
+                           {lastQuotationPrices.map((lp, i) => (
+                             <div key={i} onClick={() => {
+                               const basePrice = lp.price;
+                               const newRate = (itemInput.unit === itemInput.secondaryUnit && itemInput.conversionRate) ? basePrice / itemInput.conversionRate : basePrice;
+                               setItemInput(prev => ({ ...prev, rate: newRate, selectedBaseRate: basePrice }));
+                             }} className="px-3 py-1.5 text-xs text-slate-700 flex justify-between gap-4 border-b border-slate-100 last:border-0 hover:bg-indigo-50 cursor-pointer">
+                               <span>{lp.date}</span> 
+                               <span className="font-semibold text-indigo-600">₹{lp.price}</span>
+                               <span className="text-[9px] text-slate-400">{lp.quotationNumber ? `#${lp.quotationNumber}` : ''}</span>
+                             </div>
+                           ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -877,7 +955,8 @@ export default function NewQuotationPage() {
                        { label: 'Wholesale', price: itemInput.sellingPrice2, color: 'text-purple-600' },
                        { label: 'Price 3', price: itemInput.sellingPrice3, color: 'text-primary' },
                        { label: 'M.R.P.', price: itemInput.mrp, color: 'text-orange-600' },
-                       ...lastPrices.map(lp => ({ label: `Last Sold (${lp.date})`, price: lp.price, color: 'text-emerald-600', isLast: true }))
+                       ...lastPrices.map(lp => ({ label: `Last Sold (${lp.date})`, price: lp.price, color: 'text-emerald-600', isLast: true })),
+                       ...lastQuotationPrices.map(lp => ({ label: `Last Quoted (${lp.date})`, price: lp.price, color: 'text-indigo-600', isLast: true }))
                      ].map((opt, i) => opt.price ? (
                         <div key={i} onClick={() => {
                            const basePrice = opt.price!;

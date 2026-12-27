@@ -12,6 +12,7 @@ import {
   markQuotationLost,
   scheduleQuotationFollowUp,
   getPendingQuotationFollowUps,
+  getCustomerLastQuotationPrice,
 } from '../controllers/quotation.controller';
 
 const router = Router();
@@ -22,6 +23,7 @@ router.use(checkLockedFY);
 router.get('/summary', getQuotationSummary);
 router.get('/next-number', getNextQuotationNumber);
 router.get('/pending-followups', getPendingQuotationFollowUps);
+router.get('/last-price', getCustomerLastQuotationPrice);
 router.get('/', getQuotations);
 router.get('/:id', getQuotation);
 router.post('/', createQuotation);

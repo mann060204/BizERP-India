@@ -33,7 +33,7 @@ import {
  * Applies or reverses Product and Batch stock changes for an invoice line item,
  * converting secondary units consistently and normalizing near-zero float residue to 0.
  */
-async function applyInvoiceLineStockChange(params: {
+export async function applyInvoiceLineStockChange(params: {
   businessId: any;
   userId: any;
   invoiceNumber: string;
@@ -215,7 +215,7 @@ async function applyInvoiceLineStockChange(params: {
  * Validates that requested sales quantities (batch and product level) do not exceed
  * available stock unless Business.allowNegativeStock is enabled.
  */
-async function validateInvoiceBatchStock(
+export async function validateInvoiceBatchStock(
   businessId: string,
   lineItems: any[],
   previousLineItems: any[] = [],

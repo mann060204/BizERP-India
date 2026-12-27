@@ -87,7 +87,8 @@ export const purchasesApi = {
   create: (data: any) => api.post('/purchases', data),
   update: (id: string, data: any) => api.put(`/purchases/${id}`, data),
   updateStatus: (id: string, data: any) => api.put(`/purchases/${id}/status`, data),
-  getLastPrices: (supplierId: string, productId: string) => api.get(`/purchases/last-prices?supplierId=${supplierId}&productId=${productId}`),
+  getLastPrices: (supplierId: string, productId: string) =>
+    api.get('/purchases/last-prices', { params: { ...(supplierId ? { supplierId } : {}), productId } }),
   cancel: (id: string) => api.delete(`/purchases/${id}`),
   hardDelete: (id: string) => api.delete(`/purchases/${id}/hard`),
   summary: (params?: any) => api.get('/purchases/analytics/summary', { params }),
@@ -102,6 +103,8 @@ export const purchaseOrdersApi = {
   delete: (id: string) => api.delete(`/purchase-orders/${id}`).then(res => res.data),
   summary: () => api.get('/purchase-orders/analytics/summary').then(res => res.data),
   getNextNumber: () => api.get(`/purchase-orders/next-number`).then(res => res.data),
+  getLastPrices: (supplierId: string, productId: string) =>
+    api.get('/purchases/last-prices', { params: { ...(supplierId ? { supplierId } : {}), productId } }),
   convert: (id: string) => api.post(`/purchase-orders/${id}/convert`).then(res => res.data),
 };
 
@@ -302,6 +305,8 @@ export const quotationsApi = {
   update: (id: string, data: any) => api.put(`/quotations/${id}`, data).then(res => res.data),
   delete: (id: string) => api.delete(`/quotations/${id}`).then(res => res.data),
   getNextNumber: (type?: string) => api.get(`/quotations/next-number${type ? `?type=${type}` : ''}`).then(res => res.data),
+  getLastPrice: (customerId: string, productId: string) =>
+    api.get('/quotations/last-price', { params: { customerId, productId } }),
   convertToInvoice: (id: string) => api.post(`/quotations/${id}/convert`).then(res => res.data),
 };
 

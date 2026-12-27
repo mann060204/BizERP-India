@@ -5,7 +5,9 @@ export interface ILineItem {
   productName: string;
   printName?: string;
   hsnCode?: string;
+  batchId?: mongoose.Types.ObjectId;
   batchNo?: string;
+  batches?: { batchId?: mongoose.Types.ObjectId; batchNo: string; quantity: number }[];
   tag?: string;
   description?: string;
   quantity: number;
@@ -14,6 +16,11 @@ export interface ILineItem {
   rate: number;
   mrp?: number;
   discount: number;
+  discountAmount?: number;
+  discountType?: 'percentage' | 'amount';
+  enteredUnit?: string;
+  convertedQty?: number;
+  conversionRateUsed?: number;
   taxableAmount: number;
   gstRate: number;
   cess?: number;
@@ -78,7 +85,13 @@ const LineItemSchema = new Schema<ILineItem>({
   productName: { type: String, required: true },
   printName: String,
   hsnCode: String,
+  batchId: { type: Schema.Types.ObjectId, ref: 'Batch' },
   batchNo: String,
+  batches: [{
+    batchId: { type: Schema.Types.ObjectId, ref: 'Batch' },
+    batchNo: { type: String, required: true },
+    quantity: { type: Number, required: true }
+  }],
   tag: String,
   description: String,
   quantity: { type: Number, required: true },
@@ -87,6 +100,11 @@ const LineItemSchema = new Schema<ILineItem>({
   rate: { type: Number, required: true },
   mrp: { type: Number, default: 0 },
   discount: { type: Number, default: 0 },
+  discountAmount: { type: Number, default: 0 },
+  discountType: { type: String, enum: ['percentage', 'amount'], default: 'percentage' },
+  enteredUnit: String,
+  convertedQty: Number,
+  conversionRateUsed: Number,
   taxableAmount: { type: Number, required: true },
   gstRate: { type: Number, default: 18 },
   cess: { type: Number, default: 0 },
