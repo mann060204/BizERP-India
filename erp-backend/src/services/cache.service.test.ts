@@ -1,62 +1,38 @@
-import { CacheBackendAdapter, CacheService, isSensitivePath } from './cache.service';
-import { autoInvalidateByRoute } from '../middlewares/cache.middleware';
+import { CacheService, InMemoryLruAdapter, isSensitivePath } from './cache.service';
+import { autoInvalidateByRoute, cacheResponse } from '../middlewares/cache.middleware';
 
-class InMemoryRedisMock implements CacheBackendAdapter {
-  public store = new Map<string, { value: string; expiresAt: number }>();
-  public counters = new Map<string, number>();
-  public failAll = false;
+describe('In-Memory LRU + ETag CacheService', () => {
+  it('tracks cache hits, misses, tenant isolation, LRU eviction, and namespace invalidation', async () => {
+    const adapter = new InMemoryLruAdapter({ maxEntries: 3, maxEntryBytes: 10240 });
+    const svc = new CacheService(() => adapter);
 
-  async get(key: string): Promise<string | null> {
-    if (this.failAll) throw new Error('ECONNREFUSED');
-    if (this.counters.has(key)) return String(this.counters.get(key));
-    const entry = this.store.get(key);
-    if (!entry) return null;
-    if (Date.now() > entry.expiresAt) {
-      this.store.delete(key);
-      return null;
-    }
-    return entry.value;
-  }
-
-  async set(key: string, value: string, ttlSeconds: number): Promise<void> {
-    if (this.failAll) throw new Error('ECONNREFUSED');
-    this.store.set(key, { value, expiresAt: Date.now() + ttlSeconds * 1000 });
-  }
-
-  async incr(key: string): Promise<number> {
-    if (this.failAll) throw new Error('ECONNREFUSED');
-    const next = (this.counters.get(key) || 0) + 1;
-    this.counters.set(key, next);
-    return next;
-  }
-}
-
-describe('Redis CacheService', () => {
-  it('tracks cache hits, misses, tenant isolation, and namespace invalidation', async () => {
-    const mock = new InMemoryRedisMock();
-    const svc = new CacheService(() => mock);
-
-    const kBiz1Before = await svc.buildScopedKey('biz1', 'products', 'GET:/api/v1/products?page=1');
-    const kBiz2Before = await svc.buildScopedKey('biz2', 'products', 'GET:/api/v1/products?page=1');
+    const kBiz1Before = await svc.buildScopedKey('biz1', 'reports', 'GET:/api/v1/reports/pnl?page=1');
+    const kBiz2Before = await svc.buildScopedKey('biz2', 'reports', 'GET:/api/v1/reports/pnl?page=1');
     expect(kBiz1Before).not.toBe(kBiz2Before);
 
     const miss = await svc.getJson(kBiz1Before);
     expect(miss).toEqual({ hit: false, data: null });
 
-    await svc.setJson(kBiz1Before, { products: ['Fabric A'] }, 60);
-    const hit = await svc.getJson<{ products: string[] }>(kBiz1Before);
-    expect(hit).toEqual({ hit: true, data: { products: ['Fabric A'] } });
+    await svc.setJson(kBiz1Before, { reports: ['PnL A'] }, 60);
+    const hit = await svc.getJson<{ reports: string[] }>(kBiz1Before);
+    expect(hit).toEqual({ hit: true, data: { reports: ['PnL A'] } });
 
     // Other tenant cannot read biz1 cached value
     const biz2Miss = await svc.getJson(kBiz2Before);
     expect(biz2Miss).toEqual({ hit: false, data: null });
 
-    // Invalidate products for biz1 -> epoch bumps atomically so subsequent key misses stale entry
-    await svc.invalidateNamespaces('biz1', ['products']);
-    const kBiz1After = await svc.buildScopedKey('biz1', 'products', 'GET:/api/v1/products?page=1');
+    // Invalidate reports for biz1 -> epoch bumps atomically so subsequent key misses stale entry
+    await svc.invalidateNamespaces('biz1', ['reports']);
+    const kBiz1After = await svc.buildScopedKey('biz1', 'reports', 'GET:/api/v1/reports/pnl?page=1');
     expect(kBiz1After).not.toBe(kBiz1Before);
     const postInvalidationMiss = await svc.getJson(kBiz1After);
     expect(postInvalidationMiss).toEqual({ hit: false, data: null });
+
+    // Bounded LRU eviction when exceeding maxEntries (3)
+    await svc.setJson('k1', { a: 1 }, 60);
+    await svc.setJson('k2', { a: 2 }, 60);
+    await svc.setJson('k3', { a: 3 }, 60);
+    expect(adapter.size()).toBe(3);
 
     const m = svc.getMetrics();
     expect(m.hits).toBe(1);
@@ -64,26 +40,20 @@ describe('Redis CacheService', () => {
     expect(m.invalidations).toBe(1);
   });
 
-  it('degrades gracefully when Redis connection fails or is unavailable', async () => {
-    const mock = new InMemoryRedisMock();
-    mock.failAll = true;
-    const svc = new CacheService(() => mock);
+  it('expires entries past TTL and skips oversized payloads', async () => {
+    const adapter = new InMemoryLruAdapter({ maxEntries: 10, maxEntryBytes: 1024 });
+    await adapter.set('tiny', JSON.stringify({ ok: true }), 1);
+    expect(await adapter.get('tiny')).toBe(JSON.stringify({ ok: true }));
 
-    const key = await svc.buildScopedKey('biz1', 'reports', 'GET:/api/v1/reports/pnl');
-    expect(await svc.setJson(key, { profit: 100 }, 60)).toBe(false);
-    expect(await svc.getJson(key)).toEqual({ hit: false, data: null });
-    await expect(svc.invalidateNamespaces('biz1', ['reports'])).resolves.toBeUndefined();
-    expect(svc.getMetrics().errors).toBeGreaterThan(0);
-
-    const disabledSvc = new CacheService(() => null);
-    expect(await disabledSvc.getJson('any')).toEqual({ hit: false, data: null });
-    expect(await disabledSvc.setJson('any', {}, 10)).toBe(false);
+    // Oversized > 1024 bytes is skipped cleanly
+    await adapter.set('huge', 'x'.repeat(2048), 60);
+    expect(await adapter.get('huge')).toBeNull();
   });
 
   it('never allows caching auth or payment endpoints', () => {
     expect(isSensitivePath('/api/v1/auth/me')).toBe(true);
     expect(isSensitivePath('/api/v1/customers/123/payments')).toBe(true);
-    expect(isSensitivePath('/api/v1/products')).toBe(false);
+    expect(isSensitivePath('/api/v1/reports/pnl')).toBe(false);
   });
 
   it('awaits namespace invalidation before sending 2xx mutation JSON response', async () => {
@@ -100,7 +70,6 @@ describe('Redis CacheService', () => {
       user: { businessId: 'biz1', userId: 'u1', role: 'admin' },
     };
 
-    const listeners: Record<string, Function[]> = {};
     const sent = new Promise<void>((resolve) => {
       const res: any = {
         statusCode: 201,
@@ -110,10 +79,7 @@ describe('Redis CacheService', () => {
           return res;
         },
         send: (body?: any) => body,
-        on: (ev: string, fn: Function) => {
-          listeners[ev] = listeners[ev] || [];
-          listeners[ev].push(fn);
-        },
+        on: () => res,
       };
 
       autoInvalidateByRoute(req, res, () => {
@@ -124,5 +90,63 @@ describe('Redis CacheService', () => {
     await sent;
     expect(order).toEqual(['invalidated', 'json_sent']);
     spy.mockRestore();
+  });
+
+  it('sets weak ETag and returns 304 Not Modified when If-None-Match matches', async () => {
+    const headers: Record<string, string> = {};
+    let statusCode = 200;
+    let bodySent: any = null;
+    let ended = false;
+
+    const req1: any = {
+      method: 'GET',
+      originalUrl: '/api/v1/reports/summary',
+      headers: {},
+      user: { businessId: 'biz1', userId: 'u1', role: 'admin' },
+    };
+    const res1: any = {
+      statusCode: 200,
+      setHeader: (k: string, v: string) => { headers[k.toLowerCase()] = v; },
+      status: (c: number) => { statusCode = c; return res1; },
+      end: () => { ended = true; return res1; },
+      json: (b: any) => { bodySent = b; return res1; },
+    };
+
+    await cacheResponse('reports', 60)(req1, res1, () => {
+      res1.json({ total: 100 });
+    });
+
+    expect(headers['etag']).toMatch(/^W\/"[0-9a-f]{16}"$/);
+    expect(headers['cache-control']).toBe('private, no-cache');
+    expect(bodySent).toEqual({ total: 100 });
+
+    // Second request with matching If-None-Match receives 304 without body
+    const headers2: Record<string, string> = {};
+    let statusCode2 = 200;
+    let bodySent2: any = null;
+    let ended2 = false;
+
+    const req2: any = {
+      method: 'GET',
+      originalUrl: '/api/v1/reports/summary',
+      headers: { 'if-none-match': headers['etag'] },
+      user: { businessId: 'biz1', userId: 'u1', role: 'admin' },
+    };
+    const res2: any = {
+      statusCode: 200,
+      setHeader: (k: string, v: string) => { headers2[k.toLowerCase()] = v; },
+      status: (c: number) => { statusCode2 = c; return res2; },
+      end: () => { ended2 = true; return res2; },
+      json: (b: any) => { bodySent2 = b; return res2; },
+    };
+
+    await cacheResponse('reports', 60)(req2, res2, () => {
+      res2.json({ total: 100 });
+    });
+
+    expect(statusCode2).toBe(304);
+    expect(ended2).toBe(true);
+    expect(bodySent2).toBeNull();
+    expect(headers2['x-cache']).toBe('REVALIDATED-304');
   });
 });

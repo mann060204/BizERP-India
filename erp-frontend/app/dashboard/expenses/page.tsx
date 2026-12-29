@@ -44,6 +44,15 @@ function ExpensesContent() {
     paymentModesApi.list().then((res: any) => setModes(res.data?.modes || [])).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (!showModal) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [showModal]);
+
   // Load categories from business profile on mount
   useEffect(() => {
     businessApi.getProfile().then(res => {
@@ -332,13 +341,13 @@ function ExpensesContent() {
 
       {/* Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-50 backdrop-blur-sm">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg shadow-2xl">
-            <div className="flex items-center justify-between p-6 border-b border-slate-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm overflow-hidden">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl">
+            <div className="flex items-center justify-between p-6 border-b border-slate-200 shrink-0">
               <h3 className="text-slate-900 font-bold text-lg">{editingId ? 'Edit Expense' : 'Record Expense'}</h3>
               <button onClick={closeModal} className="text-slate-600 hover:text-slate-900 transition"><X className="w-5 h-5" /></button>
             </div>
-            <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+            <div className="p-6 space-y-4 overflow-y-auto flex-1 min-h-0">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1.5">Category *</label>
@@ -424,7 +433,7 @@ function ExpensesContent() {
                   className="w-full px-3 py-2 rounded-lg bg-[#F1F5F9] border border-slate-200 text-slate-900 focus:outline-none focus:border-[#D4D4D4] text-sm transition resize-none" />
               </div>
             </div>
-            <div className="flex gap-3 p-6 border-t border-slate-200">
+            <div className="flex gap-3 p-6 border-t border-slate-200 shrink-0">
               <button onClick={closeModal} className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-[#D4D4D4] font-medium text-sm transition">Cancel</button>
               <button onClick={handleSave} disabled={saving} className="flex-1 py-2.5 rounded-xl bg-primary text-white hover:bg-primary-hover font-semibold text-sm hover:opacity-90 disabled:opacity-60 transition flex items-center justify-center gap-2">
                 {saving && <Loader2 className="w-4 h-4 animate-spin" />} {editingId ? 'Update' : 'Record'} Expense

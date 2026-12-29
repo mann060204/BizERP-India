@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { NextFunction, Response } from 'express';
 import { AuthRequest } from './auth.middleware';
 import { cacheService, isSensitivePath } from '../services/cache.service';
@@ -24,9 +25,32 @@ function resolveTenantScope(req: AuthRequest, scope: 'business' | 'user' = 'busi
   return String(req.user.businessId);
 }
 
+function buildWeakEtag(payload: unknown): string {
+  const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload);
+  const digest = crypto.createHash('sha256').update(serialized || '').digest('hex').slice(0, 16);
+  return `W/"${digest}"`;
+}
+
+function sendWithConditionalEtag(
+  req: AuthRequest,
+  res: Response,
+  origJson: (body: any) => Response,
+  body: any
+): Response {
+  const etag = buildWeakEtag(body);
+  res.setHeader('ETag', etag);
+  res.setHeader('Cache-Control', 'private, no-cache');
+  const ifNoneMatch = String(req.headers['if-none-match'] || '').trim();
+  if (ifNoneMatch && ifNoneMatch === etag) {
+    res.setHeader('X-Cache', 'REVALIDATED-304');
+    return res.status(304).end();
+  }
+  return origJson(body);
+}
+
 /**
- * Caches successful JSON GET responses per business/user namespace with Redis.
- * Gracefully bypasses when Redis is unavailable or path carries sensitive auth/payment endpoints.
+ * Caches successful JSON GET responses per business/user namespace using in-memory LRU + TTL
+ * and HTTP conditional ETag revalidation (304 Not Modified).
  */
 export function cacheResponse(
   namespace: string,
@@ -51,19 +75,21 @@ export function cacheResponse(
       return;
     }
 
+    const origJson = res.json.bind(res);
     const cacheKey = await cacheService.buildScopedKey(tenantScope, namespace, `${req.method}:${req.originalUrl}`);
     const cached = await cacheService.getJson(cacheKey);
     if (cached.hit && cached.data !== null) {
       res.setHeader('X-Cache', 'HIT');
-      res.status(200).json(cached.data);
+      res.status(200);
+      sendWithConditionalEtag(req, res, origJson, cached.data);
       return;
     }
 
     res.setHeader('X-Cache', 'MISS');
-    const origJson = res.json.bind(res);
     res.json = ((body: any) => {
       if (res.statusCode >= 200 && res.statusCode < 300) {
         void cacheService.setJson(cacheKey, body, ttlSeconds);
+        return sendWithConditionalEtag(req, res, origJson, body);
       }
       return origJson(body);
     }) as any;
@@ -73,7 +99,7 @@ export function cacheResponse(
 }
 
 /**
- * Prevents proxy, CDN, browser, or Redis caching on live stock and batch endpoints
+ * Prevents proxy, CDN, browser, or in-memory caching on live stock and batch endpoints
  * so inventory deductions are always visible immediately on the first query.
  */
 export function noStoreStockCache(_req: AuthRequest, res: Response, next: NextFunction): void {
