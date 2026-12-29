@@ -1368,7 +1368,9 @@ export const getForecastPurchasePlanning = async (req: AuthRequest, res: Respons
     const thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
-    const invoices = await Invoice.find({ businessId, invoiceDate: { $gte: thirtyDaysAgo }, status: { $nin: ['cancelled', 'draft'] } }).lean();
+    const invoices = await Invoice.find({ businessId, invoiceDate: { $gte: thirtyDaysAgo }, status: { $nin: ['cancelled', 'draft'] } })
+      .select('lineItems')
+      .lean();
     const productsMap = await getProductsMap(businessId);
 
     const runRateMap = new Map<string, number>();
