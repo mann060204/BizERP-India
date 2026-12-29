@@ -105,6 +105,7 @@ router.get('/admin/reconciliation', reconciliationController.getReconciliation a
 router.get('/advanced/trial-balance', advancedReportsController.getTrialBalance as any);
 router.get('/advanced/general-ledger', advancedReportsController.getGeneralLedger as any);
 router.get('/advanced/bank-book', advancedReportsController.getBankBook as any);
+router.get('/advanced/bank-ledger', advancedReportsController.getBankLedgerDetailed as any);
 router.get('/advanced/bank-reconciliation', advancedReportsController.getBankReconciliation as any);
 router.get('/advanced/cash-flow', advancedReportsController.getCashFlowStatement as any);
 router.get('/advanced/outstanding-receivables', advancedReportsController.getOutstandingReceivables as any);

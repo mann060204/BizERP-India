@@ -10,7 +10,7 @@ import {
   BarChart2, PieChart, Layers, UserCheck, ArrowDownCircle, IndianRupee,
   ClipboardList, Truck, Wallet, History, Calendar, Star, GitMerge,
   Award, CornerUpLeft, Shield, Tag, Search, TrendingDown, Compass,
-  Target, Globe, LayoutDashboard, Boxes, ArrowRightLeft, Cpu, ChevronRight, Smartphone, Scissors
+  Target, Globe, LayoutDashboard, Boxes, ArrowRightLeft, Cpu, ChevronRight, Smartphone, Scissors, Landmark
 } from 'lucide-react';
 
 // ─── Category Config ──────────────────────────────────────────────────────────
@@ -173,6 +173,7 @@ const REPORTS: ReportSection[] = [
     items: [
       { name: 'Trial Balance',             desc: 'Validates all debits vs credits',                    icon: Scale,      href: '/dashboard/reports/financial/trial-balance' },
       { name: 'General Ledger',            desc: 'Deep dive into account transactions',                icon: BookOpen,   href: '/dashboard/reports/financial/general-ledger' },
+      { name: 'Bank Account Ledger',       desc: 'Bank-wise statement with deposits, withdrawals & running balance', icon: Landmark, href: '/dashboard/reports/financial/bank-ledger', badge: 'NEW' },
       { name: 'Bank Book',                 desc: 'Ledger view for Bank & Cash accounts',               icon: Wallet,     href: '/dashboard/reports/financial/bank-book' },
       { name: 'Bank Reconciliation',       desc: 'Compare system vs bank statements',                  icon: CheckSquare,href: '/dashboard/reports/financial/bank-reconciliation' },
       { name: 'Cash Flow',                 desc: 'Operations, investing & financing cash movements',    icon: Activity,   href: '/dashboard/reports/financial/cash-flow' },

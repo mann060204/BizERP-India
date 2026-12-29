@@ -53,6 +53,15 @@ export const createExpense = async (req: AuthRequest, res: Response): Promise<vo
     
     const totalWithTax = numAmount + cgst + sgst + igst;
 
+    const resolvedPayAcct = await AccountingService.resolvePaymentAccount(
+      String(req.user!.businessId),
+      paymentMode || 'Cash',
+      bankAccountId || undefined
+    );
+    const resolvedBankAcctId = resolvedPayAcct.ledgerType === 'BANK'
+      ? (resolvedPayAcct.accountId || bankAccountId || undefined)
+      : undefined;
+
     const expense = await Expense.create({
       businessId: req.user!.businessId,
       category,
@@ -64,15 +73,24 @@ export const createExpense = async (req: AuthRequest, res: Response): Promise<vo
       gstRate: numGstRate,
       cgst, sgst, igst,
       totalWithTax,
-      bankAccountId: bankAccountId || undefined,
+      bankAccountId: resolvedBankAcctId,
       createdBy: req.user!.userId,
     });
 
     // Record in general ledger + update cash/bank
-    await AccountingService.recordExpense(expense);
+    try {
+      await AccountingService.recordExpense(expense);
+    } catch (acctErr: any) {
+      await Expense.findByIdAndDelete(expense._id).catch(() => {});
+      res.status(400).json({ message: acctErr.message || 'Failed to post expense ledger entry' });
+      return;
+    }
 
     res.status(201).json({ message: 'Expense recorded', expense });
-  } catch (e: any) { res.status(500).json({ message: e.message }); }
+  } catch (e: any) {
+    const status = e.message?.includes('bank account') || e.message?.includes('Payment mode') ? 400 : 500;
+    res.status(status).json({ message: e.message });
+  }
 };
 
 // DELETE /api/v1/expenses/:id
@@ -98,6 +116,19 @@ export const updateExpense = async (req: AuthRequest, res: Response): Promise<vo
     const existing = await Expense.findOne({ _id: id, businessId });
     if (!existing) { res.status(404).json({ message: 'Expense not found' }); return; }
 
+    const nextMode = paymentMode || existing.paymentMode || 'Cash';
+    const nextCandidateBankId = bankAccountId !== undefined
+      ? (bankAccountId || undefined)
+      : (existing.bankAccountId?.toString() || undefined);
+    const resolvedPayAcct = await AccountingService.resolvePaymentAccount(
+      String(businessId),
+      nextMode,
+      nextCandidateBankId
+    );
+    const resolvedBankAcctId = resolvedPayAcct.ledgerType === 'BANK'
+      ? (resolvedPayAcct.accountId || nextCandidateBankId || undefined)
+      : undefined;
+
     // 1. Reverse the old accounting entry
     await AccountingService.reverseExpense(existing);
 
@@ -116,7 +147,7 @@ export const updateExpense = async (req: AuthRequest, res: Response): Promise<vo
     existing.category = category || existing.category;
     existing.amount = numAmount;
     existing.date = date ? new Date(date) : existing.date;
-    existing.paymentMode = paymentMode || existing.paymentMode;
+    existing.paymentMode = nextMode;
     existing.vendorName = vendorName ?? existing.vendorName;
     existing.notes = notes ?? existing.notes;
     existing.gstRate = numGstRate;
@@ -124,14 +155,17 @@ export const updateExpense = async (req: AuthRequest, res: Response): Promise<vo
     existing.sgst = sgst;
     existing.igst = igst;
     existing.totalWithTax = totalWithTax;
-    if (bankAccountId !== undefined) existing.bankAccountId = bankAccountId || undefined;
+    existing.bankAccountId = resolvedBankAcctId as any;
     await existing.save();
 
     // 4. Re-record in the general ledger
     await AccountingService.recordExpense(existing);
 
     res.json({ message: 'Expense updated', expense: existing });
-  } catch (e: any) { res.status(500).json({ message: e.message }); }
+  } catch (e: any) {
+    const status = e.message?.includes('bank account') || e.message?.includes('Payment mode') ? 400 : 500;
+    res.status(status).json({ message: e.message });
+  }
 };
 
 // GET /api/v1/expenses/analytics/summary

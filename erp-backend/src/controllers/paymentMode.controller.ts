@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middlewares/auth.middleware';
 import PaymentMode, { LedgerType } from '../models/PaymentMode.model';
 import Account from '../models/Account.model';
+import { AccountingService } from '../services/accounting.service';
 
 /**
  * Default payment modes that are seeded for every business on first use.
@@ -180,21 +181,35 @@ export const resolveMode = async (req: AuthRequest, res: Response): Promise<void
       businessId,
       name: { $regex: new RegExp(`^${mode}$`, 'i') },
       isActive: true,
-    }).populate('linkedAccountId', 'name type bankName currentBalance');
+    }).populate('linkedAccountId', 'name type bankName accountNumber currentBalance');
 
     if (!modeDoc) {
       res.json({ resolved: false, message: `No configuration found for mode "${mode}"` });
       return;
     }
 
-    const hasAccount = modeDoc.ledgerType === 'CASH' || !!modeDoc.linkedAccountId;
+    let resolvedAcct: any = modeDoc.linkedAccountId || null;
+    if (modeDoc.ledgerType === 'BANK' && !resolvedAcct) {
+      try {
+        resolvedAcct = await AccountingService.findOrRecoverBankAccount(
+          businessId.toString(),
+          null,
+          mode,
+          true
+        );
+      } catch {
+        resolvedAcct = null;
+      }
+    }
+
+    const hasAccount = modeDoc.ledgerType === 'CASH' || !!resolvedAcct;
 
     res.json({
       resolved: hasAccount,
       ledgerType: modeDoc.ledgerType,
-      account: modeDoc.linkedAccountId || null,
+      account: resolvedAcct || null,
       warning: !hasAccount
-        ? `Payment mode "${mode}" has no linked bank account. Configure it in Settings → Payment Modes.`
+        ? `Payment mode "${mode}" has no linked bank account. Configure it in Settings → Payment Modes or add a bank under Accounts → Bank.`
         : null,
     });
   } catch (e: any) {

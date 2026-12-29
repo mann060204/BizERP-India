@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import Account from '../models/Account.model';
 import AccountLedger from '../models/AccountLedger.model';
+import Bank from '../models/Bank.model';
 import Customer from '../models/Customer.model';
 import Supplier from '../models/Supplier.model';
 import Business from '../models/Business.model';
@@ -171,81 +172,174 @@ export class AccountingService {
   }
 
   /**
-   * Resolves which Account should be hit for a given payment mode.
-   *
-   * Resolution priority:
-   *   1. PaymentMode master doc for this business (user-configured)
-   *   2. Legacy fallback: explicit bankId param → use that Account
-   *   3. Legacy fallback: Account flags (isDefaultUpi / isDefaultNeft / isDefaultCheque)
-   *   4. If ledgerType=BANK and still no account found → throw (forces config)
-   *
-   * Returns { ledgerType, accountId | null }
+   * Ensures any active Bank created in Master -> Banks has a matching Bank Account doc.
    */
-  static async resolvePaymentAccount(
+  static async syncMasterBanksToAccounts(businessId: string): Promise<void> {
+    const masterBanks = await Bank.find({ businessId, isActive: { $ne: false } }).lean();
+    if (masterBanks.length === 0) return;
+
+    const existingBankAccounts = await Account.find({ businessId, type: 'Bank' }).lean();
+    for (const mb of masterBanks as any[]) {
+      const acctNo = String(mb.accountNumber || '').trim();
+      const bName = String(mb.bankName || '').trim();
+      const aName = String(mb.accountName || '').trim();
+      const alreadyExists = existingBankAccounts.some((a: any) => {
+        if (acctNo && String(a.accountNumber || '').trim() === acctNo) return true;
+        return bName && aName && String(a.bankName || '').trim().toLowerCase() === bName.toLowerCase()
+          && String(a.name || '').trim().toLowerCase() === aName.toLowerCase();
+      });
+      if (!alreadyExists) {
+        const opening = Number(mb.openingBalance || 0);
+        const created = await Account.create({
+          businessId,
+          name: aName || bName || 'Bank Account',
+          bankName: bName || aName || 'Bank',
+          accountNumber: acctNo || undefined,
+          type: 'Bank',
+          openingBalance: Math.abs(opening),
+          balanceType: opening >= 0 ? 'Dr' : 'Cr',
+          currentBalance: opening,
+          isActive: true,
+        });
+        existingBankAccounts.push(created.toObject());
+      }
+    }
+  }
+
+  /**
+   * Finds a valid Bank Account for the business, automatically recovering from:
+   *  - Master -> Banks IDs (auto-syncing to Account if needed)
+   *  - Financial-year-cloned old Account IDs (matching by accountNumber or name)
+   *  - Dangling/deleted PaymentMode linkedAccountId references (self-healing to default bank)
+   */
+  static async findOrRecoverBankAccount(
     businessId: string,
+    candidateId: string | null | undefined,
     paymentMode: string,
-    explicitBankId?: string
-  ): Promise<{ ledgerType: 'CASH' | 'BANK'; accountId: string | null }> {
-    const modeLower = (paymentMode || 'cash').toLowerCase().trim();
+    allowMissing: boolean = false
+  ): Promise<any | null> {
+    if (candidateId && mongoose.Types.ObjectId.isValid(String(candidateId))) {
+      const direct = await Account.findOne({ _id: candidateId, businessId });
+      if (direct) return direct;
 
-    // 1. Check PaymentMode master
-    const modeDoc = await PaymentMode.findOne({
-      businessId,
-      name: { $regex: new RegExp(`^${modeLower}$`, 'i') },
-      isActive: true,
-    });
-
-    if (modeDoc) {
-      if (modeDoc.ledgerType === 'CASH') {
-        return { ledgerType: 'CASH', accountId: modeDoc.linkedAccountId?.toString() || null };
+      // Candidate might be a Bank doc ID from Master -> Banks
+      const masterBank: any = await Bank.findOne({ _id: candidateId, businessId }).lean();
+      if (masterBank) {
+        await this.syncMasterBanksToAccounts(businessId);
+        const acctNo = String(masterBank.accountNumber || '').trim();
+        const byMaster = await Account.findOne({
+          businessId,
+          type: 'Bank',
+          ...(acctNo
+            ? { accountNumber: acctNo }
+            : { name: masterBank.accountName || masterBank.bankName }),
+        });
+        if (byMaster) return byMaster;
       }
-      // BANK type
-      const acctId = explicitBankId || modeDoc.linkedAccountId?.toString() || null;
-      if (!acctId) {
-        throw new Error(
-          `Payment mode "${paymentMode}" is configured as BANK but has no linked account. ` +
-          `Go to Settings → Payment Modes to link a bank account.`
-        );
+
+      // Candidate might belong to a previous FY businessId before switching FY
+      const foreignAcct: any = await Account.findById(candidateId).lean();
+      if (foreignAcct && foreignAcct.type === 'Bank') {
+        const matchConditions: any[] = [];
+        if (foreignAcct.accountNumber) matchConditions.push({ accountNumber: foreignAcct.accountNumber });
+        if (foreignAcct.name) matchConditions.push({ name: foreignAcct.name });
+        if (matchConditions.length > 0) {
+          const matchedLocal = await Account.findOne({
+            businessId,
+            type: 'Bank',
+            isActive: true,
+            $or: matchConditions,
+          });
+          if (matchedLocal) {
+            await PaymentMode.updateMany(
+              { businessId, linkedAccountId: candidateId },
+              { $set: { linkedAccountId: matchedLocal._id } }
+            ).catch(() => {});
+            return matchedLocal;
+          }
+        }
       }
-      return { ledgerType: 'BANK', accountId: acctId };
     }
 
-    // 2. Legacy fallback — explicit bankId always wins for non-cash
-    if (modeLower === 'cash') {
-      return { ledgerType: 'CASH', accountId: null };
-    }
+    // Ensure Master -> Banks entries are synced before checking defaults
+    await this.syncMasterBanksToAccounts(businessId);
 
-    if (explicitBankId) {
-      return { ledgerType: 'BANK', accountId: explicitBankId };
-    }
+    const modeLower = (paymentMode || '').toLowerCase().trim();
+    let flagFilter: any = { businessId, type: 'Bank', isActive: true };
+    if (modeLower === 'upi') flagFilter.isDefaultUpi = true;
+    else if (['neft', 'rtgs', 'bank transfer', 'bank'].includes(modeLower)) flagFilter.isDefaultNeft = true;
+    else if (['cheque', 'check'].includes(modeLower)) flagFilter.isDefaultCheque = true;
+    else flagFilter = { businessId, type: 'Bank', isActive: true, $or: [{ isDefaultUpi: true }, { isDefaultNeft: true }] };
 
-    // 3. Legacy fallback — use Account flags
-    let flagQuery: any = { businessId, type: 'Bank', isActive: true };
-    if (['upi'].includes(modeLower))            flagQuery.isDefaultUpi = true;
-    else if (['neft', 'rtgs', 'bank transfer', 'bank'].includes(modeLower)) flagQuery.isDefaultNeft = true;
-    else if (['cheque', 'check'].includes(modeLower)) flagQuery.isDefaultCheque = true;
-    else if (['card', 'credit card', 'debit card'].includes(modeLower)) {
-      // Card — try UPI default, then NEFT default
-      flagQuery = { businessId, type: 'Bank', isActive: true, $or: [{ isDefaultUpi: true }, { isDefaultNeft: true }] };
-    }
+    const defaultAcct =
+      (await Account.findOne(flagFilter)) ||
+      (await Account.findOne({ businessId, type: 'Bank', isActive: true }).sort({ createdAt: 1 }));
 
-    const defaultAcct = await Account.findOne(flagQuery);
     if (defaultAcct) {
-      return { ledgerType: 'BANK', accountId: defaultAcct._id.toString() };
+      if (candidateId && mongoose.Types.ObjectId.isValid(String(candidateId))) {
+        // Clear dangling dead reference on PaymentMode so future saves pick cleanly
+        await PaymentMode.updateMany(
+          { businessId, linkedAccountId: candidateId },
+          { $set: { linkedAccountId: null } }
+        ).catch(() => {});
+      }
+      return defaultAcct;
     }
 
-    // 4. Nothing found → throw so the caller can surface the error
+    if (allowMissing) return null;
+
     throw new Error(
-      `Payment mode "${paymentMode}" maps to a bank account but none is configured. ` +
-      `Go to Settings → Payment Modes to link a bank account for this mode.`
+      `No active bank account found for payment mode "${paymentMode}". ` +
+      `Please add a bank account under Accounts → Bank or link one in Settings → Payment Modes.`
     );
   }
 
   /**
-   * Helper to update Cash or specific Bank balance based on payment received or made.
+   * Resolves which Account should be hit for a given payment mode.
    *
-   * FIXED: No longer silently drops transactions when paymentMode ≠ 'Cash' and bankId is missing.
-   * Uses resolvePaymentAccount() to find the correct account for every mode.
+   * Resolution priority:
+   *   1. Explicit bankId if valid and exists (or recoverable)
+   *   2. PaymentMode master doc linkedAccountId (validated against live Accounts)
+   *   3. Account default flags (isDefaultUpi / isDefaultNeft / isDefaultCheque) or synced Master Bank
+   */
+  static async resolvePaymentAccount(
+    businessId: string,
+    paymentMode: string,
+    explicitBankId?: string,
+    allowMissingBank: boolean = false
+  ): Promise<{ ledgerType: 'CASH' | 'BANK'; accountId: string | null }> {
+    const modeLower = (paymentMode || 'cash').toLowerCase().trim();
+    const cleanExplicitBankId = explicitBankId && mongoose.Types.ObjectId.isValid(String(explicitBankId))
+      ? String(explicitBankId)
+      : undefined;
+
+    // 1. Check PaymentMode master
+    const modeDoc = await PaymentMode.findOne({
+      businessId,
+      name: { $regex: new RegExp(`^${escapeLedgerRegex(modeLower)}$`, 'i') },
+      isActive: true,
+    });
+
+    if (modeDoc) {
+      if (modeDoc.ledgerType === 'CASH' && !cleanExplicitBankId) {
+        return { ledgerType: 'CASH', accountId: modeDoc.linkedAccountId?.toString() || null };
+      }
+      const candidateId = cleanExplicitBankId || modeDoc.linkedAccountId?.toString() || null;
+      const bankAccount = await this.findOrRecoverBankAccount(businessId, candidateId, paymentMode, allowMissingBank);
+      return { ledgerType: 'BANK', accountId: bankAccount ? bankAccount._id.toString() : null };
+    }
+
+    // 2. Legacy fallback — Cash vs explicitBankId vs defaults
+    if (modeLower === 'cash' && !cleanExplicitBankId) {
+      return { ledgerType: 'CASH', accountId: null };
+    }
+
+    const bankAccount = await this.findOrRecoverBankAccount(businessId, cleanExplicitBankId, paymentMode, allowMissingBank);
+    return { ledgerType: 'BANK', accountId: bankAccount ? bankAccount._id.toString() : null };
+  }
+
+  /**
+   * Helper to update Cash or specific Bank balance based on payment received or made.
    */
   static async updateCashOrBankBalance(
     businessId: string,
@@ -256,25 +350,18 @@ export class AccountingService {
     description: string = 'Payment',
     referenceType: string = 'Payment',
     referenceId?: string,
-    txnDate?: Date
+    txnDate?: Date,
+    allowMissingBankOnReversal: boolean = false
   ) {
     if (!amount) return;
     const change = isReceiving ? amount : -amount;
     const ledgerDate = txnDate || new Date();
 
-    let resolved: { ledgerType: 'CASH' | 'BANK'; accountId: string | null };
-    try {
-      resolved = await this.resolvePaymentAccount(businessId, paymentMode, bankId);
-    } catch (err: any) {
-      // Surface the error so controllers can return 400 to the client
-      throw err;
-    }
+    const resolved = await this.resolvePaymentAccount(businessId, paymentMode, bankId, allowMissingBankOnReversal);
 
     if (resolved.ledgerType === 'CASH') {
-      // Update cashInHand on Business
       await Business.findByIdAndUpdate(businessId, { $inc: { cashInHand: change } });
 
-      // Also create a Cash Account ledger entry if a Cash account exists
       const cashAcct = await Account.findOne({ businessId, type: 'Cash', isActive: true });
       if (cashAcct) {
         cashAcct.currentBalance = (cashAcct.currentBalance || 0) + change;
@@ -294,10 +381,20 @@ export class AccountingService {
         });
       }
     } else {
-      // BANK — accountId is guaranteed non-null here (resolvePaymentAccount throws otherwise)
-      const account = await Account.findOne({ _id: resolved.accountId, businessId });
+      if (!resolved.accountId) {
+        if (allowMissingBankOnReversal) return;
+        throw new Error(
+          `No active bank account found for payment mode "${paymentMode}". ` +
+          `Please add a bank account under Accounts → Bank or link one in Settings → Payment Modes.`
+        );
+      }
+      const account = await this.findOrRecoverBankAccount(businessId, resolved.accountId, paymentMode, allowMissingBankOnReversal);
       if (!account) {
-        throw new Error(`Bank account (id: ${resolved.accountId}) not found for business.`);
+        if (allowMissingBankOnReversal) return;
+        throw new Error(
+          `No active bank account found for payment mode "${paymentMode}". ` +
+          `Please add a bank account under Accounts → Bank or link one in Settings → Payment Modes.`
+        );
       }
 
       if (account.balanceType === 'Dr') {
@@ -383,7 +480,7 @@ export class AccountingService {
         partyName: invoice.customerSnapshot?.name || ''
       });
       await this.updateCashOrBankBalance(
-        invoice.businessId.toString(), invoice.amountReceived, invoice.paymentMode || 'Cash', invoice.paymentBankId, true,
+        invoice.businessId.toString(), invoice.amountReceived, invoice.paymentMode || 'Cash', invoice.paymentBankId || invoice.bankId, true,
         `Payment Received (Inv #${invoice.invoiceNumber})`, 'Payment', invoice._id.toString(),
         invoiceDate
       );
@@ -418,14 +515,16 @@ export class AccountingService {
         await this.updateCashOrBankBalance(
           invoice.businessId.toString(), payment.amount, payment.mode, payment.bankId, false,
           `Reversal: Payment Received (Inv #${invoice.invoiceNumber})`, 'Payment', invoice._id.toString(),
-          payment.date ? new Date(payment.date) : invoiceDate
+          payment.date ? new Date(payment.date) : invoiceDate,
+          true
         );
       }
     } else if (invoice.amountReceived > 0) {
       await this.updateCashOrBankBalance(
-        invoice.businessId.toString(), invoice.amountReceived, invoice.paymentMode || 'Cash', invoice.paymentBankId, false,
+        invoice.businessId.toString(), invoice.amountReceived, invoice.paymentMode || 'Cash', invoice.paymentBankId || invoice.bankId, false,
         `Reversal: Payment Received (Inv #${invoice.invoiceNumber})`, 'Payment', invoice._id.toString(),
-        invoiceDate
+        invoiceDate,
+        true
       );
     }
     
@@ -471,7 +570,7 @@ export class AccountingService {
         partyName: bill.supplierSnapshot?.name || ''
       });
       await this.updateCashOrBankBalance(
-        bill.businessId.toString(), bill.amountPaid, bill.paymentMode || 'Cash', bill.paymentBankId, false,
+        bill.businessId.toString(), bill.amountPaid, bill.paymentMode || 'Cash', bill.bankId || bill.paymentBankId, false,
         `Payment Made (Bill #${bill.billNumber})`, 'Payment', bill._id.toString(),
         payDate
       );
@@ -503,9 +602,10 @@ export class AccountingService {
     // Reverse Cash/Bank (For purchase, we originally paid, so to reverse we add the cash back)
     if (bill.amountPaid > 0) {
       await this.updateCashOrBankBalance(
-        bill.businessId.toString(), bill.amountPaid, bill.paymentMode || 'Cash', bill.paymentBankId, true,
+        bill.businessId.toString(), bill.amountPaid, bill.paymentMode || 'Cash', bill.bankId || bill.paymentBankId, true,
         `Reversal: Payment Made (Bill #${bill.billNumber})`, 'Payment', bill._id.toString(),
-        bill.paymentDate ? new Date(bill.paymentDate) : billDate
+        bill.paymentDate ? new Date(bill.paymentDate) : billDate,
+        true
       );
     }
     
@@ -650,7 +750,8 @@ export class AccountingService {
         `Reversal: Expense ${expense.category || ''}`,
         'Expense',
         expense._id.toString(),
-        expenseDate
+        expenseDate,
+        true
       );
     }
   }

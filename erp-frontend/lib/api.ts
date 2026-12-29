@@ -14,8 +14,6 @@ const SHARED_CHROME_PATHS = new Set([
   '/invoices/due-alerts',
   '/purchases/due-alerts',
   '/reminders',
-  '/accounts',
-  '/banks',
   '/payment-modes',
 ]);
 const SHARED_CHROME_TTL_MS = 25_000;

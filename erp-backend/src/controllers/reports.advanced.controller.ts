@@ -9,6 +9,7 @@ import Product from '../models/Product.model';
 import Expense from '../models/Expense.model';
 import { getDashboardDateRange } from './reports.controller';
 import { fetchReconciledCustomerDues, fetchReconciledSupplierDues } from '../utils/ledgerDueReconciliation';
+import { AccountingService } from '../services/accounting.service';
 
 // --- COST CALCULATION HELPERS ---
 const getProductCostMap = async (businessId: mongoose.Types.ObjectId) => {
@@ -213,6 +214,194 @@ export const getBankBook = async (req: AuthRequest, res: Response) => {
       }
     });
   } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
+};
+
+export const getBankLedgerDetailed = async (req: AuthRequest, res: Response) => {
+  try {
+    const businessIdStr = String(req.user!.businessId);
+    const businessId = new mongoose.Types.ObjectId(businessIdStr);
+    const { accountId, fromDate, toDate, search } = req.query as {
+      accountId?: string;
+      fromDate?: string;
+      toDate?: string;
+      search?: string;
+    };
+
+    await AccountingService.syncMasterBanksToAccounts(businessIdStr);
+
+    const bankAccounts = await Account.find({ businessId, type: 'Bank' })
+      .sort({ name: 1, createdAt: 1 })
+      .lean();
+
+    const bankIds = bankAccounts.map((a: any) => a._id);
+    const allLedgers = bankIds.length > 0
+      ? await AccountLedger.find({ businessId, accountId: { $in: bankIds } })
+          .sort({ date: 1, createdAt: 1 })
+          .lean()
+      : [];
+
+    const fromBound = fromDate ? new Date(`${fromDate}T00:00:00.000Z`) : null;
+    const toBound = toDate ? new Date(`${toDate}T23:59:59.999Z`) : null;
+
+    const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+    const ledgersByAcct = new Map<string, any[]>();
+    for (const l of allLedgers as any[]) {
+      const k = String(l.accountId);
+      const list = ledgersByAcct.get(k) || [];
+      list.push(l);
+      ledgersByAcct.set(k, list);
+    }
+
+    const accountSummaries = bankAccounts.map((acc: any) => {
+      const aid = String(acc._id);
+      const rows = ledgersByAcct.get(aid) || [];
+      const openingEntries = rows.filter((r: any) => r.referenceType === 'Opening');
+      const movementRows = rows.filter((r: any) => r.referenceType !== 'Opening');
+
+      let opening = openingEntries.length > 0
+        ? openingEntries.reduce((s: number, r: any) => s + Number(r.debit || 0) - Number(r.credit || 0), 0)
+        : (acc.balanceType === 'Cr' ? -Number(acc.openingBalance || 0) : Number(acc.openingBalance || 0));
+
+      let totalDeposits = 0;
+      let totalWithdrawals = 0;
+      let periodTxCount = 0;
+
+      for (const r of movementRows) {
+        const d = new Date(r.date);
+        const deb = Number(r.debit || 0);
+        const cred = Number(r.credit || 0);
+        if (fromBound && d < fromBound) {
+          opening += deb - cred;
+          continue;
+        }
+        if (toBound && d > toBound) {
+          continue;
+        }
+        totalDeposits += deb;
+        totalWithdrawals += cred;
+        periodTxCount += 1;
+      }
+
+      opening = r2(opening);
+      totalDeposits = r2(totalDeposits);
+      totalWithdrawals = r2(totalWithdrawals);
+      const closingBalance = r2(opening + totalDeposits - totalWithdrawals);
+
+      return {
+        _id: aid,
+        name: acc.name,
+        bankName: acc.bankName || '',
+        accountNumber: acc.accountNumber || '',
+        isActive: acc.isActive !== false,
+        isDefaultUpi: Boolean(acc.isDefaultUpi),
+        isDefaultNeft: Boolean(acc.isDefaultNeft),
+        isDefaultCheque: Boolean(acc.isDefaultCheque),
+        openingBalance: opening,
+        totalDeposits,
+        totalWithdrawals,
+        closingBalance,
+        txCount: periodTxCount,
+      };
+    });
+
+    const selectedAccount =
+      accountId && accountId !== 'all'
+        ? accountSummaries.find((a) => a._id === String(accountId)) || null
+        : null;
+
+    const targetSummaries = selectedAccount ? [selectedAccount] : accountSummaries;
+    const targetAccountMap = new Map(targetSummaries.map((a) => [a._id, a]));
+
+    const openingBalanceTotal = r2(targetSummaries.reduce((s, a) => s + a.openingBalance, 0));
+
+    // Per-account running balance tracker during statement walk
+    const perAccountRunning = new Map<string, number>();
+    for (const a of targetSummaries) {
+      perAccountRunning.set(a._id, a.openingBalance);
+    }
+
+    let runningStatementBalance = openingBalanceTotal;
+    const statementRows: any[] = [];
+
+    for (const l of allLedgers as any[]) {
+      if (l.referenceType === 'Opening') continue;
+      const aid = String(l.accountId || '');
+      const acctMeta = targetAccountMap.get(aid);
+      if (!acctMeta) continue;
+
+      const d = new Date(l.date);
+      if (fromBound && d < fromBound) continue;
+      if (toBound && d > toBound) continue;
+
+      const deposit = r2(Number(l.debit || 0));
+      const withdrawal = r2(Number(l.credit || 0));
+      runningStatementBalance = r2(runningStatementBalance + deposit - withdrawal);
+      const acctBal = r2((perAccountRunning.get(aid) ?? 0) + deposit - withdrawal);
+      perAccountRunning.set(aid, acctBal);
+
+      statementRows.push({
+        _id: String(l._id),
+        date: l.date,
+        accountId: aid,
+        accountName: acctMeta.name,
+        bankName: acctMeta.bankName,
+        accountNumber: acctMeta.accountNumber,
+        voucherType: l.voucherType || l.referenceType || 'Transaction',
+        voucherNo: l.voucherNo || (l.referenceId ? String(l.referenceId).slice(-8).toUpperCase() : '-'),
+        referenceType: l.referenceType || '',
+        referenceId: l.referenceId || '',
+        partyName: l.partyName || '',
+        description: l.description || '',
+        deposit,
+        withdrawal,
+        balance: runningStatementBalance,
+        accountBalance: acctBal,
+      });
+    }
+
+    const q = String(search || '').trim().toLowerCase();
+    const filteredRows = q
+      ? statementRows.filter((r) =>
+          [
+            r.accountName,
+            r.bankName,
+            r.accountNumber,
+            r.voucherType,
+            r.voucherNo,
+            r.partyName,
+            r.description,
+          ]
+            .filter(Boolean)
+            .some((v) => String(v).toLowerCase().includes(q))
+        )
+      : statementRows;
+
+    const totalDeposits = q
+      ? r2(filteredRows.reduce((s, r) => s + r.deposit, 0))
+      : r2(targetSummaries.reduce((s, a) => s + a.totalDeposits, 0));
+    const totalWithdrawals = q
+      ? r2(filteredRows.reduce((s, r) => s + r.withdrawal, 0))
+      : r2(targetSummaries.reduce((s, a) => s + a.totalWithdrawals, 0));
+    const closingBalance = r2(targetSummaries.reduce((s, a) => s + a.closingBalance, 0));
+
+    res.status(200).json({
+      success: true,
+      data: {
+        accounts: accountSummaries,
+        selectedAccount,
+        summary: {
+          openingBalance: openingBalanceTotal,
+          totalDeposits,
+          totalWithdrawals,
+          closingBalance,
+          transactionCount: filteredRows.length,
+        },
+        data: filteredRows,
+      },
+    });
+  } catch (e: any) {
+    res.status(500).json({ success: false, message: e.message });
+  }
 };
 
 export const getBankReconciliation = async (req: AuthRequest, res: Response) => {

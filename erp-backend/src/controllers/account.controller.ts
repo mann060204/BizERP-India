@@ -3,11 +3,17 @@ import { AuthRequest } from '../middlewares/auth.middleware';
 import Account from '../models/Account.model';
 import AccountLedger from '../models/AccountLedger.model';
 import Business from '../models/Business.model';
+import PaymentMode from '../models/PaymentMode.model';
+import { AccountingService } from '../services/accounting.service';
 
 export const getAccounts = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { type } = req.query;
-    const query: any = { businessId: req.user!.businessId };
+    const businessId = String(req.user!.businessId);
+    if (!type || type === 'Bank') {
+      await AccountingService.syncMasterBanksToAccounts(businessId);
+    }
+    const query: any = { businessId };
     if (type) query.type = type;
 
     const accounts = await Account.find(query).sort({ createdAt: -1 });
@@ -272,8 +278,9 @@ export const deleteAccount = async (req: AuthRequest, res: Response): Promise<vo
     const account = await Account.findOneAndDelete({ _id: id, businessId });
     if (!account) { res.status(404).json({ message: 'Account not found' }); return; }
 
-    // Clean up ledgers
+    // Clean up ledgers and clear any PaymentMode links pointing to the deleted account
     await AccountLedger.deleteMany({ accountId: id, businessId });
+    await PaymentMode.updateMany({ businessId, linkedAccountId: id }, { $set: { linkedAccountId: null } });
 
     res.json({ message: 'Account deleted successfully' });
   } catch (e: any) {

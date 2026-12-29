@@ -206,6 +206,7 @@ export const reportsApi = {
   getTrialBalance: () => api.get('/reports/advanced/trial-balance'),
   getGeneralLedger: () => api.get('/reports/advanced/general-ledger'),
   getBankBook: () => api.get('/reports/advanced/bank-book'),
+  getBankLedgerDetailed: (params?: any) => api.get('/reports/advanced/bank-ledger', { params }),
   getBankReconciliation: () => api.get('/reports/advanced/bank-reconciliation'),
   getCashFlowStatement: () => api.get('/reports/advanced/cash-flow'),
   getOutstandingReceivables: (params?: any) => api.get('/reports/advanced/outstanding-receivables', { params }),
