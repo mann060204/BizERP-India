@@ -1384,9 +1384,19 @@ export const getForecastPurchasePlanning = async (req: AuthRequest, res: Respons
     const FORECAST_DAYS = 30;  // Plan for next 30 days
 
     let totalReorderValue = 0;
-    
-    const data = Array.from(productsMap.values()).map(product => {
-      const past30Qty = runRateMap.get(product._id.toString()) || 0;
+
+    // Deduplicate real active non-service products (productsMap indexes by both _id and name, plus fallback rate stubs without _id)
+    const uniqueProducts = Array.from(
+      new Map(
+        Array.from(productsMap.values())
+          .filter((p: any) => p && p._id && p.isActive !== false && p.type !== 'service')
+          .map((p: any) => [String(p._id), p])
+      ).values()
+    );
+
+    const data = uniqueProducts.map(product => {
+      const pid = String(product._id || '');
+      const past30Qty = (pid ? runRateMap.get(pid) : 0) || 0;
       const dailyRunRate = past30Qty / 30;
       
       const forecastDemand = dailyRunRate * FORECAST_DAYS;
@@ -1405,7 +1415,7 @@ export const getForecastPurchasePlanning = async (req: AuthRequest, res: Respons
       totalReorderValue += reqValue;
 
       return {
-        itemCode: product.itemCode || '-',
+        itemCode: product.sku || product.itemCode || '-',
         itemName: product.name,
         forecastDemand: Math.ceil(forecastDemand),
         recommendedPurchaseQty: recommendedQty,
