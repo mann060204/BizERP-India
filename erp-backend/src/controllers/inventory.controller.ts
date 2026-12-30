@@ -5,6 +5,9 @@ import InventoryAdjustment from '../models/InventoryAdjustment.model';
 import Batch from '../models/Batch.model';
 import BatchLog from '../models/BatchLog.model';
 import Business from '../models/Business.model';
+import FabricWastage from '../models/FabricWastage.model';
+import User from '../models/User.model';
+import { WASTAGE_REASONS, WastageReason } from '../utils/wastageCalculator';
 import mongoose from 'mongoose';
 import {
   InventoryValidationError,
@@ -745,18 +748,66 @@ export const saveBatch = async (req: AuthRequest, res: Response): Promise<void> 
 };
 
 // POST /api/v1/inventory/batches/:id/cut
-// Splits/transfers a quantity from parent roll batch into a CUT batch while preserving parent unit_cost_rate (purchaseRate)
+// Splits/transfers a quantity from parent roll batch into a CUT batch and/or records Dead Wastage atomically while preserving unit_cost_rate (purchaseRate)
 export const cutOrSplitBatch = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const { quantity, targetBatchNo, rack, location = 'CUT', notes } = req.body;
+    const {
+      mode = 'cut',
+      quantity,
+      cutQty: rawCutQty,
+      reusableQty: rawReusableQty,
+      deadQty: rawDeadQty,
+      targetBatchNo,
+      cutBatchNo,
+      shadeNo,
+      rack,
+      location = 'CUT',
+      date,
+      karigar,
+      reason,
+      notes,
+      unit: requestedUnit,
+    } = req.body;
     const businessId = req.user!.businessId;
-    const cutQty = Number(quantity);
+    const opMode: 'cut' | 'split' | 'dead' =
+      mode === 'split' || mode === 'dead' ? mode : 'cut';
 
-    if (!cutQty || cutQty <= 0) {
+    const round3 = (n: number) => Math.round((Number(n) || 0) * 1000) / 1000;
+    const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+
+    // Resolve reusable & dead quantities cleanly (supporting legacy { quantity / cutQty } and 3-mode { reusableQty, deadQty })
+    const legacyQty = Number(quantity ?? rawCutQty ?? 0);
+    const parsedReusable =
+      opMode === 'dead'
+        ? 0
+        : rawReusableQty !== undefined
+        ? round3(Math.max(0, Number(rawReusableQty) || 0))
+        : round3(Math.max(0, legacyQty || 0));
+    const parsedDead =
+      opMode === 'cut'
+        ? 0
+        : round3(Math.max(0, Number(rawDeadQty ?? (opMode === 'dead' ? legacyQty : 0)) || 0));
+
+    if (opMode === 'cut' && (!Number.isFinite(parsedReusable) || parsedReusable <= 0)) {
       res.status(400).json({ message: 'Cut/transfer quantity must be greater than 0' });
       return;
     }
+    if (opMode === 'dead' && (!Number.isFinite(parsedDead) || parsedDead <= 0)) {
+      res.status(400).json({ message: 'Dead Wastage quantity must be greater than 0' });
+      return;
+    }
+    const totalDeducted = round3(parsedReusable + parsedDead);
+    if (!Number.isFinite(totalDeducted) || totalDeducted <= 0) {
+      res.status(400).json({ message: 'Cut/transfer quantity must be greater than 0' });
+      return;
+    }
+
+    const resolvedTargetBatchNo = targetBatchNo ?? cutBatchNo;
+    const wReason: WastageReason = WASTAGE_REASONS.includes(reason) ? reason : 'Cutting Margin';
+    const userDoc = await User.findById(req.user!.userId).select('name').lean();
+    const resolvedStaff = String(karigar || userDoc?.name || 'Staff').trim();
+    const entryDate = date ? new Date(date) : new Date();
 
     const result = await runWithTransactionFallback(async (session) => {
       const parentQ = Batch.findOne({ _id: id, businessId, isActive: true });
@@ -767,10 +818,10 @@ export const cutOrSplitBatch = async (req: AuthRequest, res: Response): Promise<
       const prodQ = Product.findById(parent.productId).select('name unit purchasePrice');
       if (session) prodQ.session(session);
       const prod: any = await prodQ.lean();
-      const unit = prod?.unit || 'Meter';
+      const unit = String(requestedUnit || prod?.unit || 'Meter');
 
-      if (Number(parent.currentStock || 0) + MIN_POSITIVE_STOCK < cutQty) {
-        throw new InventoryValidationError(formatInsufficientBatchError(parent.currentStock || 0, unit));
+      if (Number(parent.currentStock || 0) + MIN_POSITIVE_STOCK < totalDeducted) {
+        throw new InventoryValidationError(formatInsufficientBatchError(parent.currentStock || 0, prod?.unit || unit));
       }
 
       const inheritedRate =
@@ -778,110 +829,237 @@ export const cutOrSplitBatch = async (req: AuthRequest, res: Response): Promise<
           ? Number(parent.purchaseRate)
           : Math.max(0, Number(prod?.purchasePrice || 0));
 
+      // Deduct total (reusable + dead) from parent batch atomically
       const updatedParent = await atomicAdjustBatchStock({
         businessId,
         productId: parent.productId,
         batchId: parent._id,
-        delta: -cutQty,
-        unit,
+        delta: -totalDeducted,
+        unit: prod?.unit || unit,
         allowNegative: false,
         session,
       });
 
-      const desiredCutNo = String(targetBatchNo || '').trim() || `${parent.batchNo}-CUT`;
-      const shadeNoClean = String(parent.shadeNo || '').trim();
-      let cutBatch = await Batch.findOne({
-        businessId,
-        productId: parent.productId,
-        batchNo: desiredCutNo,
-        shadeNo: shadeNoClean,
-      }).session(session || null);
+      const cutNumber = `CUT-${parent.batchNo}`;
+      let cutBatch: any = null;
+      const wastageEntries: any[] = [];
 
-      if (cutBatch) {
-        cutBatch = await Batch.findByIdAndUpdate(
-          cutBatch._id,
-          {
-            $inc: { currentStock: cutQty },
-            $set: {
-              purchaseRate: inheritedRate,
-              parentBatchId: parent._id,
-              parentBatchNo: parent.batchNo,
-              location: String(location || 'CUT').trim(),
-              ...(rack !== undefined ? { rack: String(rack).trim() } : {}),
-              isActive: true,
+      // Reusable Cut-Piece -> Create / Increment Target CUT Batch
+      if (parsedReusable > 0) {
+        const desiredCutNo = String(resolvedTargetBatchNo || '').trim() || `${parent.batchNo}-CUT`;
+        const shadeNoClean =
+          shadeNo !== undefined ? String(shadeNo || '').trim() : String(parent.shadeNo || '').trim();
+        cutBatch = await Batch.findOne({
+          businessId,
+          productId: parent.productId,
+          batchNo: desiredCutNo,
+          shadeNo: shadeNoClean,
+        }).session(session || null);
+
+        if (cutBatch) {
+          cutBatch = await Batch.findByIdAndUpdate(
+            cutBatch._id,
+            {
+              $inc: { currentStock: parsedReusable },
+              $set: {
+                purchaseRate: inheritedRate,
+                parentBatchId: parent._id,
+                parentBatchNo: parent.batchNo,
+                location: String(location || 'CUT').trim(),
+                ...(rack !== undefined ? { rack: String(rack).trim() } : {}),
+                isActive: true,
+              },
             },
-          },
-          { new: true, session: session || undefined }
-        );
-      } else {
-        const [created] = await Batch.create(
-          [{
-            businessId,
-            productId: parent.productId,
-            purchaseBillId: parent.purchaseBillId,
-            batchNo: desiredCutNo,
-            shadeNo: shadeNoClean,
-            designNo: parent.designNo || '',
-            shadeCode: parent.shadeCode || '',
-            rack: rack !== undefined ? String(rack).trim() : (parent.rack || ''),
-            location: String(location || 'CUT').trim(),
-            purchaseRate: inheritedRate,
-            parentBatchId: parent._id,
-            parentBatchNo: parent.batchNo,
-            originalQty: cutQty,
-            currentStock: cutQty,
-            mrp: parent.mrp,
-            salePrice: parent.salePrice,
-            salePrice2: parent.salePrice2,
-            salePrice3: parent.salePrice3,
-            minSalePrice: parent.minSalePrice,
-            supplierId: parent.supplierId,
-            supplierName: parent.supplierName,
-            manufacturingDate: parent.manufacturingDate,
-            expiryDate: parent.expiryDate,
-            qualityStatus: parent.qualityStatus || 'Passed',
-            isActive: true,
-          }],
+            { new: true, session: session || undefined }
+          );
+        } else {
+          const [created] = await Batch.create(
+            [
+              {
+                businessId,
+                productId: parent.productId,
+                purchaseBillId: parent.purchaseBillId,
+                batchNo: desiredCutNo,
+                shadeNo: shadeNoClean,
+                designNo: parent.designNo || '',
+                shadeCode: parent.shadeCode || '',
+                rack: rack !== undefined ? String(rack).trim() : parent.rack || 'CUT',
+                location: String(location || 'CUT').trim(),
+                purchaseRate: inheritedRate,
+                parentBatchId: parent._id,
+                parentBatchNo: parent.batchNo,
+                originalQty: parsedReusable,
+                currentStock: parsedReusable,
+                mrp: parent.mrp,
+                salePrice: parent.salePrice,
+                salePrice2: parent.salePrice2,
+                salePrice3: parent.salePrice3,
+                minSalePrice: parent.minSalePrice,
+                supplierId: parent.supplierId,
+                supplierName: parent.supplierName,
+                manufacturingDate: parent.manufacturingDate,
+                expiryDate: parent.expiryDate,
+                qualityStatus: parent.qualityStatus || 'Passed',
+                isActive: true,
+              },
+            ],
+            session ? { session } : undefined
+          );
+          cutBatch = created;
+        }
+
+        await BatchLog.create(
+          [
+            {
+              businessId,
+              batchId: parent._id,
+              productId: parent.productId,
+              action: 'STOCK_OUT',
+              quantityChanged: -parsedReusable,
+              currentStock: updatedParent?.currentStock ?? 0,
+              documentType: 'Adjustment',
+              documentNumber: cutNumber,
+              userId: req.user!.userId,
+              notes: notes || `Cut/transferred ${parsedReusable} ${unit} to ${desiredCutNo} @ ₹${inheritedRate}`,
+            },
+            {
+              businessId,
+              batchId: cutBatch._id,
+              productId: parent.productId,
+              action: 'STOCK_IN',
+              quantityChanged: parsedReusable,
+              currentStock: cutBatch.currentStock,
+              documentType: 'Adjustment',
+              documentNumber: cutNumber,
+              userId: req.user!.userId,
+              notes: notes || `Cut/received ${parsedReusable} ${unit} from ${parent.batchNo} @ ₹${inheritedRate}`,
+            },
+          ],
           session ? { session } : undefined
         );
-        cutBatch = created;
+
+        const [reusableLog] = await FabricWastage.create(
+          [
+            {
+              businessId,
+              date: entryDate,
+              productId: parent.productId,
+              fabricName: prod?.name || 'Item',
+              unit,
+              batchId: parent._id,
+              batchNo: parent.batchNo,
+              entryMode: 'manual',
+              issuedQty: totalDeducted,
+              billedQty: opMode === 'split' ? parsedDead : 0,
+              wastageQty: parsedReusable,
+              wastagePercent: totalDeducted > 0 ? round2((parsedReusable / totalDeducted) * 100) : 100,
+              purchaseRate: inheritedRate,
+              wastageLossValue: round2(parsedReusable * inheritedRate),
+              reason: wReason,
+              remarks: notes ? String(notes).trim() : `Converted to CUT batch ${desiredCutNo}`,
+              staffId: req.user!.userId,
+              staffName: resolvedStaff,
+              wastageType: 'Reusable Cut-Piece',
+              cutPieceCode: desiredCutNo,
+              targetCutBatchId: cutBatch._id,
+              storageLocation: String(location || rack || 'CUT').trim(),
+              createdBy: req.user!.userId,
+            },
+          ],
+          session ? { session } : undefined
+        );
+        wastageEntries.push(reusableLog);
       }
 
-      const cutNumber = `CUT-${parent.batchNo}`;
-      await BatchLog.create(
-        [
-          {
-            businessId,
-            batchId: parent._id,
-            productId: parent.productId,
-            action: 'STOCK_OUT',
-            quantityChanged: -cutQty,
-            currentStock: updatedParent?.currentStock ?? 0,
-            documentType: 'Adjustment',
-            documentNumber: cutNumber,
-            userId: req.user!.userId,
-            notes: notes || `Cut/transferred ${cutQty} ${unit} to ${desiredCutNo} @ ₹${inheritedRate}`,
-          },
-          {
-            businessId,
-            batchId: cutBatch!._id,
-            productId: parent.productId,
-            action: 'STOCK_IN',
-            quantityChanged: cutQty,
-            currentStock: cutBatch!.currentStock,
-            documentType: 'Adjustment',
-            documentNumber: cutNumber,
-            userId: req.user!.userId,
-            notes: notes || `Cut/received ${cutQty} ${unit} from ${parent.batchNo} @ ₹${inheritedRate}`,
-          },
-        ],
-        session ? { session } : undefined
-      );
+      // Dead Wastage -> Deduct Product stock + InventoryAdjustment + FabricWastage + BatchLog
+      if (parsedDead > 0) {
+        await atomicAdjustProductStock({
+          businessId,
+          productId: parent.productId,
+          delta: -parsedDead,
+          allowNegative: false,
+          session,
+        });
 
-      return { parentBatch: updatedParent, cutBatch };
+        await InventoryAdjustment.create(
+          [
+            {
+              businessId,
+              productId: parent.productId,
+              batchId: parent._id,
+              batchNo: parent.batchNo,
+              type: 'subtract',
+              quantity: parsedDead,
+              reason: `Dead Wastage: ${wReason}`,
+              notes: notes ? String(notes).trim() : `Karigar: ${resolvedStaff}`,
+              createdBy: req.user!.userId,
+            },
+          ],
+          session ? { session } : undefined
+        );
+
+        const [deadLog] = await FabricWastage.create(
+          [
+            {
+              businessId,
+              date: entryDate,
+              productId: parent.productId,
+              fabricName: prod?.name || 'Item',
+              unit,
+              batchId: parent._id,
+              batchNo: parent.batchNo,
+              entryMode: 'manual',
+              issuedQty: totalDeducted,
+              billedQty: opMode === 'split' ? parsedReusable : 0,
+              wastageQty: parsedDead,
+              wastagePercent: totalDeducted > 0 ? round2((parsedDead / totalDeducted) * 100) : 100,
+              purchaseRate: inheritedRate,
+              wastageLossValue: round2(parsedDead * inheritedRate),
+              reason: wReason,
+              remarks: notes ? String(notes).trim() : 'Dead wastage from Cut / Split Batch',
+              staffId: req.user!.userId,
+              staffName: resolvedStaff,
+              wastageType: 'Dead Wastage',
+              storageLocation: 'Scrap / Dead Wastage',
+              createdBy: req.user!.userId,
+            },
+          ],
+          session ? { session } : undefined
+        );
+        wastageEntries.push(deadLog);
+
+        await BatchLog.create(
+          [
+            {
+              businessId,
+              batchId: parent._id,
+              productId: parent.productId,
+              action: 'ADJUSTMENT',
+              quantityChanged: -parsedDead,
+              currentStock: updatedParent?.currentStock ?? 0,
+              documentType: 'Adjustment',
+              documentId: deadLog._id,
+              documentNumber: `WST-${parent.batchNo}`,
+              userId: req.user!.userId,
+              notes: `Dead Wastage (${wReason}) — ${parsedDead} ${unit}${notes ? ` • ${notes}` : ''}`,
+            },
+          ],
+          session ? { session } : undefined
+        );
+      }
+
+      return { parentBatch: updatedParent, cutBatch, wastageEntries };
     });
 
-    res.status(201).json({ message: 'Batch cut/transferred cleanly with preserved cost rate', ...result });
+    res.status(201).json({
+      message:
+        opMode === 'dead'
+          ? 'Dead wastage recorded & inventory updated atomically'
+          : opMode === 'split'
+          ? 'Batch split into CUT batch & dead wastage recorded atomically'
+          : 'Batch cut/transferred cleanly with preserved cost rate',
+      ...result,
+    });
   } catch (e: any) {
     const code = e instanceof InventoryValidationError ? e.statusCode : 500;
     res.status(code).json({ message: e.message });

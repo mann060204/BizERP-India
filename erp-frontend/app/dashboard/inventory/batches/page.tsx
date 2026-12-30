@@ -5,6 +5,7 @@ import { inventoryApi, productsApi } from '../../../../lib/erp-api';
 import { Search, Loader2, Package, Calendar, Hash, DollarSign, Edit2, X, Save, Tag, Trash2, AlertTriangle, Scissors } from 'lucide-react';
 import toast from 'react-hot-toast';
 import DecimalNumberInput from '../../../../components/shared/DecimalNumberInput';
+import CutSplitBatchModal, { CutSplitBatchPayload } from '../../../../components/inventory/CutSplitBatchModal';
 
 interface Product { _id: string; name: string; sku?: string; unit: string; designNo?: string; shadeCode?: string; location?: string; purchasePrice?: number; sellingPrice?: number; sellingPrice2?: number; sellingPrice3?: number; mrp?: number; }
 interface BatchItem {
@@ -89,7 +90,6 @@ export default function BatchNumbersPage() {
   // ─── Cut / Split Batch Modal ────────────────────────────────────
   const [showCutModal, setShowCutModal] = useState(false);
   const [cuttingBatch, setCuttingBatch] = useState<BatchItem | null>(null);
-  const [cutForm, setCutForm] = useState({ cutQty: 0, cutBatchNo: '', rack: 'CUT', location: '', shadeNo: '', notes: '' });
   const [cutSaving, setCutSaving] = useState(false);
 
   // ─── Delete Confirm ─────────────────────────────────────────────
@@ -212,42 +212,22 @@ export default function BatchNumbersPage() {
   // ─── Open Cut / Split Modal ─────────────────────────────────────
   const openCutModal = (b: BatchItem) => {
     setCuttingBatch(b);
-    setCutForm({
-      cutQty: 0,
-      cutBatchNo: `${b.batchNo}-CUT`,
-      rack: 'CUT',
-      location: b.location || b.productId?.location || '',
-      shadeNo: b.shadeNo || '',
-      notes: '',
-    });
     setShowCutModal(true);
   };
 
-  const handleCutSave = async () => {
+  const handleCutSave = async (payload: CutSplitBatchPayload) => {
     if (!cuttingBatch) return;
-    if (!cutForm.cutQty || cutForm.cutQty <= 0) {
-      toast.error('Enter a valid cut quantity > 0');
-      return;
-    }
-    if (cutForm.cutQty > (cuttingBatch.currentStock || 0) + 1e-6) {
-      toast.error(`Insufficient stock in selected batch (Available: ${parseFloat((cuttingBatch.currentStock || 0).toFixed(2))} ${cuttingBatch.productId?.unit || 'Meter'})`);
-      return;
-    }
-    if (!cutForm.cutBatchNo.trim()) {
-      toast.error('Enter a target CUT Batch No.');
-      return;
-    }
     setCutSaving(true);
     try {
-      await inventoryApi.cutBatch(cuttingBatch._id, {
-        cutQty: cutForm.cutQty,
-        cutBatchNo: cutForm.cutBatchNo.trim(),
-        rack: cutForm.rack.trim() || 'CUT',
-        location: cutForm.location.trim() || undefined,
-        shadeNo: cutForm.shadeNo.trim(),
-        notes: cutForm.notes.trim() || undefined,
-      });
-      toast.success(`Transferred ${cutForm.cutQty} to CUT batch "${cutForm.cutBatchNo.trim()}" preserving rate ₹${(cuttingBatch.purchaseRate ?? cuttingBatch.productId?.purchasePrice ?? 0).toFixed(2)}`);
+      const { data } = await inventoryApi.cutBatch(cuttingBatch._id, payload);
+      toast.success(
+        data?.message ||
+          (payload.mode === 'dead'
+            ? `Recorded ${payload.deadQty} ${payload.unit} Dead Wastage`
+            : payload.mode === 'split'
+            ? `Split ${payload.reusableQty} ${payload.unit} to "${payload.targetBatchNo}" & ${payload.deadQty} ${payload.unit} Dead Wastage`
+            : `Transferred ${payload.reusableQty} ${payload.unit} to CUT batch "${payload.targetBatchNo}" preserving rate ₹${(cuttingBatch.purchaseRate ?? cuttingBatch.productId?.purchasePrice ?? 0).toFixed(2)}`)
+      );
       setShowCutModal(false);
       setCuttingBatch(null);
       fetchBatches();
@@ -824,82 +804,14 @@ export default function BatchNumbersPage() {
         </div>
       )}
 
-      {/* ─── CUT / SPLIT BATCH MODAL ────────────────────────────────── */}
+      {/* ─── CUT / SPLIT BATCH & WASTAGE MODAL ──────────────────────── */}
       {showCutModal && cuttingBatch && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md shadow-2xl">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-gradient-to-r from-amber-50 to-orange-50 rounded-t-2xl">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center">
-                  <Scissors className="w-5 h-5 text-amber-700" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base">Cut / Split Batch</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">{cuttingBatch.productId?.name} • {cuttingBatch.batchNo}</p>
-                </div>
-              </div>
-              <button onClick={() => setShowCutModal(false)} className="p-2 rounded-xl hover:bg-amber-100 text-slate-500">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="px-6 py-2.5 bg-slate-50 border-b border-slate-100 text-xs text-slate-600 flex justify-between">
-              <span>Available: <strong>{Number(cuttingBatch.currentStock || 0).toFixed(2)} {cuttingBatch.productId?.unit || 'Meter'}</strong></span>
-              <span>Inherited Cost Rate: <strong>₹{Number(cuttingBatch.purchaseRate ?? cuttingBatch.productId?.purchasePrice ?? 0).toFixed(2)}</strong></span>
-            </div>
-            <div className="p-6 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Quantity to Cut *</label>
-                <DecimalNumberInput
-                  min={0}
-                  value={cutForm.cutQty}
-                  onChangeValue={val => setCutForm({ ...cutForm, cutQty: Math.max(0, val) })}
-                  className="w-full px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-sm"
-                  placeholder="Enter meter / qty to split into CUT batch"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Target CUT Batch No. *</label>
-                <input
-                  type="text"
-                  value={cutForm.cutBatchNo}
-                  onChange={e => setCutForm({ ...cutForm, cutBatchNo: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-sm font-mono"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Rack Tag</label>
-                  <input
-                    type="text"
-                    value={cutForm.rack}
-                    onChange={e => setCutForm({ ...cutForm, rack: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Location</label>
-                  <input
-                    type="text"
-                    value={cutForm.location}
-                    onChange={e => setCutForm({ ...cutForm, location: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-sm"
-                  />
-                </div>
-              </div>
-            </div>
-            <div className="flex gap-3 px-6 py-4 border-t border-slate-200 bg-slate-50 rounded-b-2xl">
-              <button onClick={() => setShowCutModal(false)} className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm font-medium">Cancel</button>
-              <button
-                onClick={handleCutSave}
-                disabled={cutSaving}
-                className="flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
-              >
-                {cutSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Scissors className="w-4 h-4" />}
-                Create CUT Batch
-              </button>
-            </div>
-          </div>
-        </div>
+        <CutSplitBatchModal
+          batch={cuttingBatch}
+          saving={cutSaving}
+          onClose={() => setShowCutModal(false)}
+          onConfirm={handleCutSave}
+        />
       )}
 
       {/* ─── DELETE CONFIRM MODAL ──────────────────────────────────────── */}

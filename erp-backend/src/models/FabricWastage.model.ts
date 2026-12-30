@@ -23,6 +23,7 @@ export interface IFabricWastage extends Document {
   wastageType: WastageType;
   cutPieceId?: mongoose.Types.ObjectId;
   cutPieceCode?: string;
+  targetCutBatchId?: mongoose.Types.ObjectId;
   storageLocation?: string;
   createdBy: mongoose.Types.ObjectId;
   createdAt: Date;
@@ -58,6 +59,7 @@ const FabricWastageSchema = new Schema<IFabricWastage>(
     },
     cutPieceId: { type: Schema.Types.ObjectId, ref: 'CutPieceInventory', default: null },
     cutPieceCode: { type: String, trim: true },
+    targetCutBatchId: { type: Schema.Types.ObjectId, ref: 'Batch', default: null },
     storageLocation: { type: String, trim: true },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   },

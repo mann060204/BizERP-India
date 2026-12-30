@@ -759,10 +759,20 @@ export const deleteWastageEntry = async (req: AuthRequest, res: Response): Promi
       }
     }
 
+    if (existing.wastageType === 'Reusable Cut-Piece' && existing.targetCutBatchId) {
+      const cutB = await Batch.findOne({ _id: existing.targetCutBatchId, businessId }).lean();
+      if (cutB && Number(cutB.currentStock || 0) + 1e-6 < existing.wastageQty) {
+        res.status(409).json({
+          message: `Cannot delete because CUT Batch ${cutB.batchNo} only has ${cutB.currentStock} ${existing.unit} remaining.`,
+        });
+        return;
+      }
+    }
+
     await runWithTransactionFallback(async (session) => {
       const restoredBatch = await Batch.findOneAndUpdate(
         { businessId, productId: existing.productId, batchNo: existing.batchNo },
-        { $inc: { currentStock: existing.wastageQty } },
+        { $inc: { currentStock: existing.wastageQty }, $set: { isActive: true } },
         { new: true, session: session || undefined }
       );
 
@@ -775,6 +785,12 @@ export const deleteWastageEntry = async (req: AuthRequest, res: Response): Promi
       } else if (existing.cutPieceId) {
         await CutPieceInventory.deleteOne(
           { _id: existing.cutPieceId, businessId },
+          session ? { session } : undefined
+        );
+      } else if (existing.targetCutBatchId) {
+        await Batch.findOneAndUpdate(
+          { _id: existing.targetCutBatchId, businessId },
+          { $inc: { currentStock: -existing.wastageQty } },
           session ? { session } : undefined
         );
       }
