@@ -151,7 +151,7 @@ export const reportsApi = {
   getBalanceSheet: () => api.get('/reports/accounts/balance-sheet'),
 
   // --- Inventory ---
-  getItemRegister: () => api.get('/reports/inventory/item-register'),
+  getItemRegister: (params?: any) => api.get('/reports/inventory/item-register', { params }),
   getLowLevelStock: () => api.get('/reports/inventory/low-level-stock'),
   getStockAvailability: () => api.get('/reports/inventory/stock-availability'),
   getStockAdjustment: () => api.get('/reports/inventory/stock-adjustment'),

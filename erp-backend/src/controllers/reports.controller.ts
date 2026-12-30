@@ -13,7 +13,10 @@ import PurchaseReturn from '../models/PurchaseReturn.model';
 import Expense from '../models/Expense.model';
 import Customer from '../models/Customer.model';
 import Supplier from '../models/Supplier.model';
+import BatchLog from '../models/BatchLog.model';
+import ManufacturingOrder from '../models/ManufacturingOrder.model';
 import { fetchReconciledCustomerDues, fetchReconciledSupplierDues } from '../utils/ledgerDueReconciliation';
+import { computeItemRegister } from '../utils/itemRegisterCalculator';
 
 
 // Helper for sending success response
@@ -432,103 +435,69 @@ export const getBalanceSheet = async (req: AuthRequest, res: Response) => {
 
 export const getItemRegister = async (req: AuthRequest, res: Response) => {
   try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     const businessId = new mongoose.Types.ObjectId(req.user!.businessId);
-    const { category, warehouse } = req.query as any;
+    const { startDate, endDate, fromDate, toDate } = req.query as any;
 
-    const query: any = { businessId };
-    if (category) query.category = category;
-    if (warehouse) query.location = warehouse;
-
-    const [products, batches] = await Promise.all([
-      Product.find(query).sort({ name: 1 }).lean(),
-      Batch.find({ businessId, isActive: true }).lean(),
+    const [
+      products,
+      batches,
+      purchaseBills,
+      invoices,
+      salesReturns,
+      purchaseReturns,
+      adjustments,
+      manufacturingOrders,
+      batchLogs,
+    ] = await Promise.all([
+      Product.find({ businessId, type: { $ne: 'service' } }).sort({ name: 1 }).lean(),
+      Batch.find({ businessId }).lean(),
+      PurchaseBill.find({ businessId, status: { $ne: 'cancelled' } })
+        .select('billNumber billDate createdAt supplierName lineItems status')
+        .lean(),
+      Invoice.find({ businessId, status: { $ne: 'cancelled' } })
+        .select('invoiceNumber invoiceDate createdAt customerSnapshot lineItems status')
+        .lean(),
+      SalesReturn.find({ businessId, status: { $ne: 'cancelled' } })
+        .select('returnNumber returnDate createdAt customerSnapshot lineItems status')
+        .lean(),
+      PurchaseReturn.find({ businessId, status: { $ne: 'cancelled' } })
+        .select('returnNumber returnDate createdAt supplierSnapshot lineItems status')
+        .lean(),
+      InventoryAdjustment.find({ businessId })
+        .select('productId batchId batchNo type quantity reason notes createdAt')
+        .lean(),
+      ManufacturingOrder.find({ businessId, status: 'Completed' })
+        .select('orderNumber productId productName quantityToProduce batchNoGenerated batchShadeNo startDate endDate createdAt rawMaterials status')
+        .lean(),
+      BatchLog.find({
+        businessId,
+        action: { $in: ['STOCK_IN', 'STOCK_OUT', 'ADJUSTMENT', 'CREATED'] },
+      })
+        .select('productId batchId action quantityChanged documentType documentNumber notes createdAt')
+        .lean(),
     ]);
 
-    const batchesByProduct = new Map<string, any[]>();
-    for (const b of batches as any[]) {
-      const pid = String(b.productId);
-      const list = batchesByProduct.get(pid) || [];
-      list.push(b);
-      batchesByProduct.set(pid, list);
-    }
+    const result = computeItemRegister({
+      products: products as any[],
+      batches: batches as any[],
+      purchases: purchaseBills as any[],
+      invoices: invoices as any[],
+      salesReturns: salesReturns as any[],
+      purchaseReturns: purchaseReturns as any[],
+      adjustments: adjustments as any[],
+      manufacturingOrders: manufacturingOrders as any[],
+      batchLogs: batchLogs as any[],
+      filters: {
+        ...(req.query as Record<string, any>),
+        fromDate: fromDate || startDate || undefined,
+        toDate: toDate || endDate || undefined,
+      },
+    });
 
-    let totalStockQuantity = 0;
-    let totalInventoryValue = 0;
-    let activeItems = 0;
-
-    const transformed: any[] = [];
-    for (const p of products as any[]) {
-      if (p.isActive !== false) activeItems++;
-      const pBatches = batchesByProduct.get(String(p._id)) || [];
-      if (pBatches.length > 0) {
-        for (const b of pBatches) {
-          const stock = b.currentStock || 0;
-          const rate = b.purchaseRate && b.purchaseRate > 0 ? b.purchaseRate : (p.purchasePrice || 0);
-          const value = stock * rate;
-          totalStockQuantity += stock;
-          totalInventoryValue += value;
-          transformed.push({
-            itemCode: p.sku || p.barcode || p._id.toString().slice(-6).toUpperCase(),
-            name: p.name,
-            category: p.category || p.productType || 'General',
-            batchNo: b.batchNo || '-',
-            shadeNo: b.shadeNo || '-',
-            designNo: b.designNo || p.designNo || '-',
-            shadeCode: b.shadeCode || p.shadeCode || '-',
-            rack: b.rack || '-',
-            location: b.location || p.location || '-',
-            materialType: p.materialType || '-',
-            fabricWidth: p.fabricWidth || '-',
-            supplierMillName: b.supplierName || p.supplierMillName || '-',
-            catalogueName: p.catalogueName || '-',
-            unit: p.unit || 'Nos',
-            openingStock: b.originalQty ?? p.openingStock ?? 0,
-            stockIn: 0,
-            stockOut: 0,
-            closingStock: stock,
-            inventoryValue: value,
-          });
-        }
-      } else {
-        const stock = p.currentStock || 0;
-        const value = stock * (p.purchasePrice || 0);
-        totalStockQuantity += stock;
-        totalInventoryValue += value;
-        transformed.push({
-          itemCode: p.sku || p.barcode || p._id.toString().slice(-6).toUpperCase(),
-          name: p.name,
-          category: p.category || p.productType || 'General',
-          batchNo: p.batchNo || '-',
-          shadeNo: '-',
-          designNo: p.designNo || '-',
-          shadeCode: p.shadeCode || '-',
-          rack: '-',
-          location: p.location || '-',
-          materialType: p.materialType || '-',
-          fabricWidth: p.fabricWidth || '-',
-          supplierMillName: p.supplierMillName || '-',
-          catalogueName: p.catalogueName || '-',
-          unit: p.unit || 'Nos',
-          openingStock: p.openingStock || 0,
-          stockIn: 0,
-          stockOut: 0,
-          closingStock: stock,
-          inventoryValue: value,
-        });
-      }
-    }
-    
     res.status(200).json({
-      success: true, 
-      data: {
-        summary: {
-          totalItems: products.length,
-          totalStockQuantity,
-          totalInventoryValue,
-          activeItems
-        },
-        data: transformed
-      }
+      success: true,
+      data: result,
     });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });

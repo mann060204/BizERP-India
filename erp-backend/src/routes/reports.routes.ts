@@ -15,6 +15,10 @@ import { CACHE_TTL, cacheResponse } from '../middlewares/cache.middleware';
 const router = express.Router();
 router.use(protect);
 router.use(checkLockedFY);
+
+// Real-time Inventory Register (bypass cached reports layer so Stock Levels == Item Register live)
+router.get('/inventory/item-register', reportsController.getItemRegister as any);
+
 router.use(cacheResponse('reports', CACHE_TTL.REPORTS));
 router.get('/pnl', reportsController.getProfitAndLoss as any);
 router.get('/gstr', reportsController.getGstReport as any);
@@ -29,7 +33,6 @@ router.get('/accounts/chart-of-accounts', reportsController.getChartOfAccounts a
 router.get('/accounts/balance-sheet', reportsController.getBalanceSheet as any);
 
 // --- INVENTORY REPORTS ---
-router.get('/inventory/item-register', reportsController.getItemRegister as any);
 router.get('/inventory/low-level-stock', reportsController.getLowLevelStock as any);
 router.get('/inventory/stock-availability', reportsController.getStockAvailability as any);
 router.get('/inventory/stock-adjustment', reportsController.getStockAdjustment as any);
