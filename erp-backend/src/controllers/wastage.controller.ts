@@ -109,9 +109,9 @@ export const getWastageReport = async (req: AuthRequest, res: Response): Promise
     }
 
     const pageNum = Math.max(1, parseInt(page, 10) || 1);
-    const limitNum = Math.max(1, Math.min(500, parseInt(limit, 10) || 100));
+    const limitNum = Math.max(1, Math.min(500, parseInt(limit, 10) || 500));
 
-    const [summaryAgg, totalCount, entries, cutPieces, cutPieceStockAgg, distinctStaff, distinctBatches] =
+    const [summaryAgg, totalCount, rawEntries, rawCutPieces, cutPieceStockAgg, distinctStaff, distinctBatches] =
       await Promise.all([
         FabricWastage.aggregate([
           { $match: query },
@@ -150,6 +150,96 @@ export const getWastageReport = async (req: AuthRequest, res: Response): Promise
         FabricWastage.distinct('staffName', { businessId }),
         FabricWastage.distinct('batchNo', { businessId }),
       ]);
+
+    // Enrich entries & cut-pieces with Product & Batch attributes (category, colour, design, shadeNo, supplierName, widthPanno)
+    const productIdsSet = new Set<string>();
+    const batchIdsSet = new Set<string>();
+    for (const e of rawEntries as any[]) {
+      if (e.productId) productIdsSet.add(String(e.productId));
+      if (e.batchId) batchIdsSet.add(String(e.batchId));
+    }
+    for (const cp of rawCutPieces as any[]) {
+      if (cp.productId) productIdsSet.add(String(cp.productId));
+      if (cp.originalBatchId) batchIdsSet.add(String(cp.originalBatchId));
+    }
+
+    const [linkedProducts, linkedBatches] = await Promise.all([
+      productIdsSet.size > 0
+        ? Product.find({ _id: { $in: Array.from(productIdsSet) }, businessId })
+            .select('category productType shadeCode designNo fabricWidth supplierMillName')
+            .lean()
+        : Promise.resolve([]),
+      productIdsSet.size > 0
+        ? Batch.find({
+            businessId,
+            $or: [
+              ...(batchIdsSet.size > 0 ? [{ _id: { $in: Array.from(batchIdsSet) } }] : []),
+              { productId: { $in: Array.from(productIdsSet) } },
+            ],
+          })
+            .select('productId batchNo shadeCode designNo shadeNo supplierName rack location')
+            .lean()
+        : Promise.resolve([]),
+    ]);
+
+    const productById = new Map<string, any>();
+    for (const p of linkedProducts as any[]) productById.set(String(p._id), p);
+
+    const batchById = new Map<string, any>();
+    const batchByKey = new Map<string, any>();
+    for (const b of linkedBatches as any[]) {
+      batchById.set(String(b._id), b);
+      batchByKey.set(`${String(b.productId)}:${String(b.batchNo || '').toUpperCase()}`, b);
+    }
+
+    const categoryOpts = new Set<string>();
+    const colourOpts = new Set<string>();
+    const supplierOpts = new Set<string>();
+    const widthOpts = new Set<string>();
+
+    const entries = (rawEntries as any[]).map((e) => {
+      const prod = productById.get(String(e.productId));
+      const b =
+        (e.batchId ? batchById.get(String(e.batchId)) : null) ||
+        batchByKey.get(`${String(e.productId)}:${String(e.batchNo || '').toUpperCase()}`);
+      const category = String(prod?.category || prod?.productType || 'General').trim() || 'General';
+      const colour = String(b?.shadeCode || prod?.shadeCode || '').trim();
+      const design = String(b?.designNo || prod?.designNo || '').trim();
+      const shadeNo = String(b?.shadeNo || '').trim();
+      const supplierName = String(b?.supplierName || prod?.supplierMillName || '').trim();
+      const widthPanno = String(prod?.fabricWidth || '').trim();
+
+      if (category) categoryOpts.add(category);
+      if (colour) colourOpts.add(colour);
+      if (supplierName) supplierOpts.add(supplierName);
+      if (widthPanno) widthOpts.add(widthPanno);
+
+      return {
+        ...e,
+        category,
+        colour,
+        design,
+        shadeNo,
+        supplierName,
+        widthPanno,
+      };
+    });
+
+    const cutPieces = (rawCutPieces as any[]).map((cp) => {
+      const prod = productById.get(String(cp.productId));
+      const b =
+        (cp.originalBatchId ? batchById.get(String(cp.originalBatchId)) : null) ||
+        batchByKey.get(`${String(cp.productId)}:${String(cp.originalBatchNo || '').toUpperCase()}`);
+      return {
+        ...cp,
+        category: String(prod?.category || prod?.productType || 'General').trim() || 'General',
+        colour: String(b?.shadeCode || prod?.shadeCode || '').trim(),
+        design: String(b?.designNo || prod?.designNo || '').trim(),
+        shadeNo: String(b?.shadeNo || '').trim(),
+        supplierName: String(b?.supplierName || prod?.supplierMillName || '').trim(),
+        widthPanno: String(prod?.fabricWidth || '').trim(),
+      };
+    });
 
     const s = summaryAgg[0] || {
       totalFabricIssued: 0,
@@ -234,6 +324,10 @@ export const getWastageReport = async (req: AuthRequest, res: Response): Promise
         reasons: WASTAGE_REASONS,
         staffNames: distinctStaff.filter(Boolean),
         batchNos: distinctBatches.filter(Boolean),
+        categories: Array.from(categoryOpts).sort((a, b) => a.localeCompare(b)),
+        colours: Array.from(colourOpts).sort((a, b) => a.localeCompare(b)),
+        suppliers: Array.from(supplierOpts).sort((a, b) => a.localeCompare(b)),
+        widths: Array.from(widthOpts).sort((a, b) => a.localeCompare(b)),
       },
       pagination: {
         page: pageNum,
