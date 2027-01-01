@@ -6,6 +6,7 @@ import { salesReturnApi } from '../../../../lib/erp-api';
 import { Plus, Filter, Search, FileText, TrendingUp, Loader2, CheckCircle, Clock, AlertCircle, XCircle, Printer, MessageCircle, Mail, Edit3, RotateCcw } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { buildSalesReturnWhatsAppMessage, formatWaPhone } from '../../../../lib/whatsappTemplates';
+import EmailShareModal from '../../../../components/sales/EmailShareModal';
 
 interface salesReturn { _id: string; salesReturnNumber: string; salesReturnDate: string; customerSnapshot: { name: string; mobile?: string }; grandTotal: number; amountReceived: number; balance: number; status: string; paymentMode: string; }
 
@@ -23,6 +24,7 @@ export default function SalesPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [summary, setSummary] = useState<any>({});
+  const [emailReturnTarget, setEmailReturnTarget] = useState<salesReturn | null>(null);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -69,9 +71,7 @@ export default function SalesPage() {
   });
 
   const handleEmail = (inv: salesReturn) => {
-    const subject = `salesReturn ${inv.salesReturnNumber} from our business`;
-    const body = `Hello ${inv.customerSnapshot?.name || 'Customer'},\n\nYour salesReturn ${inv.salesReturnNumber} for ₹${(inv.grandTotal || 0).toFixed(2)} is ready.`;
-    window.open(`mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`);
+    setEmailReturnTarget(inv);
   };
 
   return (
@@ -216,6 +216,12 @@ export default function SalesPage() {
           </div>
         )}
       </main>
+
+      <EmailShareModal
+        docType="salesReturn"
+        documentSummary={emailReturnTarget}
+        onClose={() => setEmailReturnTarget(null)}
+      />
     </div>
   );
 }

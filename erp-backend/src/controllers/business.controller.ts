@@ -1,13 +1,25 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middlewares/auth.middleware';
 import Business from '../models/Business.model';
+import { encryptSecret } from '../utils/secretCrypto';
+
+export function sanitizeBusinessForClient(businessDoc: any) {
+  if (!businessDoc) return null;
+  const plain = typeof businessDoc.toObject === 'function' ? businessDoc.toObject() : { ...businessDoc };
+  if (plain.emailSettings) {
+    const hasPassword = Boolean(plain.emailSettings.encryptedPassword);
+    const { encryptedPassword: _omitted, ...safeEmail } = plain.emailSettings;
+    plain.emailSettings = { ...safeEmail, hasPassword };
+  }
+  return plain;
+}
 
 // GET /api/v1/business
 export const getBusinessProfile = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const business = await Business.findById(req.user!.businessId);
     if (!business) { res.status(404).json({ message: 'Business not found' }); return; }
-    res.json({ business });
+    res.json({ business: sanitizeBusinessForClient(business) });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
 };
 
@@ -33,6 +45,28 @@ export const updateBusinessProfile = async (req: AuthRequest, res: Response): Pr
     if (body.stampStyle !== undefined) updateData.stampStyle = body.stampStyle;
     if (body.stampColor !== undefined) updateData.stampColor = body.stampColor;
     if (body.whatsappMessages !== undefined) updateData.whatsappMessages = body.whatsappMessages;
+    if (body.emailMessages !== undefined) updateData.emailMessages = body.emailMessages;
+    if (body.emailSettings !== undefined) {
+      const existing = await Business.findById(req.user!.businessId).select('emailSettings').lean();
+      const incoming = body.emailSettings || {};
+      let nextEncryptedPassword = existing?.emailSettings?.encryptedPassword || '';
+      if (incoming.clearPassword) {
+        nextEncryptedPassword = '';
+      } else if (typeof incoming.password === 'string' && incoming.password.trim()) {
+        nextEncryptedPassword = encryptSecret(incoming.password.trim());
+      }
+      updateData.emailSettings = {
+        enabled: Boolean(incoming.enabled),
+        provider: incoming.provider || 'gmail',
+        host: String(incoming.host || 'smtp.gmail.com').trim(),
+        port: Number(incoming.port) || 465,
+        secure: incoming.secure !== undefined ? Boolean(incoming.secure) : Number(incoming.port || 465) === 465,
+        user: String(incoming.user || '').trim(),
+        encryptedPassword: nextEncryptedPassword,
+        fromName: String(incoming.fromName || '').trim(),
+        replyTo: String(incoming.replyTo || '').trim(),
+      };
+    }
     if (body.isCompositionScheme !== undefined) updateData.isCompositionScheme = body.isCompositionScheme;
     if (body.businessType !== undefined) updateData.businessType = body.businessType;
     if (body.enableManufacturing !== undefined) updateData.enableManufacturing = body.enableManufacturing;
@@ -80,7 +114,10 @@ export const updateBusinessProfile = async (req: AuthRequest, res: Response): Pr
     );
 
     if (!business) { res.status(404).json({ message: 'Business not found' }); return; }
-    res.json({ message: 'Business profile updated successfully', business });
+    res.json({
+      message: 'Business profile updated successfully',
+      business: sanitizeBusinessForClient(business),
+    });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
 };
 

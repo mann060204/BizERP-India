@@ -42,6 +42,7 @@ import {
   EstimationSectionFilter,
 } from '../../lib/estimationPdf';
 import WhatsAppShareModal from '../sales/WhatsAppShareModal';
+import EmailShareModal from '../sales/EmailShareModal';
 import { setCachedBusinessProfile } from '../../lib/report-export';
 import { customersApi, productsApi, businessApi, estimationsApi } from '../../lib/erp-api';
 import { getCustomerProductPrice, resolveCustomerPricingProfile } from '../../lib/partyUtils';
@@ -49,7 +50,7 @@ import QuickAddCustomerModal from '../modals/QuickAddCustomerModal';
 import toast from 'react-hot-toast';
 import {
   Calculator, X, Minus, Maximize2, Minimize2, Plus, UserPlus,
-  Save, Printer, FileText, MessageCircle, Download, FolderOpen,
+  Save, Printer, FileText, MessageCircle, Mail, Download, FolderOpen,
   Trash2, Loader2, ExternalLink, Search, CheckCircle2, Pencil,
 } from 'lucide-react';
 
@@ -203,6 +204,10 @@ export default function EstimationBookDrawer() {
   const [convertedQuotationId, setConvertedQuotationId] = useState<string | null>(null);
   const [convertedQuotationNumber, setConvertedQuotationNumber] = useState<string>('');
   const [whatsappShareTarget, setWhatsappShareTarget] = useState<{
+    doc: any;
+    payload: EstimationPdfPayload;
+  } | null>(null);
+  const [emailShareTarget, setEmailShareTarget] = useState<{
     doc: any;
     payload: EstimationPdfPayload;
   } | null>(null);
@@ -1248,6 +1253,43 @@ export default function EstimationBookDrawer() {
     setWhatsappShareTarget({ doc: docRecord, payload });
   };
 
+  const handleEmailShare = async () => {
+    if (!hasAnyRows) {
+      toast.error('Please add at least one measurement row');
+      return;
+    }
+
+    const matchedCust = customers.find((c) => c._id === customerId);
+    let docRecord: any = {
+      _id: estimateId,
+      estimateNumber: estimateNumber || 'DRAFT',
+      customerSnapshot: {
+        name: customerName || 'Walk-in Customer',
+        mobile: customerPhone,
+        email: matchedCust?.email || '',
+      },
+    };
+
+    const saved = await handleSaveEstimate(true);
+    if (saved?._id) {
+      docRecord = {
+        ...saved,
+        customerSnapshot: {
+          ...saved.customerSnapshot,
+          email: saved.customerId?.email || matchedCust?.email || '',
+        },
+      };
+    }
+
+    const payload = {
+      ...buildEstimationPdfPayloadObj(),
+      estimateNumber: docRecord.estimateNumber || estimateNumber || 'DRAFT',
+      status: docRecord._id ? 'Saved' : 'Draft',
+    };
+
+    setEmailShareTarget({ doc: docRecord, payload });
+  };
+
   const handleConvertToQuotation = async () => {
     if (grandTotal <= 0) {
       toast.error('Please enter valid measurements and rates first');
@@ -1960,6 +2002,15 @@ export default function EstimationBookDrawer() {
               </button>
               <button
                 type="button"
+                onClick={handleEmailShare}
+                className="inline-flex items-center gap-1.5 px-3 py-2 bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 border-l border-indigo-500 transition"
+                title="Send Estimate Directly via Email"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                Email
+              </button>
+              <button
+                type="button"
                 onClick={handleDownloadPdf}
                 className="inline-flex items-center gap-1 px-2.5 py-2 bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 border-l border-emerald-500 transition"
                 title={
@@ -2027,6 +2078,15 @@ export default function EstimationBookDrawer() {
           documentSummary={whatsappShareTarget.doc}
           estimationPayload={whatsappShareTarget.payload}
           onClose={() => setWhatsappShareTarget(null)}
+        />
+      )}
+
+      {emailShareTarget && (
+        <EmailShareModal
+          docType="estimation"
+          documentSummary={emailShareTarget.doc}
+          estimationPayload={emailShareTarget.payload}
+          onClose={() => setEmailShareTarget(null)}
         />
       )}
     </div>

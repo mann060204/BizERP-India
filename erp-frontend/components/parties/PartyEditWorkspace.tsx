@@ -17,6 +17,7 @@ import {
 import { formatAccountingBalance } from '@/lib/utils';
 import { getBillHref } from '../../lib/report-utils';
 import { buildLedgerWhatsAppMessage, formatWaPhone } from '../../lib/whatsappTemplates';
+import EmailShareModal, { LedgerEmailPayload } from '../sales/EmailShareModal';
 import {
   PartyEntityType,
   PartyFormState,
@@ -218,6 +219,7 @@ export default function PartyEditWorkspace({ entityType, partyId }: PartyEditWor
       .map((w) => w[0]?.toUpperCase() || '')
       .join('') || (isSupplier ? 'SP' : 'CU');
   const balanceDisplay = formatAccountingBalance(currentBalance, entityType);
+  const [emailPartyTarget, setEmailPartyTarget] = useState<LedgerEmailPayload | null>(null);
   const gstParsed = parseGstinDetails(form.gstin);
   const activeStateCode = form.stateCode || getStateByName(form.state)?.code || '';
   const activeStateObj = getStateByCode(activeStateCode);
@@ -695,10 +697,17 @@ export default function PartyEditWorkspace({ entityType, partyId }: PartyEditWor
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      if (form.email) window.open(`mailto:${form.email}`, '_blank');
-                      else toast.error('Add email address first');
-                    }}
+                    onClick={() =>
+                      setEmailPartyTarget({
+                        partyName: form.name || labelSingular,
+                        partyLabel: isSupplier ? 'Supplier' : 'Customer',
+                        email: form.email || '',
+                        mobile: form.mobile || '',
+                        balanceText: balanceDisplay.text,
+                        balanceAmount: Math.abs(Number(currentBalance || 0)),
+                        ledgerRows: ledger,
+                      })
+                    }
                     className="px-2.5 py-2 rounded-xl border border-slate-200 hover:bg-blue-50 hover:text-blue-700 text-slate-700 text-[11px] font-semibold transition flex items-center justify-center gap-1"
                   >
                     <Mail className="w-3.5 h-3.5" /> Send Email
@@ -2332,6 +2341,13 @@ export default function PartyEditWorkspace({ entityType, partyId }: PartyEditWor
               </button>
             </div>
           </div>
+
+      <EmailShareModal
+        docType="ledger"
+        documentSummary={null}
+        ledgerPayload={emailPartyTarget}
+        onClose={() => setEmailPartyTarget(null)}
+      />
         </div>
       )}
     </div>

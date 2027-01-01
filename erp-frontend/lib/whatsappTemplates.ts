@@ -19,6 +19,10 @@ export interface BusinessWhatsAppMessages {
   salesReturn?: string;
 }
 
+export interface BusinessEmailMessages extends BusinessWhatsAppMessages {
+  commonSubject?: string;
+}
+
 export interface WhatsAppPlaceholderVars {
   customerName?: string;
   businessName?: string;
@@ -85,23 +89,15 @@ export function interpolateWhatsAppPlaceholders(
   );
 }
 
-/**
- * Applies business-level custom WhatsApp messages (common across all documents + per-doc override)
- * either in Smart Add-On mode ('append') or Full Custom Template mode ('replace').
- */
-export function applyBusinessWhatsAppTemplate(params: {
+function applyCustomMessageTemplate(params: {
   docKey: WhatsAppTemplateDocKey;
-  business?: any;
+  cfg: BusinessWhatsAppMessages;
   defaultMessage: string;
   vars: WhatsAppPlaceholderVars;
 }): string {
-  const cached: any = getCachedBusinessProfile() || {};
-  const cfg: BusinessWhatsAppMessages =
-    params.business?.whatsappMessages || cached?.whatsappMessages || {};
-
-  const mode = cfg.mode === 'replace' ? 'replace' : 'append';
-  const docCustom = interpolateWhatsAppPlaceholders(cfg[params.docKey], params.vars).trim();
-  const commonCustom = interpolateWhatsAppPlaceholders(cfg.commonMessage, params.vars).trim();
+  const mode = params.cfg.mode === 'replace' ? 'replace' : 'append';
+  const docCustom = interpolateWhatsAppPlaceholders(params.cfg[params.docKey], params.vars).trim();
+  const commonCustom = interpolateWhatsAppPlaceholders(params.cfg.commonMessage, params.vars).trim();
 
   if (!docCustom && !commonCustom) {
     return params.defaultMessage;
@@ -117,7 +113,6 @@ export function applyBusinessWhatsAppTemplate(params: {
     return result;
   }
 
-  // 'append' (Smart Add-On): blend custom note cleanly right before the closing sign-off
   const customParts = [docCustom, commonCustom].filter(Boolean).join('\n');
   const marker = '\n\nThank you for your business!';
   const idx = params.defaultMessage.lastIndexOf(marker);
@@ -129,6 +124,67 @@ export function applyBusinessWhatsAppTemplate(params: {
     );
   }
   return `${params.defaultMessage}\n\n${customParts}`;
+}
+
+/**
+ * Applies business-level custom WhatsApp messages (common across all documents + per-doc override)
+ * either in Smart Add-On mode ('append') or Full Custom Template mode ('replace').
+ */
+export function applyBusinessWhatsAppTemplate(params: {
+  docKey: WhatsAppTemplateDocKey;
+  business?: any;
+  defaultMessage: string;
+  vars: WhatsAppPlaceholderVars;
+}): string {
+  const cached: any = getCachedBusinessProfile() || {};
+  const cfg: BusinessWhatsAppMessages =
+    params.business?.whatsappMessages || cached?.whatsappMessages || {};
+  return applyCustomMessageTemplate({ ...params, cfg });
+}
+
+export function stripWhatsAppMarkdown(text: string): string {
+  return String(text || '').replace(/\*([^*\n]+)\*/g, '$1');
+}
+
+/**
+ * Applies business-level custom Email subject & body templates cleanly across all document types.
+ */
+export function applyBusinessEmailTemplate(params: {
+  docKey: WhatsAppTemplateDocKey;
+  business?: any;
+  defaultSubject: string;
+  defaultBody: string;
+  vars: WhatsAppPlaceholderVars;
+}): { subject: string; body: string } {
+  const cached: any = getCachedBusinessProfile() || {};
+  const cfg: BusinessEmailMessages =
+    params.business?.emailMessages || cached?.emailMessages || {};
+
+  const cleanDefaultBody = stripWhatsAppMarkdown(params.defaultBody);
+  const customSubj = interpolateWhatsAppPlaceholders(cfg.commonSubject, params.vars).trim();
+  const subject = customSubj || params.defaultSubject;
+
+  const body = applyCustomMessageTemplate({
+    docKey: params.docKey,
+    cfg,
+    defaultMessage: cleanDefaultBody,
+    vars: params.vars,
+  });
+
+  return { subject, body };
+}
+
+export async function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const res = String(reader.result || '');
+      const idx = res.indexOf(',');
+      resolve(idx >= 0 ? res.slice(idx + 1) : res);
+    };
+    reader.onerror = () => reject(new Error('Failed to read PDF attachment'));
+    reader.readAsDataURL(blob);
+  });
 }
 
 export function buildLedgerWhatsAppMessage(params: {

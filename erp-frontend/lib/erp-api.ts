@@ -295,6 +295,17 @@ export const businessApi = {
   getProfile: () => api.get('/business'),
   updateProfile: (data: any) => api.put('/business', data),
   updateSequences: (data: any) => api.put('/business/sequences', data).then(res => res.data),
+  sendDirectEmail: (data: {
+    to: string;
+    cc?: string;
+    subject: string;
+    text: string;
+    html?: string;
+    attachmentName?: string;
+    attachmentBase64?: string;
+  }) => api.post('/business/send-email', data),
+  testEmail: (data: { to?: string; emailSettings?: any }) =>
+    api.post('/business/email/test', data),
 };
 
 

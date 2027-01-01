@@ -123,6 +123,27 @@ export interface IBusiness extends Document {
   defaultPrintInvoiceDescription?: boolean;
   defaultPrintQuotationDescription?: boolean;
   defaultPlaceOfSupply?: string;
+  emailSettings?: {
+    enabled?: boolean;
+    provider?: 'gmail' | 'outlook' | 'zoho' | 'custom';
+    host?: string;
+    port?: number;
+    secure?: boolean;
+    user?: string;
+    encryptedPassword?: string;
+    fromName?: string;
+    replyTo?: string;
+  };
+  emailMessages?: {
+    mode?: 'append' | 'replace';
+    commonSubject?: string;
+    commonMessage?: string;
+    invoice?: string;
+    quotation?: string;
+    estimation?: string;
+    ledger?: string;
+    salesReturn?: string;
+  };
   isLocked: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -341,6 +362,27 @@ const BusinessSchema = new Schema<IBusiness>(
       },
     },
     cashInHand: { type: Number, default: 0 },
+    emailSettings: {
+      enabled: { type: Boolean, default: false },
+      provider: { type: String, enum: ['gmail', 'outlook', 'zoho', 'custom'], default: 'gmail' },
+      host: { type: String, default: 'smtp.gmail.com', trim: true },
+      port: { type: Number, default: 465 },
+      secure: { type: Boolean, default: true },
+      user: { type: String, default: '', trim: true },
+      encryptedPassword: { type: String, default: '' },
+      fromName: { type: String, default: '', trim: true },
+      replyTo: { type: String, default: '', trim: true },
+    },
+    emailMessages: {
+      mode: { type: String, enum: ['append', 'replace'], default: 'append' },
+      commonSubject: { type: String, default: '' },
+      commonMessage: { type: String, default: '' },
+      invoice: { type: String, default: '' },
+      quotation: { type: String, default: '' },
+      estimation: { type: String, default: '' },
+      ledger: { type: String, default: '' },
+      salesReturn: { type: String, default: '' },
+    },
     isLocked: { type: Boolean, default: false }
   },
   { timestamps: true }

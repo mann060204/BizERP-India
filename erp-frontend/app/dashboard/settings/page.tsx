@@ -28,6 +28,8 @@ import {
   Landmark,
   MapPin,
   MessageCircle,
+  Mail,
+  Send,
   CreditCard,
   Plus,
   Hash,
@@ -192,6 +194,9 @@ export default function SettingsPage() {
 
   const [newUnit, setNewUnit] = useState('');
   const [newExpenseCat, setNewExpenseCat] = useState('');
+  const [smtpPassword, setSmtpPassword] = useState('');
+  const [testEmailTo, setTestEmailTo] = useState('');
+  const [testingEmail, setTestingEmail] = useState(false);
 
   const [exporting, setExporting] = useState(false);
   const [erasing, setErasing] = useState(false);
@@ -285,6 +290,30 @@ export default function SettingsPage() {
           ledger: form.whatsappMessages?.ledger || '',
           salesReturn: form.whatsappMessages?.salesReturn || '',
         },
+        emailSettings: {
+          enabled: Boolean(form.emailSettings?.enabled),
+          provider: form.emailSettings?.provider || 'gmail',
+          host: form.emailSettings?.host || 'smtp.gmail.com',
+          port: Number(form.emailSettings?.port) || 465,
+          secure:
+            form.emailSettings?.secure !== undefined
+              ? Boolean(form.emailSettings.secure)
+              : Number(form.emailSettings?.port || 465) === 465,
+          user: form.emailSettings?.user || '',
+          fromName: form.emailSettings?.fromName || '',
+          replyTo: form.emailSettings?.replyTo || '',
+          ...(smtpPassword.trim() ? { password: smtpPassword.trim() } : {}),
+        },
+        emailMessages: {
+          mode: form.emailMessages?.mode === 'replace' ? 'replace' : 'append',
+          commonSubject: form.emailMessages?.commonSubject || '',
+          commonMessage: form.emailMessages?.commonMessage || '',
+          invoice: form.emailMessages?.invoice || '',
+          quotation: form.emailMessages?.quotation || '',
+          estimation: form.emailMessages?.estimation || '',
+          ledger: form.emailMessages?.ledger || '',
+          salesReturn: form.emailMessages?.salesReturn || '',
+        },
         invoicePrefix: form.invoicePrefix || 'INV',
         nonGstInvoicePrefix: form.nonGstInvoicePrefix || 'NON-GST',
         quotationPrefix: form.quotationPrefix || 'QTN',
@@ -313,6 +342,7 @@ export default function SettingsPage() {
       const res = await businessApi.updateProfile(payload);
       const updated = res.data?.business || form;
       setForm(updated);
+      setSmtpPassword('');
       setInitialSnapshot(JSON.stringify(updated));
       setCachedBusinessProfile(updated);
       toast.success('Settings saved successfully');
@@ -322,6 +352,24 @@ export default function SettingsPage() {
       toast.error(e.response?.data?.message || 'Failed to update settings');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleTestEmail = async () => {
+    setTestingEmail(true);
+    try {
+      const res = await businessApi.testEmail({
+        to: testEmailTo.trim() || form?.emailSettings?.user || form?.email || '',
+        emailSettings: {
+          ...(form?.emailSettings || {}),
+          ...(smtpPassword.trim() ? { password: smtpPassword.trim() } : {}),
+        },
+      });
+      toast.success(res.data?.message || 'Test email sent successfully!');
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || 'Failed to send test email');
+    } finally {
+      setTestingEmail(false);
     }
   };
 
@@ -1438,6 +1486,357 @@ export default function SettingsPage() {
                       className={`${INPUT_CLS} text-xs`}
                       placeholder="Custom note when sending Credit Notes / Sales Returns..."
                     />
+                  </div>
+                </div>
+              </section>
+
+              {/* Card 7: Direct Email (SMTP) & Custom Email Messages */}
+              <section id="email-settings" className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                      <Mail className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-slate-900 text-sm">Direct Email (SMTP) &amp; Custom Email Messages</h3>
+                      <p className="text-[11px] text-slate-500">
+                        Send Invoices, Quotations, Estimates &amp; Ledgers with PDF directly from BizERP without opening Gmail
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        emailSettings: {
+                          ...(form.emailSettings || {}),
+                          enabled: !form.emailSettings?.enabled,
+                        },
+                      })
+                    }
+                    className={`px-3 py-1 rounded-full text-xs font-bold border transition ${
+                      form.emailSettings?.enabled
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                        : 'bg-slate-100 border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {form.emailSettings?.enabled ? 'Direct Email: ON' : 'Direct Email: OFF'}
+                  </button>
+                </div>
+
+                {/* SMTP Provider Quick Presets */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase text-slate-500 mr-1">Provider Preset:</span>
+                  {[
+                    { key: 'gmail', label: 'Gmail (App Password)', host: 'smtp.gmail.com', port: 465, secure: true },
+                    { key: 'outlook', label: 'Outlook / Microsoft 365', host: 'smtp.office365.com', port: 587, secure: false },
+                    { key: 'zoho', label: 'Zoho Mail', host: 'smtp.zoho.in', port: 465, secure: true },
+                    { key: 'custom', label: 'Custom SMTP', host: form.emailSettings?.host || '', port: Number(form.emailSettings?.port || 587), secure: Boolean(form.emailSettings?.secure) },
+                  ].map((p) => {
+                    const active = (form.emailSettings?.provider || 'gmail') === p.key;
+                    return (
+                      <button
+                        key={p.key}
+                        type="button"
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            emailSettings: {
+                              ...(form.emailSettings || {}),
+                              enabled: true,
+                              provider: p.key,
+                              host: p.host,
+                              port: p.port,
+                              secure: p.secure,
+                            },
+                          })
+                        }
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition ${
+                          active
+                            ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {(form.emailSettings?.provider || 'gmail') === 'gmail' && (
+                  <p className="text-[11px] bg-blue-50 border border-blue-200 text-blue-800 rounded-xl px-3 py-2">
+                    For Gmail: turn on <b>2-Step Verification</b> in your Google Account → generate a 16-character <b>App Password</b> → paste it below (your password is encrypted safely).
+                  </p>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className={LABEL_CLS}>SMTP Host</label>
+                    <input
+                      value={form.emailSettings?.host || ''}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          emailSettings: { ...(form.emailSettings || {}), host: e.target.value },
+                        })
+                      }
+                      className={`${INPUT_CLS} font-mono text-xs`}
+                      placeholder="smtp.gmail.com"
+                    />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLS}>Port &amp; SSL</label>
+                    <div className="flex gap-1.5 items-center">
+                      <input
+                        type="number"
+                        value={form.emailSettings?.port ?? 465}
+                        onChange={(e) => {
+                          const p = Number(e.target.value) || 465;
+                          setForm({
+                            ...form,
+                            emailSettings: { ...(form.emailSettings || {}), port: p, secure: p === 465 },
+                          });
+                        }}
+                        className={`${INPUT_CLS} font-mono text-xs`}
+                      />
+                      <label className="text-[11px] font-bold text-slate-600 flex items-center gap-1 shrink-0 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={form.emailSettings?.secure !== undefined ? Boolean(form.emailSettings.secure) : true}
+                          onChange={(e) =>
+                            setForm({
+                              ...form,
+                              emailSettings: { ...(form.emailSettings || {}), secure: e.target.checked },
+                            })
+                          }
+                          className="accent-indigo-600"
+                        />
+                        SSL
+                      </label>
+                    </div>
+                  </div>
+                  <div>
+                    <label className={LABEL_CLS}>Sender Email Address</label>
+                    <input
+                      type="email"
+                      value={form.emailSettings?.user || ''}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          emailSettings: { ...(form.emailSettings || {}), user: e.target.value },
+                        })
+                      }
+                      className={`${INPUT_CLS} text-xs`}
+                      placeholder="yourbusiness@gmail.com"
+                    />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLS}>
+                      App Password / SMTP Password{' '}
+                      {form.emailSettings?.hasPassword && (
+                        <span className="text-emerald-600 font-bold">(Saved)</span>
+                      )}
+                    </label>
+                    <input
+                      type="password"
+                      value={smtpPassword}
+                      onChange={(e) => setSmtpPassword(e.target.value)}
+                      className={`${INPUT_CLS} font-mono text-xs`}
+                      placeholder={
+                        form.emailSettings?.hasPassword
+                          ? '•••• •••• •••• •••• (leave blank to keep)'
+                          : '16-char Gmail App Password'
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLS}>Sender Display Name</label>
+                    <input
+                      value={form.emailSettings?.fromName || ''}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          emailSettings: { ...(form.emailSettings || {}), fromName: e.target.value },
+                        })
+                      }
+                      className={`${INPUT_CLS} text-xs`}
+                      placeholder={displayBizName}
+                    />
+                  </div>
+                </div>
+
+                {/* Inline Test Connection Bar */}
+                <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                  <input
+                    type="email"
+                    value={testEmailTo}
+                    onChange={(e) => setTestEmailTo(e.target.value)}
+                    placeholder={`Test recipient (default: ${form.emailSettings?.user || form.email || 'your email'})`}
+                    className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-indigo-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={testingEmail}
+                    onClick={handleTestEmail}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-50 shrink-0"
+                  >
+                    {testingEmail ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                    Send Test Email
+                  </button>
+                </div>
+
+                {/* Custom Email Subject & Message Templates */}
+                <div className="pt-2 border-t border-slate-100 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-800">
+                      Custom Email Subject &amp; Messages (All Customers)
+                    </span>
+                    <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            emailMessages: { ...(form.emailMessages || {}), mode: 'append' },
+                          })
+                        }
+                        className={`px-2.5 py-1 rounded-md transition ${
+                          (form.emailMessages?.mode || 'append') === 'append'
+                            ? 'bg-indigo-600 text-white shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Add With Bill Summary
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            emailMessages: { ...(form.emailMessages || {}), mode: 'replace' },
+                          })
+                        }
+                        className={`px-2.5 py-1 rounded-md transition ${
+                          form.emailMessages?.mode === 'replace'
+                            ? 'bg-indigo-600 text-white shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Replace Full Email
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className={LABEL_CLS}>Custom Email Subject (Optional — supports tags like {'{docNo}'})</label>
+                    <input
+                      value={form.emailMessages?.commonSubject || ''}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          emailMessages: { ...(form.emailMessages || {}), commonSubject: e.target.value },
+                        })
+                      }
+                      className={`${INPUT_CLS} text-xs`}
+                      placeholder="e.g. {docType} {docNo} from {businessName} — {amount}"
+                    />
+                  </div>
+
+                  <div>
+                    <label className={LABEL_CLS}>
+                      Common Email Message for All Customers (Invoice, Quotation, Estimate, Ledger, Returns)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={form.emailMessages?.commonMessage || ''}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          emailMessages: { ...(form.emailMessages || {}), commonMessage: e.target.value },
+                        })
+                      }
+                      className={`${INPUT_CLS} text-xs`}
+                      placeholder="e.g. Please find attached your PDF copy from {businessName}. For any query call {phone}."
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className={LABEL_CLS}>Invoice Email Message (Optional)</label>
+                      <textarea
+                        rows={2}
+                        value={form.emailMessages?.invoice || ''}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            emailMessages: { ...(form.emailMessages || {}), invoice: e.target.value },
+                          })
+                        }
+                        className={`${INPUT_CLS} text-xs`}
+                        placeholder="Custom message for Invoice emails..."
+                      />
+                    </div>
+                    <div>
+                      <label className={LABEL_CLS}>Quotation Email Message (Optional)</label>
+                      <textarea
+                        rows={2}
+                        value={form.emailMessages?.quotation || ''}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            emailMessages: { ...(form.emailMessages || {}), quotation: e.target.value },
+                          })
+                        }
+                        className={`${INPUT_CLS} text-xs`}
+                        placeholder="Custom message for Quotation emails..."
+                      />
+                    </div>
+                    <div>
+                      <label className={LABEL_CLS}>Estimation Email Message (Optional)</label>
+                      <textarea
+                        rows={2}
+                        value={form.emailMessages?.estimation || ''}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            emailMessages: { ...(form.emailMessages || {}), estimation: e.target.value },
+                          })
+                        }
+                        className={`${INPUT_CLS} text-xs`}
+                        placeholder="Custom message for Estimation emails..."
+                      />
+                    </div>
+                    <div>
+                      <label className={LABEL_CLS}>Customer Ledger Email Message (Optional)</label>
+                      <textarea
+                        rows={2}
+                        value={form.emailMessages?.ledger || ''}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            emailMessages: { ...(form.emailMessages || {}), ledger: e.target.value },
+                          })
+                        }
+                        className={`${INPUT_CLS} text-xs`}
+                        placeholder="Custom message for Ledger Statement emails..."
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className={LABEL_CLS}>Credit Note / Sales Return Email Message (Optional)</label>
+                      <textarea
+                        rows={2}
+                        value={form.emailMessages?.salesReturn || ''}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            emailMessages: { ...(form.emailMessages || {}), salesReturn: e.target.value },
+                          })
+                        }
+                        className={`${INPUT_CLS} text-xs`}
+                        placeholder="Custom message for Credit Note emails..."
+                      />
+                    </div>
                   </div>
                 </div>
               </section>

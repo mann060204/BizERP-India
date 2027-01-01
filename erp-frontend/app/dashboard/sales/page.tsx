@@ -11,6 +11,7 @@ import { useOptimisticMutation } from '../../../hooks/useOptimisticMutation';
 import { KpiCardsSkeleton, TableSkeleton } from '../../../components/ui/Skeleton';
 import EmptyState from '../../../components/ui/EmptyState';
 import WhatsAppInvoiceModal from '../../../components/sales/WhatsAppInvoiceModal';
+import EmailShareModal from '../../../components/sales/EmailShareModal';
 
 interface Invoice { _id: string; invoiceNumber: string; invoiceDate: string; customerSnapshot: { name: string; mobile?: string }; grandTotal: number; amountReceived: number; balance: number; status: string; paymentMode: string; }
 
@@ -35,6 +36,7 @@ export default function SalesPage() {
   const { runOptimistic } = useOptimisticMutation();
   const [summary, setSummary] = useState<any>({});
   const [whatsAppInvoice, setWhatsAppInvoice] = useState<Invoice | null>(null);
+  const [emailInvoice, setEmailInvoice] = useState<Invoice | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalInvoices, setTotalInvoices] = useState(0);
@@ -111,9 +113,7 @@ export default function SalesPage() {
   const filteredInvoices = invoices;
 
   const handleEmail = (inv: Invoice) => {
-    const subject = `Invoice ${inv.invoiceNumber} from our business`;
-    const body = `Hello ${inv.customerSnapshot?.name || 'Customer'},\n\nYour invoice ${inv.invoiceNumber} for ₹${(inv.grandTotal || 0).toFixed(2)} is ready.`;
-    window.open(`mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`);
+    setEmailInvoice(inv);
   };
 
   return (
@@ -400,6 +400,12 @@ export default function SalesPage() {
       <WhatsAppInvoiceModal
         invoiceSummary={whatsAppInvoice}
         onClose={() => setWhatsAppInvoice(null)}
+      />
+
+      <EmailShareModal
+        docType="invoice"
+        documentSummary={emailInvoice}
+        onClose={() => setEmailInvoice(null)}
       />
     </div>
   );

@@ -1,6 +1,6 @@
 {
   "name": "erp-backend",
-  "version": "6.2.1",
+  "version": "6.2.2",
   "description": "",
   "main": "index.js",
   "scripts": {
@@ -24,7 +24,8 @@
     "joi": "^18.2.1",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.6.1",
-    "morgan": "^1.10.1"
+    "morgan": "^1.10.1",
+    "nodemailer": "^11.4.1"
   },
   "devDependencies": {
     "@types/bcrypt": "^6.0.0",
@@ -33,6 +34,7 @@
     "@types/jest": "^30.0.0",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/morgan": "^1.9.10",
+    "@types/nodemailer": "^8.0.2",
     "jest": "^30.4.2",
     "ts-jest": "^29.4.12",
     "ts-node-dev": "^2.0.0",

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { getBusinessProfile, updateBusinessProfile, updateSequences } from '../controllers/business.controller';
+import { sendDirectEmail, testEmailConnection } from '../controllers/email.controller';
 import { exportData, eraseData, importData } from '../controllers/data.controller';
 import { startNewYear, getAvailableYears, switchYear, deleteYear, renameYear } from '../controllers/financialYear.controller';
 import { protect, authorize } from '../middlewares/auth.middleware';
@@ -12,6 +13,8 @@ router.get('/', cacheResponse('business', CACHE_TTL.BUSINESS), getBusinessProfil
 // Only admins should be able to update the business profile
 router.put('/', authorize('admin'), updateBusinessProfile);
 router.put('/sequences', authorize('admin'), updateSequences);
+router.post('/send-email', sendDirectEmail);
+router.post('/email/test', authorize('admin'), testEmailConnection);
 
 // Data Management
 router.get('/data/export', authorize('admin'), exportData);

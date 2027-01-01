@@ -8,6 +8,7 @@ import { Plus, Filter, Search, FileText, TrendingUp, Loader2, CheckCircle, Clock
 import toast from 'react-hot-toast';
 import LostQuotationModal from '../../../components/quotations/LostQuotationModal';
 import WhatsAppShareModal from '../../../components/sales/WhatsAppShareModal';
+import EmailShareModal from '../../../components/sales/EmailShareModal';
 
 interface Quotation {
   _id: string;
@@ -43,6 +44,7 @@ export default function QuotationsPage() {
   const [summary, setSummary] = useState<any>({});
   const [lostModalTarget, setLostModalTarget] = useState<Quotation | null>(null);
   const [whatsappQuotationTarget, setWhatsappQuotationTarget] = useState<Quotation | null>(null);
+  const [emailQuotationTarget, setEmailQuotationTarget] = useState<Quotation | null>(null);
 
   const fetchData = async () => {
     setLoading(true);
@@ -93,9 +95,7 @@ export default function QuotationsPage() {
   });
 
   const handleEmail = (inv: Quotation) => {
-    const subject = `Quotation ${inv.quotationNumber} from our business`;
-    const body = `Hello ${inv.customerSnapshot?.name || 'Customer'},\n\nYour quotation ${inv.quotationNumber} for ₹${(inv.grandTotal || 0).toFixed(2)} is ready.`;
-    window.open(`mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`);
+    setEmailQuotationTarget(inv);
   };
 
   return (
@@ -277,6 +277,12 @@ export default function QuotationsPage() {
         docType="quotation"
         documentSummary={whatsappQuotationTarget}
         onClose={() => setWhatsappQuotationTarget(null)}
+      />
+
+      <EmailShareModal
+        docType="quotation"
+        documentSummary={emailQuotationTarget}
+        onClose={() => setEmailQuotationTarget(null)}
       />
     </div>
   );

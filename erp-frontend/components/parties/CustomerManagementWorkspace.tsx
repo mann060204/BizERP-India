@@ -16,6 +16,7 @@ import {
 import { formatAccountingBalance } from '@/lib/utils';
 import { getBillHref } from '../../lib/report-utils';
 import { buildLedgerWhatsAppMessage, formatWaPhone } from '../../lib/whatsappTemplates';
+import EmailShareModal, { LedgerEmailPayload } from '../sales/EmailShareModal';
 import {
   PartyFormState,
   INDIAN_GST_STATES,
@@ -57,6 +58,7 @@ import {
   History,
   Info,
   Loader2,
+  Mail,
   MapPin,
   MessageCircle,
   Phone,
@@ -180,6 +182,7 @@ export default function CustomerManagementWorkspace({
   const [viewingMeasurement, setViewingMeasurement] = useState<CustomerMeasurement | null>(null);
   const [showDiscardModal, setShowDiscardModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [emailLedgerTarget, setEmailLedgerTarget] = useState<LedgerEmailPayload | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [errors, setErrors] = useState<Record<string, boolean>>({});
   const [showStateDropdown, setShowStateDropdown] = useState(false);
@@ -1843,6 +1846,28 @@ export default function CustomerManagementWorkspace({
                       </button>
                       <button
                         type="button"
+                        onClick={() =>
+                          setEmailLedgerTarget({
+                            partyName: form.name || 'Customer',
+                            partyLabel: 'Customer',
+                            email: form.email || '',
+                            mobile: displayWhatsapp.trim() || form.mobile || '',
+                            address: [form.billingAddress, form.city, form.state]
+                              .filter(Boolean)
+                              .join(', '),
+                            totalBilled: totalSales,
+                            totalSettled: totalReceived,
+                            balanceText: balanceDisplay.text,
+                            balanceAmount: outstandingAmount,
+                            ledgerRows: ledger,
+                          })
+                        }
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-semibold rounded-lg transition"
+                      >
+                        <Mail className="w-3.5 h-3.5" /> Email Ledger
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => {
                           const query = new URLSearchParams();
                           if (fromDate) query.set('from', fromDate);
@@ -2934,6 +2959,13 @@ export default function CustomerManagementWorkspace({
           </div>
         </div>
       )}
+
+      <EmailShareModal
+        docType="ledger"
+        documentSummary={null}
+        ledgerPayload={emailLedgerTarget}
+        onClose={() => setEmailLedgerTarget(null)}
+      />
     </div>
   );
 }
