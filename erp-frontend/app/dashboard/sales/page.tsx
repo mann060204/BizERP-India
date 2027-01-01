@@ -10,6 +10,7 @@ import { isRequestAborted, useAbortableRequest, useDebouncedValue } from '../../
 import { useOptimisticMutation } from '../../../hooks/useOptimisticMutation';
 import { KpiCardsSkeleton, TableSkeleton } from '../../../components/ui/Skeleton';
 import EmptyState from '../../../components/ui/EmptyState';
+import WhatsAppInvoiceModal from '../../../components/sales/WhatsAppInvoiceModal';
 
 interface Invoice { _id: string; invoiceNumber: string; invoiceDate: string; customerSnapshot: { name: string; mobile?: string }; grandTotal: number; amountReceived: number; balance: number; status: string; paymentMode: string; }
 
@@ -33,6 +34,7 @@ export default function SalesPage() {
   const { nextSignal, isLatest } = useAbortableRequest();
   const { runOptimistic } = useOptimisticMutation();
   const [summary, setSummary] = useState<any>({});
+  const [whatsAppInvoice, setWhatsAppInvoice] = useState<Invoice | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalInvoices, setTotalInvoices] = useState(0);
@@ -103,14 +105,7 @@ export default function SalesPage() {
   };
 
   const handleWhatsApp = (inv: Invoice) => {
-    const docName = inv.invoiceNumber ? 'invoice ' + inv.invoiceNumber : ((inv as any).quotationNumber ? 'quotation ' + (inv as any).quotationNumber : 'document');
-    const text = `Hello ${inv.customerSnapshot?.name || 'Customer'},
-
-Your ${docName} for ₹${(inv.grandTotal || 0).toFixed(2)} is ready.
-
-Thank you for your business!`;
-    const phone = inv.customerSnapshot?.mobile ? inv.customerSnapshot.mobile.replace(/\D/g,'') : '';
-    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank');
+    setWhatsAppInvoice(inv);
   };
 
   const filteredInvoices = invoices;
@@ -401,6 +396,11 @@ Thank you for your business!`;
           </div>
         )}
       </main>
+
+      <WhatsAppInvoiceModal
+        invoiceSummary={whatsAppInvoice}
+        onClose={() => setWhatsAppInvoice(null)}
+      />
     </div>
   );
 }
