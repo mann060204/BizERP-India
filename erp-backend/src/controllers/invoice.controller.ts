@@ -1,7 +1,12 @@
 import { Request, Response } from 'express';
 import { AuthRequest } from '../middlewares/auth.middleware';
 import { verifyToken } from '../utils/jwt';
-import { generateCustomerInvoiceToken, sanitizePublicInvoice, verifyCustomerInvoiceToken } from '../utils/shareToken';
+import {
+  buildDocumentShareTokens,
+  generateDocumentShareToken,
+  sanitizePublicInvoice,
+  verifyCustomerInvoiceToken,
+} from '../utils/shareToken';
 import Invoice from '../models/Invoice.model';
 import { AccountingService } from '../services/accounting.service';
 import { recordUpiPaymentTransaction } from '../utils/upiReconciliation';
@@ -549,7 +554,7 @@ export const getInvoices = async (req: AuthRequest, res: Response): Promise<void
     ]);
     const invoicesWithTokens = invoices.map((inv: any) => ({
       ...inv,
-      shareToken: generateCustomerInvoiceToken(String(inv._id), String(inv.businessId)),
+      shareToken: generateDocumentShareToken('invoice', String(inv._id), String(inv.businessId), 'Original Copy'),
     }));
     res.json({ invoices: invoicesWithTokens, total, page: pageNum, pages: Math.max(1, Math.ceil(total / limitNum)) });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
@@ -564,10 +569,13 @@ export const getInvoice = async (req: AuthRequest, res: Response): Promise<void>
       .populate('paymentHistory.bankId', 'bankName accountNumber');
     if (!invoice) { res.status(404).json({ message: 'Invoice not found' }); return; }
     const invoiceObj = invoice.toObject();
+    const idStr = String(invoice._id);
+    const bizStr = String(invoice.businessId);
     res.json({
       invoice: {
         ...invoiceObj,
-        shareToken: generateCustomerInvoiceToken(String(invoice._id), String(invoice.businessId)),
+        shareToken: generateDocumentShareToken('invoice', idStr, bizStr, 'Original Copy'),
+        shareTokens: buildDocumentShareTokens('invoice', idStr, bizStr),
       },
     });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
@@ -583,14 +591,16 @@ export const getPublicInvoice = async (req: Request, res: Response): Promise<voi
     if (!invoice) { res.status(404).json({ message: 'Invoice not found' }); return; }
 
     const queryToken = req.query?.token;
+    const requestedCopy = typeof req.query?.copy === 'string' && req.query.copy.trim() ? req.query.copy.trim() : 'Original Copy';
     const isCustomerTokenValid = verifyCustomerInvoiceToken(
       queryToken,
       String(invoice._id),
-      String(invoice.businessId)
+      String(invoice.businessId),
+      requestedCopy
     );
 
     if (isCustomerTokenValid) {
-      res.json({ invoice: sanitizePublicInvoice(invoice), accessMode: 'customer' });
+      res.json({ invoice: sanitizePublicInvoice(invoice), accessMode: 'customer', copyType: requestedCopy });
       return;
     }
 

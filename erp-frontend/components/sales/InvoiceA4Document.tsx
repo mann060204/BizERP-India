@@ -4,7 +4,7 @@ import React, { forwardRef } from 'react';
 import PdfWatermark from '../shared/PdfWatermark';
 import { getPrintBillRootStyle } from '../../lib/printThemes';
 
-function numberToWords(num: number): string {
+export function numberToWords(num: number): string {
   const a = [
     '',
     'One ',

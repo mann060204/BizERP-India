@@ -92,6 +92,15 @@ export interface EstimationPdfPayload {
   grandTotal: number;
   sectionFilter?: EstimationSectionFilter;
   notes?: string;
+  copyType?: string;
+}
+
+export interface GeneratedEstimationPdf {
+  blob: Blob;
+  file: File;
+  filename: string;
+  sizeKb: number;
+  download: () => void;
 }
 
 // Color Palette matching Invoice / Purchase Bill Print & Ledger PDF
@@ -212,8 +221,10 @@ async function resolveLogoPng(url?: string): Promise<string | null> {
   });
 }
 
-export async function exportEstimationPDF(payload: EstimationPdfPayload) {
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+export async function generateEstimationPdfDocument(
+  payload: EstimationPdfPayload
+): Promise<GeneratedEstimationPdf> {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 10;
@@ -253,7 +264,7 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
 
   // ── 1. Bill-Print Style Header Box ────────────────────────────────────────
   const headerTop = margin;
-  const headerHeight = 27;
+  const headerHeight = payload.copyType && (bizGstin || bizPan) ? 29 : 27;
 
   doc.setDrawColor(...DARK_BORDER);
   doc.setLineWidth(0.5);
@@ -321,17 +332,25 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.8);
   doc.setTextColor(...MUTED_TEXT);
-  let metaRightY = headerTop + 14.5;
+  let metaRightY = headerTop + 14.0;
+  if (payload.copyType) {
+    doc.setFontSize(7.4);
+    doc.setTextColor(...BODY_TEXT);
+    doc.text(`${payload.copyType}`, rightX, metaRightY, { align: 'right' });
+    metaRightY += 3.5;
+    doc.setFontSize(7.8);
+    doc.setTextColor(...MUTED_TEXT);
+  }
   if (bizGstin) {
     doc.text(`GSTIN: ${bizGstin}`, rightX, metaRightY, { align: 'right' });
-    metaRightY += 3.8;
+    metaRightY += 3.5;
   }
   if (bizPan) {
     doc.text(`PAN: ${bizPan}`, rightX, metaRightY, { align: 'right' });
-    metaRightY += 3.8;
+    metaRightY += 3.5;
   }
   doc.setFont('helvetica', 'normal');
-  doc.text(`Est #: ${payload.estimateNumber || 'DRAFT'}`, rightX, Math.min(metaRightY, headerTop + 22.8), {
+  doc.text(`Est #: ${payload.estimateNumber || 'DRAFT'}`, rightX, Math.min(metaRightY, headerTop + headerHeight - 2.2), {
     align: 'right',
   });
 
@@ -1123,10 +1142,41 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload) {
     payload.estimateNumber,
     scope
   );
-  doc.save(`${fileTitle}.pdf`);
+  const copySuffix =
+    payload.copyType && payload.copyType !== 'Original Copy'
+      ? ` - ${payload.copyType}`
+      : '';
+  const filename = `${fileTitle}${copySuffix}.pdf`;
+  const blob: Blob = doc.output('blob');
+  const file = new File([blob], filename, { type: 'application/pdf' });
+
+  return {
+    blob,
+    file,
+    filename,
+    sizeKb: Math.max(1, Math.round(blob.size / 1024)),
+    download: () => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+  };
 }
 
-export function buildEstimationWhatsAppUrl(payload: EstimationPdfPayload): string {
+export async function exportEstimationPDF(payload: EstimationPdfPayload): Promise<GeneratedEstimationPdf> {
+  const generated = await generateEstimationPdfDocument(payload);
+  generated.download();
+  return generated;
+}
+
+export function buildEstimationWhatsAppMessage(
+  payload: EstimationPdfPayload & { shareUrl?: string; copyType?: string }
+): string {
   const scope: EstimationSectionFilter = payload.sectionFilter || 'all';
   const romanRows = payload.romanRows || [];
   const mosquitoRows = payload.mosquitoRows || [];
@@ -1138,7 +1188,7 @@ export function buildEstimationWhatsAppUrl(payload: EstimationPdfPayload): strin
   const showMosquito = (scope === 'all' || scope === 'mosquito') && mosquitoRows.length > 0;
 
   const lines: string[] = [
-    `*${payload.businessName || 'Estimate Book'}*`,
+    `*${payload.businessName || 'Estimate Book'}*${payload.copyType ? ` (${payload.copyType})` : ''}`,
     `Estimate #: *${payload.estimateNumber || 'Draft'}* (${payload.estimateDate})`,
     ...(payload.validUntil ? [`Valid Till: *${payload.validUntil}*`] : []),
     `Customer: *${payload.customerName || 'Customer'}*`,
@@ -1310,7 +1360,16 @@ export function buildEstimationWhatsAppUrl(payload: EstimationPdfPayload): strin
       : Number(payload.mosquitoTotal || 0);
 
   lines.push(`*GRAND TOTAL: ₹${effectiveWaTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}*`);
+  if (payload.shareUrl) {
+    lines.push('', 'View / Download Estimate PDF:', payload.shareUrl);
+  }
+  return lines.join('\n');
+}
+
+export function buildEstimationWhatsAppUrl(
+  payload: EstimationPdfPayload & { shareUrl?: string; copyType?: string }
+): string {
   const phone = (payload.customerPhone || '').replace(/\D/g, '');
-  const text = encodeURIComponent(lines.join('\n'));
+  const text = encodeURIComponent(buildEstimationWhatsAppMessage(payload));
   return phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
 }

@@ -11,6 +11,7 @@ import {
   buildEstimationFileTitle,
   EstimationSectionFilter,
 } from '../../../../lib/estimationPdf';
+import { SHARE_COPY_TYPES } from '../../../../lib/invoicePdf';
 
 function numberToWords(num: number): string {
   const a = [
@@ -61,6 +62,7 @@ export default function PrintableEstimationPage() {
   const [business, setBusiness] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [sectionFilter, setSectionFilter] = useState<EstimationSectionFilter>('all');
+  const [copyType, setCopyType] = useState<string>('Original Copy');
   const [printColor, setPrintColor] = useState<string>('classic-navy');
 
   useEffect(() => {
@@ -235,6 +237,7 @@ export default function PrintableEstimationPage() {
       grandTotal: Number(estimation.grandTotal || 0),
       sectionFilter,
       notes: estimation.notes,
+      copyType,
     });
     toast.success('Estimate PDF downloaded');
   };
@@ -304,7 +307,18 @@ export default function PrintableEstimationPage() {
           </div>
         )}
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={copyType}
+            onChange={(e) => setCopyType(e.target.value)}
+            className="text-xs bg-slate-700 border-none rounded px-2 py-1 text-white outline-none"
+          >
+            {SHARE_COPY_TYPES.map((ct) => (
+              <option key={ct} value={ct}>
+                {ct}
+              </option>
+            ))}
+          </select>
           <PrintColorSelect value={printColor} onChange={setPrintColor} />
           <button
             type="button"
@@ -357,9 +371,10 @@ export default function PrintableEstimationPage() {
                 </div>
               </div>
               <div className="text-right flex flex-col items-end">
-                <h2 className="pb-title text-xl font-black uppercase tracking-widest text-gray-800 border-b-2 border-gray-800 pb-0.5 mb-1.5">
+                <h2 className="pb-title text-xl font-black uppercase tracking-widest text-gray-800 border-b-2 border-gray-800 pb-0.5 mb-1">
                   ESTIMATE SHEET
                 </h2>
+                <p className="text-[10px] font-semibold text-gray-800 mb-0.5">{copyType}</p>
                 {business?.gstin && (
                   <p className="text-[10px] font-bold text-gray-700">GSTIN: {business.gstin}</p>
                 )}

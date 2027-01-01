@@ -1,4 +1,4 @@
-import { Router, Request } from 'express';
+import { Router, Request, Response } from 'express';
 import Invoice from '../models/Invoice.model';
 import Quotation from '../models/Quotation.model';
 import Business from '../models/Business.model';
@@ -8,9 +8,10 @@ import Estimation from '../models/Estimation.model';
 import { AuthRequest, protect } from '../middlewares/auth.middleware';
 import { verifyToken } from '../utils/jwt';
 import {
+  ShareDocType,
   sanitizePublicBusiness,
-  sanitizePublicInvoice,
-  verifyCustomerInvoiceToken,
+  sanitizePublicDocument,
+  verifyDocumentShareToken,
 } from '../utils/shareToken';
 
 const router = Router();
@@ -25,6 +26,56 @@ function extractStaffUser(req: Request): { userId: string; businessId: string; r
   } catch {
     return null;
   }
+}
+
+async function resolvePublicDocumentResponse(
+  req: Request,
+  res: Response,
+  docType: ShareDocType,
+  doc: any,
+  responseKey: string
+): Promise<void> {
+  const requestedCopy =
+    typeof req.query?.copy === 'string' && req.query.copy.trim()
+      ? req.query.copy.trim()
+      : 'Original Copy';
+
+  const tokenParam = req.query?.token;
+  const isCustomerTokenValid = verifyDocumentShareToken(
+    tokenParam,
+    docType,
+    String(doc._id),
+    String(doc.businessId),
+    requestedCopy
+  );
+
+  const staffUser = !isCustomerTokenValid ? extractStaffUser(req) : null;
+  const isAuthorizedStaff =
+    Boolean(staffUser) && String(staffUser!.businessId) === String(doc.businessId);
+
+  if (!isCustomerTokenValid && !isAuthorizedStaff) {
+    res.status(401).json({
+      message: `Unauthorized: Valid customer ${docType} link token or staff authentication required`,
+    });
+    return;
+  }
+
+  let business = null;
+  if (doc.businessId) {
+    business = await Business.findById(doc.businessId).catch(() => null);
+  }
+
+  if (isCustomerTokenValid && !isAuthorizedStaff) {
+    res.json({
+      [responseKey]: sanitizePublicDocument(doc),
+      business: sanitizePublicBusiness(business),
+      accessMode: 'customer',
+      copyType: requestedCopy,
+    });
+    return;
+  }
+
+  res.json({ [responseKey]: doc, business, accessMode: 'staff' });
 }
 
 router.get('/invoice/:id', async (req, res) => {
@@ -45,39 +96,7 @@ router.get('/invoice/:id', async (req, res) => {
       return;
     }
 
-    const tokenParam = req.query?.token;
-    const isCustomerTokenValid = verifyCustomerInvoiceToken(
-      tokenParam,
-      String(invoice._id),
-      String(invoice.businessId)
-    );
-
-    const staffUser = !isCustomerTokenValid ? extractStaffUser(req) : null;
-    const isAuthorizedStaff =
-      Boolean(staffUser) && String(staffUser!.businessId) === String(invoice.businessId);
-
-    if (!isCustomerTokenValid && !isAuthorizedStaff) {
-      res.status(401).json({
-        message: 'Unauthorized: Valid customer invoice link token or staff authentication required',
-      });
-      return;
-    }
-
-    let business = null;
-    if (invoice.businessId) {
-      business = await Business.findById(invoice.businessId).catch(() => null);
-    }
-
-    if (isCustomerTokenValid && !isAuthorizedStaff) {
-      res.json({
-        invoice: sanitizePublicInvoice(invoice),
-        business: sanitizePublicBusiness(business),
-        accessMode: 'customer',
-      });
-      return;
-    }
-
-    res.json({ invoice, business, accessMode: 'staff' });
+    await resolvePublicDocumentResponse(req, res, 'invoice', invoice, 'invoice');
   } catch (e: any) {
     console.error('PUBLIC INVOICE ERR:', e);
     if (e.name === 'CastError') {
@@ -88,7 +107,7 @@ router.get('/invoice/:id', async (req, res) => {
   }
 });
 
-router.get('/quotation/:id', protect, async (req: AuthRequest, res) => {
+router.get('/quotation/:id', async (req, res) => {
   try {
     const { id } = req.params;
     if (!id || id === 'undefined') {
@@ -96,7 +115,7 @@ router.get('/quotation/:id', protect, async (req: AuthRequest, res) => {
       return;
     }
 
-    const quotation = await Quotation.findOne({ _id: id, businessId: req.user!.businessId })
+    const quotation = await Quotation.findById(id)
       .populate('customerId', 'name mobile email gstin billingAddress')
       .populate('lineItems.productId', 'name printName description')
       .populate('createdBy', 'name');
@@ -106,12 +125,7 @@ router.get('/quotation/:id', protect, async (req: AuthRequest, res) => {
       return;
     }
 
-    let business = null;
-    if (quotation.businessId) {
-      business = await Business.findById(quotation.businessId).catch(() => null);
-    }
-
-    res.json({ quotation, business });
+    await resolvePublicDocumentResponse(req, res, 'quotation', quotation, 'quotation');
   } catch (e: any) {
     console.error('PUBLIC QUOTATION ERR:', e);
     if (e.name === 'CastError') {
@@ -184,7 +198,7 @@ router.get('/purchases/:id', protect, async (req: AuthRequest, res) => {
   }
 });
 
-router.get('/estimation/:id', protect, async (req: AuthRequest, res) => {
+router.get('/estimation/:id', async (req, res) => {
   try {
     const { id } = req.params;
     if (!id || id === 'undefined') {
@@ -192,7 +206,7 @@ router.get('/estimation/:id', protect, async (req: AuthRequest, res) => {
       return;
     }
 
-    const estimation = await Estimation.findOne({ _id: id, businessId: req.user!.businessId })
+    const estimation = await Estimation.findById(id)
       .populate('customerId', 'name mobile email gstin billingAddress')
       .populate('createdBy', 'name');
 
@@ -201,12 +215,7 @@ router.get('/estimation/:id', protect, async (req: AuthRequest, res) => {
       return;
     }
 
-    let business = null;
-    if (estimation.businessId) {
-      business = await Business.findById(estimation.businessId).catch(() => null);
-    }
-
-    res.json({ estimation, business });
+    await resolvePublicDocumentResponse(req, res, 'estimation', estimation, 'estimation');
   } catch (e: any) {
     console.error('PUBLIC ESTIMATION ERR:', e);
     if (e.name === 'CastError') {

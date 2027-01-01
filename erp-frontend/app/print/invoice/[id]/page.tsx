@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 import PrintColorSelect from '../../../../components/shared/PrintColorSelect';
 import { PRINT_COLOR_STORAGE_KEY } from '../../../../lib/printThemes';
 import InvoiceA4Document, { getPrintedInvoiceItemName } from '../../../../components/sales/InvoiceA4Document';
-import { generateInvoicePdfFromElement } from '../../../../lib/invoicePdf';
+import { generateOfficialInvoicePdf } from '../../../../lib/invoicePdf';
 
 // Helper to convert number to words
 function numberToWords(num: number): string {
@@ -135,11 +135,14 @@ export default function PrintableInvoicePage() {
 
   
   const handleDownloadPdfOnly = async () => {
-    const element = document.getElementById('invoice-print-area');
-    if (!element || !invoice) return;
+    if (!invoice || !business) return;
     setDownloadingPdf(true);
     try {
-      const pdf = await generateInvoicePdfFromElement(element, invoice.invoiceNumber || 'Invoice');
+      const pdf = await generateOfficialInvoicePdf(invoice, business, {
+        copyType: isCustomerView ? 'Original Copy' : copyType,
+        showDescription: isCustomerView ? Boolean(invoice.printDescription) : showDescription,
+        printColor: isCustomerView ? (business.printColorTheme || 'classic-navy') : printColor,
+      });
       pdf.download();
       toast.success(`Downloaded ${pdf.filename}`);
     } catch (e) {
@@ -152,10 +155,13 @@ export default function PrintableInvoicePage() {
 
   const handleSharePdf = async () => {
     try {
-      const element = document.getElementById('invoice-print-area');
-      if (!element) return;
+      if (!invoice || !business) return;
 
-      const pdf = await generateInvoicePdfFromElement(element, invoice.invoiceNumber || 'Invoice');
+      const pdf = await generateOfficialInvoicePdf(invoice, business, {
+        copyType: isCustomerView ? 'Original Copy' : copyType,
+        showDescription: isCustomerView ? Boolean(invoice.printDescription) : showDescription,
+        printColor: isCustomerView ? (business.printColorTheme || 'classic-navy') : printColor,
+      });
       if (navigator.canShare && navigator.canShare({ files: [pdf.file] })) {
         await navigator.share({
           title: `Invoice ${invoice.invoiceNumber}`,

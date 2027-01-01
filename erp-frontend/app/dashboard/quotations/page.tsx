@@ -7,6 +7,7 @@ import { quotationsApi } from '../../../lib/erp-api';
 import { Plus, Filter, Search, FileText, TrendingUp, Loader2, CheckCircle, Clock, AlertCircle, XCircle, Printer, MessageCircle, Mail, Edit3, ArrowRightLeft, BarChart3, ExternalLink } from 'lucide-react';
 import toast from 'react-hot-toast';
 import LostQuotationModal from '../../../components/quotations/LostQuotationModal';
+import WhatsAppShareModal from '../../../components/sales/WhatsAppShareModal';
 
 interface Quotation {
   _id: string;
@@ -41,6 +42,7 @@ export default function QuotationsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [summary, setSummary] = useState<any>({});
   const [lostModalTarget, setLostModalTarget] = useState<Quotation | null>(null);
+  const [whatsappQuotationTarget, setWhatsappQuotationTarget] = useState<Quotation | null>(null);
 
   const fetchData = async () => {
     setLoading(true);
@@ -77,15 +79,7 @@ export default function QuotationsPage() {
   };
 
   const handleWhatsApp = (inv: Quotation) => {
-    const docName = (inv as any).invoiceNumber ? 'invoice ' + (inv as any).invoiceNumber : (inv.quotationNumber ? 'quotation ' + inv.quotationNumber : 'document');
-    const targetPath = (inv as any).invoiceNumber ? '/print/invoice/' : '/print/quotation/';
-    const text = `Hello ${inv.customerSnapshot?.name || 'Customer'},
-
-Your ${docName} for ₹${(inv.grandTotal || 0).toFixed(2)} is ready.
-
-Thank you for your business!`;
-    const phone = (inv.customerSnapshot as any)?.mobile ? (inv.customerSnapshot as any).mobile.replace(/\D/g,'') : '';
-    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank');
+    setWhatsappQuotationTarget(inv);
   };
 
   const filteredQuotations = quotations.filter(inv => {
@@ -278,6 +272,12 @@ Thank you for your business!`;
           onSuccess={fetchData}
         />
       )}
+
+      <WhatsAppShareModal
+        docType="quotation"
+        documentSummary={whatsappQuotationTarget}
+        onClose={() => setWhatsappQuotationTarget(null)}
+      />
     </div>
   );
 }

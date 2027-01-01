@@ -4,6 +4,7 @@ import Estimation from '../models/Estimation.model';
 import Business from '../models/Business.model';
 import Quotation from '../models/Quotation.model';
 import { generateSequenceNumber } from '../utils/sequenceGenerator';
+import { buildDocumentShareTokens, generateDocumentShareToken } from '../utils/shareToken';
 import {
   calculateCurtainRow,
   calculateCurtainSummary,
@@ -165,7 +166,12 @@ export const getEstimations = async (req: AuthRequest, res: Response): Promise<v
       .limit(Math.min(200, Math.max(1, parseInt(limit) || 50)))
       .lean();
 
-    res.json({ estimations });
+    const estimationsWithTokens = estimations.map((est: any) => ({
+      ...est,
+      shareToken: generateDocumentShareToken('estimation', String(est._id), String(est.businessId), 'Original Copy'),
+    }));
+
+    res.json({ estimations: estimationsWithTokens });
   } catch (e: any) {
     res.status(500).json({ message: e.message });
   }
@@ -183,7 +189,16 @@ export const getEstimation = async (req: AuthRequest, res: Response): Promise<vo
       res.status(404).json({ message: 'Estimate not found' });
       return;
     }
-    res.json({ estimation });
+    const estObj = estimation.toObject();
+    const idStr = String(estimation._id);
+    const bizStr = String(estimation.businessId);
+    res.json({
+      estimation: {
+        ...estObj,
+        shareToken: generateDocumentShareToken('estimation', idStr, bizStr, 'Original Copy'),
+        shareTokens: buildDocumentShareTokens('estimation', idStr, bizStr),
+      },
+    });
   } catch (e: any) {
     res.status(500).json({ message: e.message });
   }
@@ -224,7 +239,16 @@ export const createEstimation = async (req: AuthRequest, res: Response): Promise
       createdBy: req.user!.userId,
     });
 
-    res.status(201).json({ estimation });
+    const estObj = estimation.toObject();
+    const idStr = String(estimation._id);
+    const bizStr = String(estimation.businessId);
+    res.status(201).json({
+      estimation: {
+        ...estObj,
+        shareToken: generateDocumentShareToken('estimation', idStr, bizStr, 'Original Copy'),
+        shareTokens: buildDocumentShareTokens('estimation', idStr, bizStr),
+      },
+    });
   } catch (e: any) {
     res.status(500).json({ message: e.message });
   }
@@ -279,7 +303,20 @@ export const updateEstimation = async (req: AuthRequest, res: Response): Promise
       { new: true }
     );
 
-    res.json({ estimation });
+    if (!estimation) {
+      res.status(404).json({ message: 'Estimate not found' });
+      return;
+    }
+    const estObj = estimation.toObject();
+    const idStr = String(estimation._id);
+    const bizStr = String(estimation.businessId);
+    res.json({
+      estimation: {
+        ...estObj,
+        shareToken: generateDocumentShareToken('estimation', idStr, bizStr, 'Original Copy'),
+        shareTokens: buildDocumentShareTokens('estimation', idStr, bizStr),
+      },
+    });
   } catch (e: any) {
     res.status(500).json({ message: e.message });
   }

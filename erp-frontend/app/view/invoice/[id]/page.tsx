@@ -5,15 +5,17 @@ import { useParams, useSearchParams } from 'next/navigation';
 import { Download, Loader2, Printer, ShieldAlert } from 'lucide-react';
 import toast from 'react-hot-toast';
 import InvoiceA4Document from '../../../../components/sales/InvoiceA4Document';
-import { generateInvoicePdfFromElement } from '../../../../lib/invoicePdf';
+import { generateOfficialInvoicePdf } from '../../../../lib/invoicePdf';
 
 export default function CustomerInvoiceViewPage() {
   const { id } = useParams();
   const searchParams = useSearchParams();
   const shareToken = searchParams.get('token') || '';
+  const copyParam = searchParams.get('copy') || 'Original Copy';
 
   const [invoice, setInvoice] = useState<any>(null);
   const [business, setBusiness] = useState<any>(null);
+  const [resolvedCopyType, setResolvedCopyType] = useState<string>('Original Copy');
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -31,7 +33,9 @@ export default function CustomerInvoiceViewPage() {
         const baseUrl = isDev
           ? `/backend-api/public/invoice/${id}`
           : `https://bizerp-api.vercel.app/api/v1/public/invoice/${id}`;
-        const fetchUrl = `${baseUrl}?token=${encodeURIComponent(shareToken.trim())}`;
+        const fetchUrl = `${baseUrl}?token=${encodeURIComponent(shareToken.trim())}&copy=${encodeURIComponent(
+          copyParam
+        )}`;
 
         const res = await fetch(fetchUrl);
         if (!res.ok) {
@@ -47,6 +51,7 @@ export default function CustomerInvoiceViewPage() {
         const data = await res.json();
         setInvoice(data.invoice);
         setBusiness(data.business);
+        setResolvedCopyType(data.copyType || 'Original Copy');
       } catch (e: any) {
         setErrorMsg(e?.message || 'Unable to verify invoice link.');
       } finally {
@@ -55,14 +60,17 @@ export default function CustomerInvoiceViewPage() {
     };
 
     fetchCustomerInvoice();
-  }, [id, shareToken]);
+  }, [id, shareToken, copyParam]);
 
   const handleDownloadPdf = async () => {
-    const element = document.getElementById('invoice-print-area');
-    if (!element || !invoice) return;
+    if (!invoice || !business) return;
     setDownloadingPdf(true);
     try {
-      const pdf = await generateInvoicePdfFromElement(element, invoice.invoiceNumber || 'Invoice');
+      const pdf = await generateOfficialInvoicePdf(invoice, business, {
+        copyType: resolvedCopyType,
+        showDescription: Boolean(invoice.printDescription),
+        printColor: business.printColorTheme || 'classic-navy',
+      });
       pdf.download();
       toast.success(`Downloaded ${pdf.filename}`);
     } catch (e) {
@@ -142,7 +150,7 @@ export default function CustomerInvoiceViewPage() {
           id="invoice-print-area"
           invoice={invoice}
           business={business}
-          copyType="Original Copy"
+          copyType={resolvedCopyType}
           showDescription={Boolean(invoice.printDescription)}
           printColor={business.printColorTheme || 'classic-navy'}
         />

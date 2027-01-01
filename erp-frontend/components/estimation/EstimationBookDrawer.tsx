@@ -38,9 +38,10 @@ import MattressEstimateSection, { MattressSettings } from './MattressEstimateSec
 import MosquitoNetEstimateSection, { MosquitoSettings } from './MosquitoNetEstimateSection';
 import {
   exportEstimationPDF,
-  buildEstimationWhatsAppUrl,
+  EstimationPdfPayload,
   EstimationSectionFilter,
 } from '../../lib/estimationPdf';
+import WhatsAppShareModal from '../sales/WhatsAppShareModal';
 import { setCachedBusinessProfile } from '../../lib/report-export';
 import { customersApi, productsApi, businessApi, estimationsApi } from '../../lib/erp-api';
 import { getCustomerProductPrice, resolveCustomerPricingProfile } from '../../lib/partyUtils';
@@ -201,6 +202,10 @@ export default function EstimationBookDrawer() {
   const [notes, setNotes] = useState('');
   const [convertedQuotationId, setConvertedQuotationId] = useState<string | null>(null);
   const [convertedQuotationNumber, setConvertedQuotationNumber] = useState<string>('');
+  const [whatsappShareTarget, setWhatsappShareTarget] = useState<{
+    doc: any;
+    payload: EstimationPdfPayload;
+  } | null>(null);
 
   const [activeSection, setActiveSection] = useState<ActiveSection>('all');
   const [curtainSettings, setCurtainSettings] = useState<CurtainSettings>(DEFAULT_CURTAIN_SETTINGS);
@@ -1158,88 +1163,89 @@ export default function EstimationBookDrawer() {
     }
   };
 
+  const buildEstimationPdfPayloadObj = (): EstimationPdfPayload => ({
+    businessName: business?.businessName || business?.name || 'BizERP',
+    businessPhone: business?.mobile || business?.phone,
+    businessAddress: [
+      business?.address?.street,
+      business?.address?.city,
+      business?.address?.state,
+      business?.address?.pinCode,
+    ]
+      .filter(Boolean)
+      .join(', '),
+    businessGstin: business?.gstin,
+    businessPan: business?.pan,
+    businessLogo: business?.logo,
+    estimateNumber: estimateNumber || 'DRAFT',
+    estimateDate,
+    validUntil,
+    status: estimateId ? 'Saved' : 'Draft',
+    customerName: customerName || 'Walk-in Customer',
+    customerPhone,
+    customerAddress,
+    customerGstin,
+    curtainRows: computedCurtains,
+    curtainSettings,
+    curtainSummary,
+    romanRows: computedRoman,
+    romanSettings,
+    romanSummary,
+    blindsRows: computedBlinds,
+    blindsSettings,
+    blindsSummary,
+    mattressRows: computedMattress,
+    mattressSettings,
+    mattressSummary,
+    mosquitoRows: computedMosquito,
+    mosquitoSettings,
+    mosquitoSummary,
+    curtainTotal,
+    romanTotal,
+    blindsTotal,
+    mattressTotal,
+    mosquitoTotal,
+    grandTotal,
+    sectionFilter: activeSection,
+    notes,
+  });
+
   const handleDownloadPdf = async () => {
-    await exportEstimationPDF({
-      businessName: business?.businessName || business?.name || 'BizERP',
-      businessPhone: business?.mobile || business?.phone,
-      businessAddress: [
-        business?.address?.street,
-        business?.address?.city,
-        business?.address?.state,
-        business?.address?.pinCode,
-      ]
-        .filter(Boolean)
-        .join(', '),
-      businessGstin: business?.gstin,
-      businessPan: business?.pan,
-      businessLogo: business?.logo,
-      estimateNumber: estimateNumber || 'DRAFT',
-      estimateDate,
-      validUntil,
-      status: estimateId ? 'Saved' : 'Draft',
-      customerName: customerName || 'Walk-in Customer',
-      customerPhone,
-      customerAddress,
-      customerGstin,
-      curtainRows: computedCurtains,
-      curtainSettings,
-      curtainSummary,
-      romanRows: computedRoman,
-      romanSettings,
-      romanSummary,
-      blindsRows: computedBlinds,
-      blindsSettings,
-      blindsSummary,
-      mattressRows: computedMattress,
-      mattressSettings,
-      mattressSummary,
-      mosquitoRows: computedMosquito,
-      mosquitoSettings,
-      mosquitoSummary,
-      curtainTotal,
-      romanTotal,
-      blindsTotal,
-      mattressTotal,
-      mosquitoTotal,
-      grandTotal,
-      sectionFilter: activeSection,
-      notes,
-    });
+    await exportEstimationPDF(buildEstimationPdfPayloadObj());
     toast.success('Estimate PDF downloaded');
   };
 
-  const handleWhatsAppShare = () => {
-    const url = buildEstimationWhatsAppUrl({
-      businessName: business?.businessName || business?.name || 'BizERP',
+  const handleWhatsAppShare = async () => {
+    if (!hasAnyRows) {
+      toast.error('Please add at least one measurement row');
+      return;
+    }
+
+    let docRecord: any = {
+      _id: estimateId,
       estimateNumber: estimateNumber || 'DRAFT',
-      estimateDate,
-      validUntil,
-      customerName: customerName || 'Customer',
-      customerPhone,
-      curtainRows: computedCurtains,
-      curtainSettings,
-      curtainSummary,
-      romanRows: computedRoman,
-      romanSettings,
-      romanSummary,
-      blindsRows: computedBlinds,
-      blindsSettings,
-      blindsSummary,
-      mattressRows: computedMattress,
-      mattressSettings,
-      mattressSummary,
-      mosquitoRows: computedMosquito,
-      mosquitoSettings,
-      mosquitoSummary,
-      curtainTotal,
-      romanTotal,
-      blindsTotal,
-      mattressTotal,
-      mosquitoTotal,
-      grandTotal,
-      sectionFilter: activeSection,
-    });
-    window.open(url, '_blank');
+      customerSnapshot: { name: customerName || 'Walk-in Customer', mobile: customerPhone },
+    };
+
+    if (!estimateId) {
+      const saved = await handleSaveEstimate(true);
+      if (saved?._id) {
+        docRecord = saved;
+      }
+    } else {
+      const saved = await handleSaveEstimate(true);
+      if (saved?._id) {
+        docRecord = saved;
+      }
+    }
+
+    const payload = {
+      ...buildEstimationPdfPayloadObj(),
+      estimateNumber: docRecord.estimateNumber || estimateNumber || 'DRAFT',
+      status: docRecord._id ? 'Saved' : 'Draft',
+    };
+
+    setWhatsappShareTarget({ doc: docRecord, payload });
   };
 
   const handleConvertToQuotation = async () => {
@@ -2012,6 +2018,15 @@ export default function EstimationBookDrawer() {
             setShowQuickAddCustomer(false);
             setCustomerToEdit(null);
           }}
+        />
+      )}
+
+      {whatsappShareTarget && (
+        <WhatsAppShareModal
+          docType="estimation"
+          documentSummary={whatsappShareTarget.doc}
+          estimationPayload={whatsappShareTarget.payload}
+          onClose={() => setWhatsappShareTarget(null)}
         />
       )}
     </div>

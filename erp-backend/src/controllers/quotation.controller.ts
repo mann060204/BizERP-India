@@ -16,6 +16,10 @@ import {
   runWithTransactionFallback,
 } from '../utils/inventorySafety';
 import {
+  buildDocumentShareTokens,
+  generateDocumentShareToken,
+} from '../utils/shareToken';
+import {
   computeConversionMetrics,
   isConvertedStatus,
   isLostStatus,
@@ -93,8 +97,12 @@ export const getQuotations = async (req: Request, res: Response) => {
     if (req.query.customerId) {
       query.customerId = req.query.customerId;
     }
-    const quotations = await Quotation.find(query).sort({ quotationDate: -1, createdAt: -1 }).populate('customerId', 'name').lean();
-    res.json({ quotations });
+    const quotations = await Quotation.find(query).sort({ quotationDate: -1, createdAt: -1 }).populate('customerId', 'name mobile').lean();
+    const withTokens = quotations.map((q: any) => ({
+      ...q,
+      shareToken: generateDocumentShareToken('quotation', String(q._id), String(q.businessId), 'Original Copy'),
+    }));
+    res.json({ quotations: withTokens });
   } catch (error: any) {
     res.status(500).json({ message: error.message });
   }
@@ -104,7 +112,16 @@ export const getQuotation = async (req: Request, res: Response) => {
   try {
     const quotation = await Quotation.findOne({ _id: req.params.id, businessId: (req as any).user.businessId });
     if (!quotation) return res.status(404).json({ message: 'Quotation not found' });
-    res.json({ quotation });
+    const qObj = quotation.toObject();
+    const idStr = String(quotation._id);
+    const bizStr = String(quotation.businessId);
+    res.json({
+      quotation: {
+        ...qObj,
+        shareToken: generateDocumentShareToken('quotation', idStr, bizStr, 'Original Copy'),
+        shareTokens: buildDocumentShareTokens('quotation', idStr, bizStr),
+      },
+    });
   } catch (error: any) {
     res.status(500).json({ message: error.message });
   }
