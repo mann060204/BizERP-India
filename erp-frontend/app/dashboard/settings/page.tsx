@@ -27,6 +27,7 @@ import {
   Printer,
   Landmark,
   MapPin,
+  MessageCircle,
   CreditCard,
   Plus,
   Hash,
@@ -40,6 +41,9 @@ import DocumentSequencesTab from './components/DocumentSequencesTab';
 import { applyTheme, getStoredTheme, type Theme } from '../../../components/ThemeProvider';
 import { CardGridSkeleton, ProfileHeaderSkeleton } from '../../../components/ui/Skeleton';
 import { PRINT_BILL_THEMES, PRINT_COLOR_STORAGE_KEY } from '../../../lib/printThemes';
+import RubberStamp from '../../../components/shared/RubberStamp';
+import { STAMP_COLOR_OPTIONS, STAMP_STYLE_OPTIONS } from '../../../lib/rubberStamp';
+import { WHATSAPP_PLACEHOLDERS } from '../../../lib/whatsappTemplates';
 import {
   applyDateFormat,
   getStoredDateFormat,
@@ -270,6 +274,17 @@ export default function SettingsPage() {
         termsAndConditions: form.termsAndConditions,
         invoiceTemplate: form.invoiceTemplate || 'A4',
         printColorTheme: form.printColorTheme || 'classic-navy',
+        stampStyle: form.stampStyle || 'none',
+        stampColor: form.stampColor || 'navy',
+        whatsappMessages: {
+          mode: form.whatsappMessages?.mode === 'replace' ? 'replace' : 'append',
+          commonMessage: form.whatsappMessages?.commonMessage || '',
+          invoice: form.whatsappMessages?.invoice || '',
+          quotation: form.whatsappMessages?.quotation || '',
+          estimation: form.whatsappMessages?.estimation || '',
+          ledger: form.whatsappMessages?.ledger || '',
+          salesReturn: form.whatsappMessages?.salesReturn || '',
+        },
         invoicePrefix: form.invoicePrefix || 'INV',
         nonGstInvoicePrefix: form.nonGstInvoicePrefix || 'NON-GST',
         quotationPrefix: form.quotationPrefix || 'QTN',
@@ -802,6 +817,87 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
+                <div className="pt-2 border-t border-slate-100 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <label className={LABEL_CLS}>Authorised Signatory Rubber Stamp / Seal</label>
+                      <p className="text-[11px] text-slate-500">
+                        Printed &amp; embedded above &ldquo;Authorised Signatory&rdquo; on Sales Invoices and Quotations (A4 &amp; PDFs).
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] font-bold uppercase text-slate-500 mr-1">Ink:</span>
+                      {STAMP_COLOR_OPTIONS.map((sc) => {
+                        const activeColor = (form.stampColor || 'navy') === sc.key;
+                        return (
+                          <button
+                            key={sc.key}
+                            type="button"
+                            onClick={() => setForm({ ...form, stampColor: sc.key })}
+                            title={sc.label}
+                            className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1.5 transition ${
+                              activeColor
+                                ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary/20'
+                                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span
+                              className="w-2.5 h-2.5 rounded-full border border-black/15"
+                              style={{
+                                background:
+                                  sc.hex ||
+                                  'linear-gradient(135deg, #1e3a8a 0%, #78350f 50%, #065f46 100%)',
+                              }}
+                            />
+                            {sc.label.replace(' Ink', '')}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                    {STAMP_STYLE_OPTIONS.map((st) => {
+                      const activeStamp = (form.stampStyle || 'none') === st.key;
+                      return (
+                        <button
+                          key={st.key}
+                          type="button"
+                          onClick={() => setForm({ ...form, stampStyle: st.key })}
+                          className={`p-2.5 rounded-xl border text-left transition flex flex-col items-center justify-between gap-2 ${
+                            activeStamp
+                              ? 'border-primary bg-primary/5 ring-2 ring-primary/15'
+                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="w-full h-20 rounded-lg border border-slate-200 bg-white flex items-center justify-center overflow-hidden">
+                            {st.key === 'none' ? (
+                              <span className="text-[10px] font-semibold text-slate-400">
+                                Plain Text Only
+                              </span>
+                            ) : (
+                              <RubberStamp
+                                business={form}
+                                stampStyle={st.key}
+                                stampColor={form.stampColor || 'navy'}
+                                printColor={form.printColorTheme || 'classic-navy'}
+                              />
+                            )}
+                          </div>
+                          <div className="w-full text-center">
+                            <div className="text-[11px] font-bold text-slate-900 leading-tight">
+                              {st.label}
+                            </div>
+                            <div className="text-[10px] text-slate-500 leading-tight mt-0.5 line-clamp-2">
+                              {st.desc}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <label className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
                   <div>
                     <span className="text-xs font-bold text-slate-800 block">
@@ -1154,6 +1250,194 @@ export default function SettingsPage() {
                     {form.pan && (
                       <div className="text-[9.5px] font-bold text-slate-700">PAN: {form.pan}</div>
                     )}
+                  </div>
+                </div>
+              </section>
+
+              {/* Card 6: Custom WhatsApp Messages */}
+              <section className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                      <MessageCircle className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-slate-900 text-sm">Custom WhatsApp Messages</h3>
+                      <p className="text-[11px] text-slate-500">
+                        Sent automatically when sharing Invoices, Quotations, Estimates, Ledgers &amp; Returns
+                      </p>
+                    </div>
+                  </div>
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm({
+                          ...form,
+                          whatsappMessages: { ...(form.whatsappMessages || {}), mode: 'append' },
+                        })
+                      }
+                      className={`px-2.5 py-1 rounded-md transition ${
+                        (form.whatsappMessages?.mode || 'append') === 'append'
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Add With Bill Summary
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm({
+                          ...form,
+                          whatsappMessages: { ...(form.whatsappMessages || {}), mode: 'replace' },
+                        })
+                      }
+                      className={`px-2.5 py-1 rounded-md transition ${
+                        form.whatsappMessages?.mode === 'replace'
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Replace Full Message
+                    </button>
+                  </div>
+                </div>
+
+                {/* Clickable Placeholder Chips */}
+                <div className="flex flex-wrap items-center gap-1.5 bg-slate-50 border border-slate-200/80 rounded-xl p-2.5">
+                  <span className="text-[10px] font-bold uppercase text-slate-500 mr-1">
+                    Click to copy tag:
+                  </span>
+                  {WHATSAPP_PLACEHOLDERS.map((tag) => (
+                    <button
+                      key={tag.key}
+                      type="button"
+                      title={tag.label}
+                      onClick={() => {
+                        if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                          navigator.clipboard.writeText(tag.key);
+                          toast.success(`Copied ${tag.key} (${tag.label})`);
+                        }
+                      }}
+                      className="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-emerald-400 hover:text-emerald-700 text-[10.5px] font-mono font-semibold text-slate-700 transition cursor-pointer"
+                    >
+                      {tag.key}
+                    </button>
+                  ))}
+                </div>
+
+                <div>
+                  <label className={LABEL_CLS}>
+                    Common Message for All Customers (Invoice, Quotation, Estimate, Ledger, Returns)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={form.whatsappMessages?.commonMessage || ''}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        whatsappMessages: {
+                          ...(form.whatsappMessages || {}),
+                          commonMessage: e.target.value,
+                        },
+                      })
+                    }
+                    className={`${INPUT_CLS} text-xs leading-relaxed`}
+                    placeholder="e.g. Thank you for choosing {businessName}! For support call {phone}. Kindly pay via UPI: {upiId}"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className={LABEL_CLS}>Sales Invoice Message (Optional)</label>
+                    <textarea
+                      rows={2}
+                      value={form.whatsappMessages?.invoice || ''}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          whatsappMessages: {
+                            ...(form.whatsappMessages || {}),
+                            invoice: e.target.value,
+                          },
+                        })
+                      }
+                      className={`${INPUT_CLS} text-xs`}
+                      placeholder="Custom note or full template for Invoices..."
+                    />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLS}>Quotation Message (Optional)</label>
+                    <textarea
+                      rows={2}
+                      value={form.whatsappMessages?.quotation || ''}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          whatsappMessages: {
+                            ...(form.whatsappMessages || {}),
+                            quotation: e.target.value,
+                          },
+                        })
+                      }
+                      className={`${INPUT_CLS} text-xs`}
+                      placeholder="e.g. Quote valid for 15 days. Confirm early for timely dispatch."
+                    />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLS}>Estimation Book Message (Optional)</label>
+                    <textarea
+                      rows={2}
+                      value={form.whatsappMessages?.estimation || ''}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          whatsappMessages: {
+                            ...(form.whatsappMessages || {}),
+                            estimation: e.target.value,
+                          },
+                        })
+                      }
+                      className={`${INPUT_CLS} text-xs`}
+                      placeholder="Custom note when sending Measurement Estimates..."
+                    />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLS}>Customer Ledger / Payment Message (Optional)</label>
+                    <textarea
+                      rows={2}
+                      value={form.whatsappMessages?.ledger || ''}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          whatsappMessages: {
+                            ...(form.whatsappMessages || {}),
+                            ledger: e.target.value,
+                          },
+                        })
+                      }
+                      className={`${INPUT_CLS} text-xs`}
+                      placeholder="e.g. Kindly review your ledger balance ({balance}) & settle at the earliest."
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className={LABEL_CLS}>Credit Note / Sales Return Message (Optional)</label>
+                    <textarea
+                      rows={2}
+                      value={form.whatsappMessages?.salesReturn || ''}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          whatsappMessages: {
+                            ...(form.whatsappMessages || {}),
+                            salesReturn: e.target.value,
+                          },
+                        })
+                      }
+                      className={`${INPUT_CLS} text-xs`}
+                      placeholder="Custom note when sending Credit Notes / Sales Returns..."
+                    />
                   </div>
                 </div>
               </section>

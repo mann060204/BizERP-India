@@ -30,6 +30,9 @@ export const updateBusinessProfile = async (req: AuthRequest, res: Response): Pr
     if (body.termsAndConditions !== undefined) updateData.termsAndConditions = body.termsAndConditions;
     if (body.invoiceTemplate !== undefined) updateData.invoiceTemplate = body.invoiceTemplate;
     if (body.printColorTheme !== undefined) updateData.printColorTheme = body.printColorTheme;
+    if (body.stampStyle !== undefined) updateData.stampStyle = body.stampStyle;
+    if (body.stampColor !== undefined) updateData.stampColor = body.stampColor;
+    if (body.whatsappMessages !== undefined) updateData.whatsappMessages = body.whatsappMessages;
     if (body.isCompositionScheme !== undefined) updateData.isCompositionScheme = body.isCompositionScheme;
     if (body.businessType !== undefined) updateData.businessType = body.businessType;
     if (body.enableManufacturing !== undefined) updateData.enableManufacturing = body.enableManufacturing;

@@ -122,6 +122,7 @@ export function sanitizePublicBusiness(business: any): Record<string, any> | nul
     _id: business._id,
     businessName: business.businessName,
     name: business.name,
+    ownerName: business.ownerName,
     logo: business.logo,
     gstin: business.gstin,
     pan: business.pan,
@@ -133,6 +134,8 @@ export function sanitizePublicBusiness(business: any): Record<string, any> | nul
     termsAndConditions: business.termsAndConditions,
     invoiceTemplate: business.invoiceTemplate,
     printColorTheme: business.printColorTheme,
+    stampStyle: business.stampStyle,
+    stampColor: business.stampColor,
     isCompositionScheme: business.isCompositionScheme,
   };
 }

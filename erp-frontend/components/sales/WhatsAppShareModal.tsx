@@ -32,6 +32,7 @@ import {
   generateEstimationPdfDocument,
 } from '@/lib/estimationPdf';
 import { PRINT_BILL_THEMES, PRINT_COLOR_STORAGE_KEY } from '@/lib/printThemes';
+import { STAMP_STYLE_OPTIONS } from '@/lib/rubberStamp';
 
 export type WhatsAppShareDocType = 'invoice' | 'quotation' | 'estimation';
 
@@ -68,6 +69,7 @@ export default function WhatsAppShareModal({
   const [copyType, setCopyType] = useState<string>('Original Copy');
   const [showDescription, setShowDescription] = useState<boolean>(false);
   const [printColor, setPrintColor] = useState('classic-navy');
+  const [stampStyle, setStampStyle] = useState('none');
   const [pdfData, setPdfData] = useState<GeneratedInvoicePdf | null>(null);
   const [phoneInput, setPhoneInput] = useState('');
   const [message, setMessage] = useState('');
@@ -147,6 +149,7 @@ export default function WhatsAppShareModal({
           'classic-navy';
 
         setPrintColor(resolvedColor);
+        setStampStyle(biz?.stampStyle || 'none');
         setShowDescription(Boolean(docRes?.printDescription));
         setFullDoc(docRes);
         setFullBusiness(biz);
@@ -178,6 +181,7 @@ export default function WhatsAppShareModal({
         copyType,
         showDescription,
         printColor,
+        stampStyle,
       })
         .then((generated) => {
           if (cancelled) return;
@@ -205,6 +209,7 @@ export default function WhatsAppShareModal({
         copyType,
         showDescription,
         printColor,
+        stampStyle,
       })
         .then((generated) => {
           if (cancelled) return;
@@ -228,10 +233,11 @@ export default function WhatsAppShareModal({
         });
     } else if (docType === 'estimation' && estimationPayload) {
       const shareUrl = buildEstimationCustomerUrl(fullDoc, copyType, estimationPayload.sectionFilter);
-      const payloadWithCopy: EstimationPdfPayload & { shareUrl?: string; copyType?: string } = {
+      const payloadWithCopy: EstimationPdfPayload & { shareUrl?: string; copyType?: string; business?: any } = {
         ...estimationPayload,
         copyType,
         shareUrl,
+        business: fullBusiness,
       };
       setMessage(buildEstimationWhatsAppMessage(payloadWithCopy));
       generateEstimationPdfDocument(payloadWithCopy)
@@ -260,7 +266,7 @@ export default function WhatsAppShareModal({
     return () => {
       cancelled = true;
     };
-  }, [docType, fullDoc, fullBusiness, estimationPayload, copyType, showDescription, printColor, isOpen]);
+  }, [docType, fullDoc, fullBusiness, estimationPayload, copyType, showDescription, printColor, stampStyle, isOpen]);
 
   if (!isOpen) return null;
 
@@ -407,15 +413,32 @@ export default function WhatsAppShareModal({
             </div>
 
             {docType !== 'estimation' && (
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showDescription}
-                  onChange={(e) => setShowDescription(e.target.checked)}
-                  className="accent-emerald-600 rounded"
-                />
-                Include item descriptions in PDF
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={showDescription}
+                    onChange={(e) => setShowDescription(e.target.checked)}
+                    className="accent-emerald-600 rounded"
+                  />
+                  Include item descriptions
+                </label>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase text-slate-500">Stamp:</span>
+                  <select
+                    value={stampStyle}
+                    onChange={(e) => setStampStyle(e.target.value)}
+                    className="px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                  >
+                    {STAMP_STYLE_OPTIONS.map((st) => (
+                      <option key={st.key} value={st.key}>
+                        {st.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
             )}
           </div>
 

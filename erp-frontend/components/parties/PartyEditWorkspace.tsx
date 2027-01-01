@@ -16,6 +16,7 @@ import {
 } from '../../lib/erp-api';
 import { formatAccountingBalance } from '@/lib/utils';
 import { getBillHref } from '../../lib/report-utils';
+import { buildLedgerWhatsAppMessage, formatWaPhone } from '../../lib/whatsappTemplates';
 import {
   PartyEntityType,
   PartyFormState,
@@ -678,8 +679,12 @@ export default function PartyEditWorkspace({ entityType, partyId }: PartyEditWor
                     type="button"
                     onClick={() => {
                       if (form.mobile) {
-                        const cleanCode = (form.mobileCode || '+91').replace('+', '');
-                        window.open(`https://wa.me/${cleanCode}${form.mobile}`, '_blank');
+                        const waPhone = formatWaPhone(form.mobile, form.mobileCode);
+                        const msg = buildLedgerWhatsAppMessage({
+                          partyName: form.name || labelSingular,
+                          partyLabel: isSupplier ? 'Supplier' : 'Customer',
+                        });
+                        window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`, '_blank');
                       } else {
                         toast.error('Add mobile number first');
                       }

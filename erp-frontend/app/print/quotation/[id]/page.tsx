@@ -7,6 +7,7 @@ import PrintColorSelect from '../../../../components/shared/PrintColorSelect';
 import { PRINT_COLOR_STORAGE_KEY } from '../../../../lib/printThemes';
 import QuotationA4Document from '../../../../components/sales/QuotationA4Document';
 import { generateOfficialQuotationPdf, SHARE_COPY_TYPES } from '../../../../lib/invoicePdf';
+import { STAMP_STYLE_OPTIONS } from '../../../../lib/rubberStamp';
 
 export default function PrintableQuotationPage() {
   const { id } = useParams();
@@ -17,6 +18,7 @@ export default function PrintableQuotationPage() {
   const [copyType, setCopyType] = useState('Original Copy');
   const [showDescription, setShowDescription] = useState(false);
   const [printColor, setPrintColor] = useState<string>('classic-navy');
+  const [stampStyle, setStampStyle] = useState<string>('none');
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   useEffect(() => {
@@ -52,6 +54,7 @@ export default function PrintableQuotationPage() {
             (typeof window !== 'undefined' ? localStorage.getItem(PRINT_COLOR_STORAGE_KEY) : null) ||
             'classic-navy'
         );
+        setStampStyle(data.business?.stampStyle || 'none');
 
         setTimeout(() => window.print(), 800);
       } catch {
@@ -71,6 +74,7 @@ export default function PrintableQuotationPage() {
         copyType,
         showDescription,
         printColor,
+        stampStyle,
       });
       pdf.download();
       toast.success(`Downloaded ${pdf.filename}`);
@@ -124,6 +128,18 @@ export default function PrintableQuotationPage() {
             ))}
           </select>
           <PrintColorSelect value={printColor} onChange={setPrintColor} />
+          <select
+            value={stampStyle}
+            onChange={(e) => setStampStyle(e.target.value)}
+            className="text-xs bg-slate-700 border-none rounded px-2 py-1 text-white outline-none max-w-[140px]"
+            title="Rubber Stamp Style"
+          >
+            {STAMP_STYLE_OPTIONS.map((st) => (
+              <option key={st.key} value={st.key}>
+                {st.label}
+              </option>
+            ))}
+          </select>
           <label className="flex items-center gap-1.5 text-xs bg-slate-700 px-2.5 py-1 rounded cursor-pointer select-none">
             <input
               type="checkbox"
@@ -160,6 +176,7 @@ export default function PrintableQuotationPage() {
           copyType={copyType}
           showDescription={showDescription}
           printColor={printColor}
+          stampStyle={stampStyle}
         />
       </div>
     </>

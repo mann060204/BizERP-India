@@ -23,6 +23,7 @@ import {
   prepareThemeWatermarkPng,
   drawJsPdfWatermarkOnAllPages,
 } from './pdfWatermark';
+import { applyBusinessWhatsAppTemplate } from './whatsappTemplates';
 
 export type EstimationSectionFilter =
   | 'all'
@@ -1175,7 +1176,7 @@ export async function exportEstimationPDF(payload: EstimationPdfPayload): Promis
 }
 
 export function buildEstimationWhatsAppMessage(
-  payload: EstimationPdfPayload & { shareUrl?: string; copyType?: string }
+  payload: EstimationPdfPayload & { shareUrl?: string; copyType?: string; business?: any }
 ): string {
   const scope: EstimationSectionFilter = payload.sectionFilter || 'all';
   const romanRows = payload.romanRows || [];
@@ -1363,11 +1364,34 @@ export function buildEstimationWhatsAppMessage(
   if (payload.shareUrl) {
     lines.push('', 'View / Download Estimate PDF:', payload.shareUrl);
   }
-  return lines.join('\n');
+
+  const cachedBiz: any = payload.business || getCachedBusinessProfile() || {};
+  const bizName = payload.businessName || cachedBiz.businessName || cachedBiz.name || 'JAMCO HOME DECOR';
+  const bizPhone = payload.businessPhone || cachedBiz.mobile || cachedBiz.phone || '';
+  const totalStr = `₹${effectiveWaTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+
+  return applyBusinessWhatsAppTemplate({
+    docKey: 'estimation',
+    business: cachedBiz,
+    defaultMessage: lines.join('\n'),
+    vars: {
+      customerName: payload.customerName || 'Customer',
+      businessName: bizName,
+      docNo: payload.estimateNumber || 'Draft',
+      docType: 'Estimate',
+      date: payload.estimateDate || '',
+      amount: totalStr,
+      received: '₹0.00',
+      balance: totalStr,
+      upiId: cachedBiz.bankDetails?.upiId || '',
+      link: payload.shareUrl || '',
+      phone: bizPhone,
+    },
+  });
 }
 
 export function buildEstimationWhatsAppUrl(
-  payload: EstimationPdfPayload & { shareUrl?: string; copyType?: string }
+  payload: EstimationPdfPayload & { shareUrl?: string; copyType?: string; business?: any }
 ): string {
   const phone = (payload.customerPhone || '').replace(/\D/g, '');
   const text = encodeURIComponent(buildEstimationWhatsAppMessage(payload));

@@ -7,6 +7,7 @@ import PrintColorSelect from '../../../../components/shared/PrintColorSelect';
 import { PRINT_COLOR_STORAGE_KEY } from '../../../../lib/printThemes';
 import InvoiceA4Document, { getPrintedInvoiceItemName } from '../../../../components/sales/InvoiceA4Document';
 import { generateOfficialInvoicePdf } from '../../../../lib/invoicePdf';
+import { STAMP_STYLE_OPTIONS } from '../../../../lib/rubberStamp';
 
 // Helper to convert number to words
 function numberToWords(num: number): string {
@@ -55,6 +56,7 @@ export default function PrintableInvoicePage() {
   const [printFormat, setPrintFormat] = useState('');
   const [showDescription, setShowDescription] = useState(false);
   const [printColor, setPrintColor] = useState<string>('classic-navy');
+  const [stampStyle, setStampStyle] = useState<string>('none');
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [accessMode, setAccessMode] = useState<'customer' | 'staff'>('customer');
   const shareToken = searchParams.get('token') || '';
@@ -110,6 +112,7 @@ export default function PrintableInvoicePage() {
             (typeof window !== 'undefined' ? localStorage.getItem(PRINT_COLOR_STORAGE_KEY) : null) ||
             'classic-navy'
         );
+        setStampStyle(data.business?.stampStyle || 'none');
 
         // Auto print / share only in authenticated staff mode
         if (resolvedMode === 'staff') {
@@ -142,6 +145,7 @@ export default function PrintableInvoicePage() {
         copyType: isCustomerView ? 'Original Copy' : copyType,
         showDescription: isCustomerView ? Boolean(invoice.printDescription) : showDescription,
         printColor: isCustomerView ? (business.printColorTheme || 'classic-navy') : printColor,
+        stampStyle: isCustomerView ? (business.stampStyle || 'none') : stampStyle,
       });
       pdf.download();
       toast.success(`Downloaded ${pdf.filename}`);
@@ -161,6 +165,7 @@ export default function PrintableInvoicePage() {
         copyType: isCustomerView ? 'Original Copy' : copyType,
         showDescription: isCustomerView ? Boolean(invoice.printDescription) : showDescription,
         printColor: isCustomerView ? (business.printColorTheme || 'classic-navy') : printColor,
+        stampStyle: isCustomerView ? (business.stampStyle || 'none') : stampStyle,
       });
       if (navigator.canShare && navigator.canShare({ files: [pdf.file] })) {
         await navigator.share({
@@ -342,6 +347,18 @@ export default function PrintableInvoicePage() {
               <option value="POS">Thermal Receipt (POS)</option>
             </select>
             <PrintColorSelect value={printColor} onChange={setPrintColor} />
+            <select
+              value={stampStyle}
+              onChange={(e) => setStampStyle(e.target.value)}
+              className="text-xs bg-slate-700 border-none rounded px-2 py-1 text-white outline-none max-w-[140px]"
+              title="Rubber Stamp Style"
+            >
+              {STAMP_STYLE_OPTIONS.map((st) => (
+                <option key={st.key} value={st.key}>
+                  {st.label}
+                </option>
+              ))}
+            </select>
             <label className="flex items-center gap-1.5 text-xs bg-slate-700 px-2.5 py-1 rounded cursor-pointer select-none">
               <input type="checkbox" checked={showDescription} onChange={e => setShowDescription(e.target.checked)} className="accent-blue-500" />
               Print Description
@@ -359,6 +376,7 @@ export default function PrintableInvoicePage() {
           copyType={isCustomerView ? 'Original Copy' : copyType}
           showDescription={isCustomerView ? Boolean(invoice.printDescription) : showDescription}
           printColor={isCustomerView ? (business.printColorTheme || 'classic-navy') : printColor}
+          stampStyle={isCustomerView ? (business.stampStyle || 'none') : stampStyle}
         />
       </div>
     </>

@@ -4,6 +4,8 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { drawJsPdfWatermarkOnAllPages, prepareThemeWatermarkPng } from './pdfWatermark';
 import { getPrintBillTheme } from './printThemes';
+import { normalizeStampStyle, renderRubberStampPng } from './rubberStamp';
+import { applyBusinessWhatsAppTemplate } from './whatsappTemplates';
 
 export const SHARE_COPY_TYPES = [
   'Original Copy',
@@ -109,7 +111,29 @@ export function buildInvoiceWhatsAppMessage(
   }
 
   lines.push('', `Thank you for your business!${bizPhone ? `\nPh: ${bizPhone}` : ''}`);
-  return lines.join('\n');
+  const defaultMessage = lines.join('\n');
+  const fmtCurrency = (n: number) =>
+    `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  return applyBusinessWhatsAppTemplate({
+    docKey: 'invoice',
+    business,
+    defaultMessage,
+    vars: {
+      customerName: custName,
+      businessName: bizName,
+      docNo: invNo,
+      docType: 'Invoice',
+      date: invDate,
+      amount: fmtCurrency(grandTotal),
+      received: fmtCurrency(received),
+      balance: fmtCurrency(balance),
+      status: statusLabel,
+      upiId: upiId || '',
+      link: viewUrl || '',
+      phone: bizPhone,
+    },
+  });
 }
 
 export function buildQuotationWhatsAppMessage(
@@ -170,7 +194,28 @@ export function buildQuotationWhatsAppMessage(
   }
 
   lines.push('', `Thank you for your business!${bizPhone ? `\nPh: ${bizPhone}` : ''}`);
-  return lines.join('\n');
+  const defaultMessage = lines.join('\n');
+  const fmtCurrency = (n: number) =>
+    `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  return applyBusinessWhatsAppTemplate({
+    docKey: 'quotation',
+    business,
+    defaultMessage,
+    vars: {
+      customerName: custName,
+      businessName: bizName,
+      docNo: qNo,
+      docType: 'Quotation',
+      date: qDate,
+      amount: fmtCurrency(grandTotal),
+      received: '₹0.00',
+      balance: fmtCurrency(grandTotal),
+      upiId: business?.bankDetails?.upiId || '',
+      link: viewUrl || '',
+      phone: bizPhone,
+    },
+  });
 }
 
 export interface GeneratedInvoicePdf {
@@ -185,6 +230,8 @@ export interface InvoicePdfOptions {
   copyType?: string;
   showDescription?: boolean;
   printColor?: string;
+  stampStyle?: string;
+  stampColor?: string;
 }
 
 type RgbTuple = [number, number, number];
@@ -361,11 +408,23 @@ export async function generateOfficialDocumentPdf(
         )}`
       : undefined;
 
+  const effectivePrintColor = options.printColor || business?.printColorTheme || 'classic-navy';
+  const effectiveStampStyle = normalizeStampStyle(options.stampStyle ?? business?.stampStyle);
+  const effectiveStampColor = options.stampColor ?? business?.stampColor ?? 'navy';
+
   const [logoAsset, qrAsset, watermarkAsset] = await Promise.all([
     loadImageAsPng(business?.logo),
     loadImageAsPng(qrUrl),
     prepareThemeWatermarkPng(business?.logo),
   ]);
+
+  const stampAsset = await renderRubberStampPng({
+    business,
+    stampStyle: effectiveStampStyle,
+    stampColor: effectiveStampColor,
+    printColor: effectivePrintColor,
+    logoDataUrl: logoAsset?.dataUrl || null,
+  });
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -668,7 +727,7 @@ export async function generateOfficialDocumentPdf(
   const summaryHeaderH = 5.5;
   const summaryRowH = 4.6;
   const totalAmountBarH = 6.5;
-  const signatoryMinH = 16;
+  const signatoryMinH = stampAsset ? 23 : 16;
   const rightFooterTotalH =
     summaryHeaderH + summaryRows.length * summaryRowH + totalAmountBarH + signatoryMinH;
 
@@ -970,20 +1029,38 @@ export async function generateOfficialDocumentPdf(
   doc.text('Total Amount :', xFooterSplit + 2, sy + 4.4);
   doc.text(grandTotal.toFixed(2), xEnd - 2, sy + 4.4, { align: 'right' });
 
-  // Authorised Signatory
+  // Authorised Signatory + Optional Rubber Stamp
   const sigTopY = sy + totalAmountBarH;
   const sigMidX = xFooterSplit + rightFooterW / 2;
+  const forLineY = sigTopY + 4;
+  const authLabelY = yBottom - 2.2;
+
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.2);
   doc.setTextColor(...headingRgb);
-  doc.text(`FOR, ${bizName}`, sigMidX, Math.min(yBottom - 10, sigTopY + 5), {
+  doc.text(`FOR, ${bizName}`, sigMidX, Math.min(authLabelY - (stampAsset ? 19 : 6), forLineY), {
     align: 'center',
     maxWidth: rightFooterW - 4,
   });
+
+  if (stampAsset) {
+    const availH = Math.max(12, authLabelY - forLineY - 3.5);
+    const maxW = stampAsset.aspectRatio > 1.2 ? Math.min(34, rightFooterW - 10) : Math.min(20, availH);
+    const drawH = Math.min(availH, maxW / stampAsset.aspectRatio);
+    const drawW = drawH * stampAsset.aspectRatio;
+    const stampX = sigMidX - drawW / 2;
+    const stampY = forLineY + 1 + Math.max(0, (availH - drawH) / 2);
+    try {
+      doc.addImage(stampAsset.dataUrl, 'PNG', stampX, stampY, drawW, drawH, 'inv_stamp', 'FAST');
+    } catch {
+      // ignore invalid stamp image
+    }
+  }
+
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7);
   doc.setTextColor(107, 114, 128);
-  doc.text('Authorised Signatory', sigMidX, yBottom - 2.5, { align: 'center' });
+  doc.text('Authorised Signatory', sigMidX, authLabelY, { align: 'center' });
 
   // Redraw crisp outer frame on top of fills so edges stay solid
   drawOuterFrame();

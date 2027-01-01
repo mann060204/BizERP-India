@@ -5,6 +5,7 @@ import Topbar from '../../../../components/layout/Topbar';
 import { salesReturnApi } from '../../../../lib/erp-api';
 import { Plus, Filter, Search, FileText, TrendingUp, Loader2, CheckCircle, Clock, AlertCircle, XCircle, Printer, MessageCircle, Mail, Edit3, RotateCcw } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { buildSalesReturnWhatsAppMessage, formatWaPhone } from '../../../../lib/whatsappTemplates';
 
 interface salesReturn { _id: string; salesReturnNumber: string; salesReturnDate: string; customerSnapshot: { name: string; mobile?: string }; grandTotal: number; amountReceived: number; balance: number; status: string; paymentMode: string; }
 
@@ -46,8 +47,14 @@ export default function SalesPage() {
   };
 
   const handleWhatsApp = (inv: salesReturn) => {
-    const text = `Hello ${inv.customerSnapshot?.name || 'Customer'},\n\nYour salesReturn ${inv.salesReturnNumber} for ₹${(inv.grandTotal || 0).toFixed(2)} is ready.`;
-    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+    const text = buildSalesReturnWhatsAppMessage(inv);
+    const phone = formatWaPhone(inv.customerSnapshot?.mobile);
+    window.open(
+      phone
+        ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}`
+        : `https://wa.me/?text=${encodeURIComponent(text)}`,
+      '_blank'
+    );
   };
 
   const filteredsalesReturns = salesReturns.filter(inv => {

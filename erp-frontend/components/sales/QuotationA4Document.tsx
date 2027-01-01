@@ -2,6 +2,7 @@
 
 import React, { forwardRef } from 'react';
 import PdfWatermark from '../shared/PdfWatermark';
+import RubberStamp from '../shared/RubberStamp';
 import { getPrintBillRootStyle } from '../../lib/printThemes';
 import { getPrintedInvoiceItemName, numberToWords } from './InvoiceA4Document';
 
@@ -12,6 +13,8 @@ interface QuotationA4DocumentProps {
   copyType?: string;
   showDescription?: boolean;
   printColor?: string;
+  stampStyle?: string;
+  stampColor?: string;
 }
 
 const QuotationA4Document = forwardRef<HTMLDivElement, QuotationA4DocumentProps>(
@@ -23,6 +26,8 @@ const QuotationA4Document = forwardRef<HTMLDivElement, QuotationA4DocumentProps>
       copyType = 'Original Copy',
       showDescription = false,
       printColor = 'classic-navy',
+      stampStyle,
+      stampColor,
     },
     ref
   ) {
@@ -320,7 +325,13 @@ const QuotationA4Document = forwardRef<HTMLDivElement, QuotationA4DocumentProps>
                 <p className="font-bold text-[10px] text-blue-900 uppercase">
                   For, {business.businessName || business.name}
                 </p>
-                <p className="text-[10px] mt-10 text-gray-500">Authorised Signatory</p>
+                <RubberStamp
+                  business={business}
+                  stampStyle={stampStyle}
+                  stampColor={stampColor}
+                  printColor={printColor}
+                />
+                <p className="text-[10px] text-gray-500">Authorised Signatory</p>
               </div>
             </div>
           </div>

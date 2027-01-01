@@ -42,6 +42,17 @@ export interface IBusiness extends Document {
   termsAndConditions?: string;
   invoiceTemplate: 'A4' | 'POS';
   printColorTheme?: string;
+  stampStyle?: 'none' | 'round-all' | 'round-logo' | 'round-business' | 'rect-owner';
+  stampColor?: string;
+  whatsappMessages?: {
+    mode?: 'append' | 'replace';
+    commonMessage?: string;
+    invoice?: string;
+    quotation?: string;
+    estimation?: string;
+    ledger?: string;
+    salesReturn?: string;
+  };
   isCompositionScheme: boolean;
   productGroups: string[];
   productBrands: string[];
@@ -164,6 +175,21 @@ const BusinessSchema = new Schema<IBusiness>(
     termsAndConditions: { type: String, default: '' },
     invoiceTemplate: { type: String, enum: ['A4', 'POS'], default: 'A4' },
     printColorTheme: { type: String, default: 'classic-navy' },
+    stampStyle: {
+      type: String,
+      enum: ['none', 'round-all', 'round-logo', 'round-business', 'rect-owner'],
+      default: 'none',
+    },
+    stampColor: { type: String, default: 'navy' },
+    whatsappMessages: {
+      mode: { type: String, enum: ['append', 'replace'], default: 'append' },
+      commonMessage: { type: String, default: '' },
+      invoice: { type: String, default: '' },
+      quotation: { type: String, default: '' },
+      estimation: { type: String, default: '' },
+      ledger: { type: String, default: '' },
+      salesReturn: { type: String, default: '' },
+    },
     isCompositionScheme: { type: Boolean, default: false },
     productGroups: {
       type: [String],

@@ -15,6 +15,7 @@ import {
 } from '../../lib/erp-api';
 import { formatAccountingBalance } from '@/lib/utils';
 import { getBillHref } from '../../lib/report-utils';
+import { buildLedgerWhatsAppMessage, formatWaPhone } from '../../lib/whatsappTemplates';
 import {
   PartyFormState,
   INDIAN_GST_STATES,
@@ -57,6 +58,7 @@ import {
   Info,
   Loader2,
   MapPin,
+  MessageCircle,
   Phone,
   Plus,
   Printer,
@@ -1816,6 +1818,28 @@ export default function CustomerManagementWorkspace({
                         className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0E3D8C] hover:bg-[#0A2F6E] text-white text-xs font-semibold rounded-lg transition"
                       >
                         <Plus className="w-3.5 h-3.5" /> Add Adjustment
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const rawPhone = displayWhatsapp.trim() || form.mobile;
+                          const waPhone = formatWaPhone(rawPhone, form.mobileCode);
+                          const msg = buildLedgerWhatsAppMessage({
+                            partyName: form.name || 'Customer',
+                            partyLabel: 'Customer',
+                            totalBilled: totalSales,
+                            totalSettled: totalReceived,
+                            balanceText: balanceDisplay.text,
+                            balanceAmount: outstandingAmount,
+                          });
+                          const waUrl = waPhone
+                            ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`
+                            : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+                          window.open(waUrl, '_blank');
+                        }}
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold rounded-lg transition"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" /> WhatsApp Ledger
                       </button>
                       <button
                         type="button"
