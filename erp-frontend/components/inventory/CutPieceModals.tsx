@@ -18,6 +18,7 @@ import {
   CutPieceUnitSettings,
   ShadeDefinition,
   getGroupConvertedChips,
+  normalizeCutPieceCategory,
   resolveShade,
 } from './cutPieceConfig';
 
@@ -34,6 +35,7 @@ interface AddCutPieceModalProps {
   unitSettings: CutPieceUnitSettings;
   onAddCustomShade: (shade: ShadeDefinition) => Promise<void>;
   prefill?: any;
+  editingItem?: any;
 }
 
 export function AddCutPieceModal({
@@ -46,6 +48,7 @@ export function AddCutPieceModal({
   unitSettings,
   onAddCustomShade,
   prefill,
+  editingItem,
 }: AddCutPieceModalProps) {
   const [saving, setSaving] = useState(false);
   const [entryMode, setEntryMode] = useState<'batch' | 'manual'>('batch');
@@ -98,24 +101,51 @@ export function AddCutPieceModal({
 
   useEffect(() => {
     if (!open) return;
-    setRecordType('Available');
-    setReason('Side Cutting');
-    if (prefill) {
+    const source = editingItem || prefill;
+    if (source) {
+      const normalizedCat = normalizeCutPieceCategory(source.category, source.unit);
+      const isSideCut = Array.isArray(source.badges) && source.badges.includes('SIDE CUT');
+      const remQty = Number(source.remainingLength ?? source.initialLength ?? source.qty ?? 0);
       setEntryMode('manual');
       setDeductMainStock(false);
-      setCategory(prefill.category || 'Sofa / Curtain Cloth');
-      setProductId(prefill.productId ? String(prefill.productId) : '');
-      setItemName(prefill.fabricName || prefill.itemName || '');
-      setSupplierName(prefill.supplierName || prefill.supplier || '');
-      setDesignNo(prefill.designNo || '');
-      setBatchNo(prefill.originalBatchNo || prefill.batchNo || '');
-      setClothType(prefill.clothType || '');
-      setRack(prefill.storageLocation || prefill.rack || 'Rack A-1');
-      const sh = prefill.shadeCode || 'SH-01';
+      setRecordType(source.status === 'Dead Wastage' ? 'Dead Wastage' : 'Available');
+      setReason(source.reason || 'Side Cutting');
+      setCategory(normalizedCat);
+      setProductId(source.productId ? String(source.productId) : '');
+      setItemName(source.fabricName || source.itemName || '');
+      setSupplierName(source.supplierName || source.supplier || '');
+      setDesignNo(source.designNo || '');
+      setBatchNo(source.originalBatchNo || source.batchNo || '');
+      setClothType(source.clothType || '');
+      setRack(source.storageLocation || source.rack || 'Rack A-1');
+      const sh = source.shadeCode || 'SH-01';
       setShadeCode(sh);
       setShadeGroup(resolveShade(sh, shadeCard).group || 'neutral');
-      if (prefill.purchaseRate) setRate(String(prefill.purchaseRate));
+      setRate(String(source.purchaseRate ?? 450));
+
+      // Prefill dimensions & qty cleanly
+      setCutType(isSideCut ? 'SIDE CUT' : 'LENGTH CUT');
+      const mtrVal = Number(source.dims?.mtr ?? (remQty > 0 ? remQty : 1.0));
+      setLengthMtr(String(mtrVal));
+      if (source.dims?.wIn) setRemW(String(source.dims.wIn));
+      if (source.dims?.hIn) setRemH(String(source.dims.hIn));
+      if (source.dims?.ft) setRemBarFt(String(source.dims.ft));
+      else if (remQty > 0) setRemBarFt(String(remQty));
+      if (normalizedCat === 'Cushion / Pillow & Covers' && remQty > 0) {
+        setCushPcs(String(Math.round(remQty)));
+      }
+      if (normalizedCat === 'Rugs / Carpets / Grass') {
+        if (source.dims?.wIn) setRemW(String(Number(source.dims.wIn) / 12));
+        if (source.dims?.hIn) setRemL(String(Number(source.dims.hIn) / 12));
+      }
+      if (normalizedCat === 'Foam Sheet') {
+        if (source.dims?.wIn) setRemL(String(source.dims.wIn));
+        if (source.dims?.hIn) setRemW(String(source.dims.hIn));
+        if (source.purchaseRate) setSheetRate(String(Math.round(Number(source.purchaseRate) * 30)));
+      }
     } else {
+      setRecordType('Available');
+      setReason('Side Cutting');
       setEntryMode('batch');
       setDeductMainStock(false);
       setCategory('Sofa / Curtain Cloth');
@@ -128,9 +158,13 @@ export function AddCutPieceModal({
       setRack('Rack A-1');
       setShadeCode('SH-01');
       setShadeGroup('neutral');
+      setCutType('LENGTH CUT');
+      setOrigW('54');
+      setRemW('18');
+      setLengthMtr('5.00');
       setRate('450');
     }
-  }, [open, prefill, shadeCard]);
+  }, [open, prefill, editingItem, shadeCard]);
 
   const selectedProduct = useMemo(
     () => products.find((p) => String(p._id) === String(productId)) || null,
@@ -148,6 +182,7 @@ export function AddCutPieceModal({
     setProductId(pid);
     const p = products.find((x) => String(x._id) === pid);
     if (!p) return;
+    setCategory(normalizeCutPieceCategory(p.category || p.productType, p.unit));
     setItemName(p.name || '');
     if (p.supplierMillName) setSupplierName(p.supplierMillName);
     if (p.designNo) setDesignNo(p.designNo);
@@ -184,17 +219,18 @@ export function AddCutPieceModal({
     let badges: string[] = [];
     let dims: any = {};
 
-    if (category === 'Sofa / Curtain Cloth') {
+    const safeCat = normalizeCutPieceCategory(category);
+    if (safeCat === 'Sofa / Curtain Cloth') {
       const oW = parseFloat(origW) || 54;
       const rW = parseFloat(remW) || 0;
       const len = parseFloat(lengthMtr) || 0;
-      qty = oW > 0 ? (rW / oW) * len : len;
+      qty = cutType === 'SIDE CUT' ? (oW > 0 ? (rW / oW) * len : len) : len;
       unit = 'Mtr';
       value = qty * effectiveRate;
-      sizeDisplay = `${rW}" × ${len.toFixed(2)} Mtr`;
+      sizeDisplay = cutType === 'SIDE CUT' ? `${rW}" × ${len.toFixed(2)} Mtr` : `${len.toFixed(2)} Mtr (${oW}" Roll)`;
       badges = [cutType];
       dims = { mtr: len };
-    } else if (category === 'Roller / Zebra Blinds') {
+    } else if (safeCat === 'Roller / Zebra Blinds') {
       const w = parseFloat(remW) || 0;
       const h = parseFloat(remH) || 0;
       qty = (w * h) / 144;
@@ -203,7 +239,7 @@ export function AddCutPieceModal({
       sizeDisplay = `${w}" × ${h}"`;
       badges = [blindType, canRotate];
       dims = { wIn: w, hIn: h };
-    } else if (category === 'Curtain Track / Channel') {
+    } else if (safeCat === 'Curtain Track / Channel') {
       const len = parseFloat(remBarFt) || 0;
       qty = len;
       unit = 'R.Ft';
@@ -211,7 +247,7 @@ export function AddCutPieceModal({
       sizeDisplay = `${len.toFixed(2)} R.Ft`;
       badges = [trackType];
       dims = { ft: len };
-    } else if (category === 'Rugs / Carpets / Grass') {
+    } else if (safeCat === 'Rugs / Carpets / Grass') {
       const w = parseFloat(remW) || 0;
       const l = parseFloat(remL) || 0;
       qty = w * l;
@@ -220,7 +256,7 @@ export function AddCutPieceModal({
       sizeDisplay = `${(w * 12).toFixed(0)}" × ${(l * 12).toFixed(0)}" (${w}×${l} Ft)`;
       badges = [rugType, binding];
       dims = { wIn: w * 12, hIn: l * 12 };
-    } else if (category === 'Curtain Lace / Jhalar') {
+    } else if (safeCat === 'Curtain Lace / Jhalar') {
       const w = parseFloat(laceW) || 0;
       const len = parseFloat(lengthMtr) || 0;
       qty = len;
@@ -229,7 +265,7 @@ export function AddCutPieceModal({
       sizeDisplay = `${len.toFixed(2)} Mtr (${w}" W)`;
       badges = [laceType];
       dims = { mtr: len };
-    } else if (category === 'Foam Sheet') {
+    } else if (safeCat === 'Foam Sheet') {
       const l = parseFloat(remL) || 72;
       const w = parseFloat(remW) || 6;
       const t = parseFloat(thickIn) || 4;
@@ -241,7 +277,7 @@ export function AddCutPieceModal({
       sizeDisplay = `${l}" × ${w}" × ${t}"`;
       badges = [density, `${t}" THICK`];
       dims = { wIn: l, hIn: w };
-    } else if (category === 'Mosquito Net') {
+    } else if (safeCat === 'Mosquito Net') {
       const w = parseFloat(remW) || 0;
       const h = parseFloat(remH) || 0;
       qty = (w * h) / 144;
@@ -250,7 +286,7 @@ export function AddCutPieceModal({
       sizeDisplay = `${w}" × ${h}"`;
       badges = [meshType];
       dims = { wIn: w, hIn: h };
-    } else if (category === 'Cushion / Pillow & Covers') {
+    } else if (safeCat === 'Cushion / Pillow & Covers') {
       const pcs = parseFloat(cushPcs) || 0;
       qty = pcs;
       unit = 'Pcs';
@@ -368,7 +404,9 @@ export function AddCutPieceModal({
               <Plus className="w-5 h-5 text-white" />
             </div>
             <div>
-              <h2 className="text-sm sm:text-base font-extrabold">Record Wastage / Add Cut-Piece</h2>
+              <h2 className="text-sm sm:text-base font-extrabold">
+                {editingItem ? `Edit Cut-Piece (${editingItem.cutPieceCode})` : 'Record Wastage / Add Cut-Piece'}
+              </h2>
               <p className="text-[11px] text-indigo-200">
                 All 8 categories • Supplier Name • Compact 3-Part Shade Card • Live Group Units
               </p>
@@ -385,6 +423,7 @@ export function AddCutPieceModal({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto flex-1">
           {/* Entry Mode & Record Type */}
+          {!editingItem && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
             <div>
               <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1.5">Entry Mode</label>
@@ -451,9 +490,10 @@ export function AddCutPieceModal({
               </div>
             </div>
           </div>
+          )}
 
-          {/* Optional Link to Existing ERP Product & Batch (when From Batch Issue OR linking manually) */}
-          {entryMode === 'batch' && (
+          {/* Optional Link to Existing ERP Product & Batch (when From Batch Issue) */}
+          {!editingItem && entryMode === 'batch' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-indigo-50/40 border border-indigo-200/70">
               <div>
                 <label className="block text-[11px] font-bold text-indigo-900 mb-1">
@@ -531,10 +571,9 @@ export function AddCutPieceModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Supplier Name *</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Supplier Name</label>
               <input
                 list="cp-supplier-datalist"
-                required
                 value={supplierName}
                 onChange={(e) => setSupplierName(e.target.value)}
                 placeholder="Select or type supplier..."
@@ -1208,7 +1247,7 @@ export function AddCutPieceModal({
                 className="px-5 py-2 rounded-xl bg-[#5b46f6] hover:bg-[#4a36e0] text-white text-xs font-bold shadow-md cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
               >
                 {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Save to Inventory
+                {editingItem ? 'Update Cut-Piece' : 'Save to Inventory'}
               </button>
             </div>
           </div>

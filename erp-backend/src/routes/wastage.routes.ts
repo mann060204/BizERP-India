@@ -7,6 +7,7 @@ import {
   deleteWastageEntry,
   listCutPieces,
   createCutPiece,
+  updateCutPiece,
   topUpCutPiece,
   moveCutPieceToDead,
   consumeCutPiece,
@@ -27,6 +28,7 @@ router.route('/cut-pieces')
   .get(listCutPieces)
   .post(createCutPiece);
 
+router.put('/cut-pieces/:id', updateCutPiece);
 router.post('/cut-pieces/:id/topup', topUpCutPiece);
 router.post('/cut-pieces/:id/dead', moveCutPieceToDead);
 router.post('/cut-pieces/:id/consume', consumeCutPiece);

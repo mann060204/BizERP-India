@@ -447,6 +447,7 @@ export const wastageApi = {
   updateSettings: (data: any) => api.put('/wastage/settings', data).then(res => res.data),
   listCutPieces: (params?: any) => api.get('/wastage/cut-pieces', { params }).then(res => res.data),
   createCutPiece: (data: any) => api.post('/wastage/cut-pieces', data).then(res => res.data),
+  updateCutPiece: (id: string, data: any) => api.put(`/wastage/cut-pieces/${id}`, data).then(res => res.data),
   topUpCutPiece: (id: string, data: { addQty: number; notes?: string }) =>
     api.post(`/wastage/cut-pieces/${id}/topup`, data).then(res => res.data),
   moveCutPieceToDead: (id: string, data?: { notes?: string }) =>

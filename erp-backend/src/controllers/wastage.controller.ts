@@ -1098,6 +1098,82 @@ export const topUpCutPiece = async (req: AuthRequest, res: Response): Promise<vo
 };
 
 /**
+ * PUT /api/v1/wastage/cut-pieces/:id
+ * Updates cut-piece attributes, dimensions, qty, rate, shade, supplier, rack, or status.
+ */
+export const updateCutPiece = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const businessId = req.user!.businessId;
+    const cp = await CutPieceInventory.findOne({ _id: req.params.id, businessId });
+    if (!cp) {
+      res.status(404).json({ message: 'Cut-piece stock record not found' });
+      return;
+    }
+
+    const {
+      category,
+      itemName,
+      supplierName,
+      designNo,
+      batchNo,
+      shadeCode,
+      shadeName,
+      shadeHex,
+      clothType,
+      rack,
+      reason,
+      sizeDisplay,
+      dims,
+      qty,
+      unit,
+      rate,
+      value,
+      status,
+      badges,
+    } = req.body;
+
+    if (category !== undefined) cp.category = String(category).trim();
+    if (itemName !== undefined && String(itemName).trim()) cp.fabricName = String(itemName).trim();
+    if (supplierName !== undefined) cp.supplierName = String(supplierName).trim();
+    if (designNo !== undefined) cp.designNo = String(designNo).trim();
+    if (batchNo !== undefined) cp.originalBatchNo = String(batchNo).trim() || '-';
+    if (shadeCode !== undefined) cp.shadeCode = String(shadeCode).trim();
+    if (shadeName !== undefined) cp.shadeName = String(shadeName).trim();
+    if (shadeHex !== undefined) cp.shadeHex = String(shadeHex).trim();
+    if (clothType !== undefined) cp.clothType = String(clothType).trim();
+    if (rack !== undefined) cp.storageLocation = String(rack).trim() || 'Cut-Piece Rack';
+    if (reason !== undefined) cp.reason = String(reason).trim();
+    if (sizeDisplay !== undefined) cp.sizeDisplay = String(sizeDisplay).trim();
+    if (dims !== undefined) cp.dims = dims;
+    if (unit !== undefined) cp.unit = String(unit).trim() || cp.unit;
+    if (Array.isArray(badges)) cp.badges = badges;
+
+    const numericQty = qty !== undefined ? round3(Number(qty || 0)) : cp.remainingLength;
+    const numericRate = rate !== undefined ? round2(Math.max(0, Number(rate || 0))) : cp.purchaseRate;
+    if (qty !== undefined) {
+      if (!numericQty || numericQty <= 0) {
+        res.status(400).json({ message: 'Valid positive quantity is required' });
+        return;
+      }
+      cp.remainingLength = numericQty;
+      if (cp.initialLength < numericQty) cp.initialLength = numericQty;
+    }
+    cp.purchaseRate = numericRate;
+    cp.stockValue = value !== undefined ? round2(Number(value || 0)) : round2(cp.remainingLength * numericRate);
+    if (status === 'Dead Wastage') {
+      cp.status = 'Dead Wastage';
+    } else if (cp.status === 'Consumed' && cp.remainingLength > 0.001) {
+      cp.status = 'Available';
+    }
+
+    await cp.save();
+    res.json({ success: true, message: `Updated ${cp.cutPieceCode}`, cutPiece: cp });
+  } catch (e: any) {
+    res.status(400).json({ message: e.message || 'Failed to update cut-piece' });
+  }
+};
+
+/**
  * POST /api/v1/wastage/cut-pieces/:id/dead
  * Moves an Available/Partial cut-piece into Dead Wastage Log.
  */

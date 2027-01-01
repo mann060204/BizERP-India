@@ -11,6 +11,31 @@ export const CUT_PIECE_CATEGORIES = [
 
 export type CutPieceCategory = (typeof CUT_PIECE_CATEGORIES)[number];
 
+/**
+ * Maps arbitrary ERP product category names (e.g. "CURTAIN MATIRIAL", "CURTAIN CLOTH",
+ * "FABRICS", "BLINDS", "CHANNEL") onto one of the 8 Cut-Piece calculator categories so
+ * the dimension/quantity fields always render reliably.
+ */
+export function normalizeCutPieceCategory(rawCategory?: string, unit?: string): CutPieceCategory {
+  const c = String(rawCategory || '').trim();
+  if ((CUT_PIECE_CATEGORIES as readonly string[]).includes(c)) {
+    return c as CutPieceCategory;
+  }
+  const low = c.toLowerCase();
+  const uLow = String(unit || '').toLowerCase();
+  if (/blind|zebra|roller/.test(low)) return 'Roller / Zebra Blinds';
+  if (/track|channel|rod/.test(low)) return 'Curtain Track / Channel';
+  if (/rug|carpet|grass|runner/.test(low)) return 'Rugs / Carpets / Grass';
+  if (/lace|jhalar|tassel|tape/.test(low)) return 'Curtain Lace / Jhalar';
+  if (/foam/.test(low)) return 'Foam Sheet';
+  if (/net|mesh|mosquito/.test(low)) return 'Mosquito Net';
+  if (/cushion|pillow|bolster|filler/.test(low)) return 'Cushion / Pillow & Covers';
+  if (uLow.includes('sq') || uLow.includes('ft2')) return 'Roller / Zebra Blinds';
+  if (uLow.includes('r.ft') || uLow === 'feet' || uLow === 'ft') return 'Curtain Track / Channel';
+  if (uLow === 'pcs' || uLow === 'pieces' || uLow === 'nos') return 'Cushion / Pillow & Covers';
+  return 'Sofa / Curtain Cloth';
+}
+
 export interface ShadeDefinition {
   code: string;
   name: string;

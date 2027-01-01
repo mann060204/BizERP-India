@@ -91,6 +91,7 @@ export default function FabricWastageReportPage() {
   // New Cut-Piece Prototype Modals
   const [showAddCpModal, setShowAddCpModal] = useState(false);
   const [cpPrefill, setCpPrefill] = useState<any>(null);
+  const [editingCp, setEditingCp] = useState<any>(null);
   const [quickAddCp, setQuickAddCp] = useState<any>(null);
   const [rowActionState, setRowActionState] = useState<{ item: any | null; mode: 'use' | 'partial' | null }>({
     item: null,
@@ -498,9 +499,14 @@ export default function FabricWastageReportPage() {
   // ==========================================================================
   // HANDLERS FOR CUT-PIECE ACTIONS & SETTINGS
   // ==========================================================================
-  const handleCreateCutPiece = async (payload: any) => {
-    const res = await wastageApi.createCutPiece(payload);
-    toast.success(res.message || 'Cut-piece saved to inventory');
+  const handleSaveCutPiece = async (payload: any) => {
+    if (editingCp) {
+      const res = await wastageApi.updateCutPiece(editingCp._id, payload);
+      toast.success(res.message || `Updated ${editingCp.cutPieceCode}`);
+    } else {
+      const res = await wastageApi.createCutPiece(payload);
+      toast.success(res.message || 'Cut-piece saved to inventory');
+    }
     await Promise.all([loadReport(), loadProductsAndSuppliers()]);
   };
 
@@ -920,6 +926,7 @@ export default function FabricWastageReportPage() {
             <button
               type="button"
               onClick={() => {
+                setEditingCp(null);
                 setCpPrefill(null);
                 setShowAddCpModal(true);
               }}
@@ -1328,6 +1335,18 @@ export default function FabricWastageReportPage() {
                                   </button>
                                   <button
                                     type="button"
+                                    onClick={() => {
+                                      setCpPrefill(null);
+                                      setEditingCp(item);
+                                      setShowAddCpModal(true);
+                                    }}
+                                    title="Edit Cut-Piece Details & Qty"
+                                    className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 cursor-pointer transition"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
                                     onClick={() => setPrintTagItem(item)}
                                     title='Print 4"x2" Rack Sticker'
                                     className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer transition"
@@ -1617,14 +1636,16 @@ export default function FabricWastageReportPage() {
         onClose={() => {
           setShowAddCpModal(false);
           setCpPrefill(null);
+          setEditingCp(null);
         }}
-        onSave={handleCreateCutPiece}
+        onSave={handleSaveCutPiece}
         products={products}
         suppliers={suppliersList}
         shadeCard={shadeCard}
         unitSettings={unitSettings}
         onAddCustomShade={handleAddCustomShade}
         prefill={cpPrefill}
+        editingItem={editingCp}
       />
 
       <QuickAddCutPieceModal
@@ -1632,6 +1653,7 @@ export default function FabricWastageReportPage() {
         onClose={() => setQuickAddCp(null)}
         onTopUp={handleTopUpCutPiece}
         onDuplicateNewCut={(cp) => {
+          setEditingCp(null);
           setCpPrefill(cp);
           setShowAddCpModal(true);
         }}
