@@ -14,9 +14,17 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
+  CLOTH_DIM_UNITS,
+  CLOTH_RATE_UNITS,
   CUT_PIECE_CATEGORIES,
+  ClothDimUnit,
+  ClothRateUnit,
   CutPieceUnitSettings,
   ShadeDefinition,
+  clothDimToInches,
+  clothDimToMeters,
+  formatClothUnitNumber,
+  formatInchShort,
   getGroupConvertedChips,
   normalizeCutPieceCategory,
   resolveShade,
@@ -76,11 +84,15 @@ export function AddCutPieceModal({
 
   // Dynamic dimension fields across 8 categories
   const [origW, setOrigW] = useState('54');
+  const [origWUnit, setOrigWUnit] = useState<ClothDimUnit>('Inch');
   const [remW, setRemW] = useState('18');
+  const [remWUnit, setRemWUnit] = useState<ClothDimUnit>('Inch');
   const [remH, setRemH] = useState('36');
   const [remL, setRemL] = useState('5.00');
   const [lengthMtr, setLengthMtr] = useState('5.00');
+  const [lengthUnit, setLengthUnit] = useState<ClothDimUnit>('Mtr');
   const [cutType, setCutType] = useState('SIDE CUT');
+  const [rateUnit, setRateUnit] = useState<ClothRateUnit>('/Mtr');
   const [blindType, setBlindType] = useState('ZEBRA');
   const [canRotate, setCanRotate] = useState('NO ROTATE');
   const [trackType, setTrackType] = useState('M-TRACK');
@@ -126,8 +138,14 @@ export function AddCutPieceModal({
       // Prefill dimensions & qty cleanly
       setCutType(isSideCut ? 'SIDE CUT' : 'LENGTH CUT');
       const mtrVal = Number(source.dims?.mtr ?? (remQty > 0 ? remQty : 1.0));
-      setLengthMtr(String(mtrVal));
-      if (source.dims?.wIn) setRemW(String(source.dims.wIn));
+      setOrigW(String(source.dims?.origW ?? 54));
+      setOrigWUnit((source.dims?.origWUnit as ClothDimUnit) || 'Inch');
+      if (source.dims?.remW !== undefined) setRemW(String(source.dims.remW));
+      else if (source.dims?.wIn) setRemW(String(source.dims.wIn));
+      setRemWUnit((source.dims?.remWUnit as ClothDimUnit) || 'Inch');
+      setLengthMtr(String(source.dims?.remLen ?? mtrVal));
+      setLengthUnit((source.dims?.lengthUnit as ClothDimUnit) || 'Mtr');
+      setRateUnit((source.dims?.rateUnit as ClothRateUnit) || '/Mtr');
       if (source.dims?.hIn) setRemH(String(source.dims.hIn));
       if (source.dims?.ft) setRemBarFt(String(source.dims.ft));
       else if (remQty > 0) setRemBarFt(String(remQty));
@@ -160,9 +178,13 @@ export function AddCutPieceModal({
       setShadeGroup('neutral');
       setCutType('LENGTH CUT');
       setOrigW('54');
+      setOrigWUnit('Inch');
       setRemW('18');
+      setRemWUnit('Inch');
       setLengthMtr('5.00');
+      setLengthUnit('Mtr');
       setRate('450');
+      setRateUnit('/Mtr');
     }
   }, [open, prefill, editingItem, shadeCard]);
 
@@ -218,18 +240,91 @@ export function AddCutPieceModal({
     let sizeDisplay = '';
     let badges: string[] = [];
     let dims: any = {};
+    let clothConv: {
+      exactCutLabel: string;
+      inText: string;
+      ftText: string;
+      mtrText: string;
+      sqftText: string;
+      footerText: string;
+    } | null = null;
 
     const safeCat = normalizeCutPieceCategory(category);
     if (safeCat === 'Sofa / Curtain Cloth') {
-      const oW = parseFloat(origW) || 54;
-      const rW = parseFloat(remW) || 0;
-      const len = parseFloat(lengthMtr) || 0;
-      qty = cutType === 'SIDE CUT' ? (oW > 0 ? (rW / oW) * len : len) : len;
+      const oWVal = parseFloat(origW) || 54;
+      const rWVal = parseFloat(remW) || 0;
+      const lenVal = parseFloat(lengthMtr) || 0;
+
+      const oWMtr = clothDimToMeters(oWVal, origWUnit);
+      const rWMtr = clothDimToMeters(rWVal, remWUnit);
+      const lenMtrVal = clothDimToMeters(lenVal, lengthUnit);
+
+      const wIn = clothDimToInches(rWVal, remWUnit);
+      const lIn = clothDimToInches(lenVal, lengthUnit);
+      const wFt = wIn / 12;
+      const lFt = lIn / 12;
+      const sqft = (wIn * lIn) / 144;
+
+      qty =
+        cutType === 'SIDE CUT'
+          ? oWMtr > 0 && rWMtr > 0
+            ? (rWMtr / oWMtr) * lenMtrVal
+            : lenMtrVal
+          : lenMtrVal;
       unit = 'Mtr';
-      value = qty * effectiveRate;
-      sizeDisplay = cutType === 'SIDE CUT' ? `${rW}" × ${len.toFixed(2)} Mtr` : `${len.toFixed(2)} Mtr (${oW}" Roll)`;
-      badges = [cutType];
-      dims = { mtr: len };
+
+      if (rateUnit === '/Ft') {
+        effectiveRate = effectiveRate * 3.280839895;
+        value = qty * effectiveRate;
+      } else if (rateUnit === '/In') {
+        effectiveRate = effectiveRate * 39.37007874;
+        value = qty * effectiveRate;
+      } else if (rateUnit === '/Cm') {
+        effectiveRate = effectiveRate * 100;
+        value = qty * effectiveRate;
+      } else if (rateUnit === '/Sq.Ft') {
+        value = sqft * effectiveRate;
+        effectiveRate = qty > 0 ? value / qty : effectiveRate;
+      } else {
+        value = qty * effectiveRate;
+      }
+
+      const exactCutLabel =
+        rWVal > 0
+          ? `${formatClothUnitNumber(rWVal, remWUnit)} × ${formatClothUnitNumber(lenVal, lengthUnit)}`
+          : formatClothUnitNumber(lenVal, lengthUnit);
+
+      sizeDisplay =
+        cutType === 'SIDE CUT'
+          ? exactCutLabel
+          : rWVal > 0
+          ? exactCutLabel
+          : `${formatClothUnitNumber(lenVal, lengthUnit)} (${formatClothUnitNumber(oWVal, origWUnit)} Roll)`;
+
+      badges = oWVal > 0
+        ? [cutType, `ORIG ${formatClothUnitNumber(oWVal, origWUnit)}`]
+        : [cutType];
+      dims = {
+        mtr: Math.round(qty * 1000) / 1000,
+        wIn: Math.round(wIn * 100) / 100,
+        hIn: Math.round(lIn * 100) / 100,
+        origW: oWVal,
+        origWUnit,
+        remW: rWVal,
+        remWUnit,
+        remLen: lenVal,
+        lengthUnit,
+        rateUnit,
+        sqft: Math.round(sqft * 100) / 100,
+      };
+      clothConv = {
+        exactCutLabel,
+        inText: `${formatInchShort(wIn)} × ${formatInchShort(lIn)}`,
+        ftText: `${wFt.toFixed(2)} × ${lFt.toFixed(2)} Ft`,
+        mtrText: `${rWMtr.toFixed(2)} × ${lenMtrVal.toFixed(2)} Mtr`,
+        sqftText: sqft.toFixed(2),
+        footerText: `Exact Size & Converted: ${wFt.toFixed(2)} Ft × ${lFt.toFixed(2)} Ft`,
+      };
     } else if (safeCat === 'Roller / Zebra Blinds') {
       const w = parseFloat(remW) || 0;
       const h = parseFloat(remH) || 0;
@@ -307,15 +402,20 @@ export function AddCutPieceModal({
       badges,
       dims,
       chips,
+      clothConv,
     };
   }, [
     category,
     origW,
+    origWUnit,
     remW,
+    remWUnit,
     remH,
     remL,
     lengthMtr,
+    lengthUnit,
     cutType,
+    rateUnit,
     blindType,
     canRotate,
     trackType,
@@ -774,59 +874,162 @@ export function AddCutPieceModal({
           <div className="p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-200 space-y-3">
             {category === 'Sofa / Curtain Cloth' && (
               <>
-                <div className="text-[11px] font-extrabold uppercase text-indigo-800">
-                  1. Sofa / Curtain Cloth (Mtr &amp; Side-Cut Proportional Value)
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-extrabold uppercase tracking-wide text-indigo-900">
+                    1. Sofa / Curtain Cloth — Flexible Unit Inputs &amp; 2D Exact Size Converter
+                  </div>
+                  <div className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white border border-indigo-200 text-[10.5px] font-bold text-indigo-700">
+                    Orig Panno → Rem Width (Cut) × Length → Cut Type &amp; Rate
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Orig Panno (&quot;)</label>
-                    <input
-                      type="number"
-                      value={origW}
-                      onChange={(e) => setOrigW(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
-                    />
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Orig. Panno (Unit)
+                    </label>
+                    <div className="flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20">
+                      <input
+                        type="number"
+                        step="any"
+                        value={origW}
+                        onChange={(e) => setOrigW(e.target.value)}
+                        className="w-full min-w-0 px-2.5 py-1.5 text-xs font-bold text-slate-900 bg-transparent focus:outline-none"
+                      />
+                      <select
+                        value={origWUnit}
+                        onChange={(e) => setOrigWUnit(e.target.value as ClothDimUnit)}
+                        className="px-1.5 py-1.5 text-[11px] font-bold text-slate-700 bg-slate-50 border-l border-slate-200 focus:outline-none cursor-pointer"
+                      >
+                        {CLOTH_DIM_UNITS.map((u) => (
+                          <option key={u} value={u}>
+                            {u}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
+
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Rem Width (&quot;)</label>
-                    <input
-                      type="number"
-                      value={remW}
-                      onChange={(e) => setRemW(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
-                    />
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Rem Width (Cut) (Unit)
+                    </label>
+                    <div className="flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20">
+                      <input
+                        type="number"
+                        step="any"
+                        value={remW}
+                        onChange={(e) => setRemW(e.target.value)}
+                        className="w-full min-w-0 px-2.5 py-1.5 text-xs font-bold text-slate-900 bg-transparent focus:outline-none"
+                      />
+                      <select
+                        value={remWUnit}
+                        onChange={(e) => setRemWUnit(e.target.value as ClothDimUnit)}
+                        className="px-1.5 py-1.5 text-[11px] font-bold text-slate-700 bg-slate-50 border-l border-slate-200 focus:outline-none cursor-pointer"
+                      >
+                        {CLOTH_DIM_UNITS.map((u) => (
+                          <option key={u} value={u}>
+                            {u}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
+
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Length (Mtr)</label>
-                    <input
-                      type="number"
-                      step="0.05"
-                      value={lengthMtr}
-                      onChange={(e) => setLengthMtr(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
-                    />
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Length (Unit)
+                    </label>
+                    <div className="flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20">
+                      <input
+                        type="number"
+                        step="any"
+                        value={lengthMtr}
+                        onChange={(e) => setLengthMtr(e.target.value)}
+                        className="w-full min-w-0 px-2.5 py-1.5 text-xs font-bold text-slate-900 bg-transparent focus:outline-none"
+                      />
+                      <select
+                        value={lengthUnit}
+                        onChange={(e) => setLengthUnit(e.target.value as ClothDimUnit)}
+                        className="px-1.5 py-1.5 text-[11px] font-bold text-slate-700 bg-slate-50 border-l border-slate-200 focus:outline-none cursor-pointer"
+                      >
+                        {CLOTH_DIM_UNITS.map((u) => (
+                          <option key={u} value={u}>
+                            {u}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
+
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Cut Type</label>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Cut Type
+                    </label>
                     <select
                       value={cutType}
                       onChange={(e) => setCutType(e.target.value)}
-                      className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 bg-white focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
                     >
                       <option value="SIDE CUT">Side Cut</option>
                       <option value="LENGTH CUT">Length Cut</option>
                     </select>
                   </div>
+
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Rate / Mtr (₹)</label>
-                    <input
-                      type="number"
-                      value={rate}
-                      onChange={(e) => setRate(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
-                    />
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Rate (₹ / Unit)
+                    </label>
+                    <div className="flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20">
+                      <input
+                        type="number"
+                        step="any"
+                        value={rate}
+                        onChange={(e) => setRate(e.target.value)}
+                        className="w-full min-w-0 px-2.5 py-1.5 text-xs font-bold text-slate-900 bg-transparent focus:outline-none"
+                      />
+                      <select
+                        value={rateUnit}
+                        onChange={(e) => setRateUnit(e.target.value as ClothRateUnit)}
+                        className="px-1.5 py-1.5 text-[11px] font-bold text-slate-700 bg-slate-50 border-l border-slate-200 focus:outline-none cursor-pointer"
+                      >
+                        {CLOTH_RATE_UNITS.map((u) => (
+                          <option key={u} value={u}>
+                            {u}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                 </div>
+
+                {/* 2D Exact Size Converter Box */}
+                {computed.clothConv && (
+                  <div className="p-2.5 rounded-xl bg-white border border-indigo-200/80 flex flex-wrap items-center justify-between gap-2.5">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Exact Cut Size
+                      </div>
+                      <div className="text-sm font-extrabold text-slate-900 leading-tight">
+                        {computed.clothConv.exactCutLabel}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                      <span className="px-2.5 py-1 rounded-lg bg-purple-50 text-purple-700 border border-purple-200">
+                        In: {computed.clothConv.inText}
+                      </span>
+                      <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        Ft: {computed.clothConv.ftText}
+                      </span>
+                      <span className="px-2.5 py-1 rounded-lg bg-cyan-50 text-cyan-800 border border-cyan-200">
+                        Mtr: {computed.clothConv.mtrText}
+                      </span>
+                      <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        Sq.Ft: {computed.clothConv.sqftText}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </>
             )}
 
@@ -1227,10 +1430,16 @@ export function AddCutPieceModal({
                 {computed.qty.toFixed(computed.unit === 'Pcs' ? 0 : 2)} {computed.unit} • ₹
                 {computed.value.toLocaleString('en-IN')}
               </div>
-              {computed.chips.length > 0 && (
+              {computed.clothConv ? (
                 <div className="text-[11px] text-sky-300 mt-0.5">
-                  Converted: {computed.chips.map((c) => c.text).join('  |  ')}
+                  {computed.clothConv.footerText}
                 </div>
+              ) : (
+                computed.chips.length > 0 && (
+                  <div className="text-[11px] text-sky-300 mt-0.5">
+                    Converted: {computed.chips.map((c) => c.text).join('  |  ')}
+                  </div>
+                )
               )}
             </div>
             <div className="flex items-center gap-2">

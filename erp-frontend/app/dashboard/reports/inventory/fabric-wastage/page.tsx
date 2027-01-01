@@ -14,6 +14,7 @@ import {
   DEFAULT_SHADE_CARD,
   DEFAULT_UNIT_SETTINGS,
   ShadeDefinition,
+  getCutPieceWidthHeightInfo,
   getGroupConvertedChips,
   resolveShade,
 } from '@/components/inventory/cutPieceConfig';
@@ -765,6 +766,8 @@ export default function FabricWastageReportPage() {
     { label: 'Design No', getValue: (r) => r.designNo || '-' },
     { label: 'Batch No', getValue: (r) => r.originalBatchNo || '-' },
     { label: 'Shade', getValue: (r) => `${r.shadeCode || '-'} ${resolveShade(r.shadeCode, shadeCard).name}` },
+    { label: 'Width', getValue: (r) => getCutPieceWidthHeightInfo(r).widthMain },
+    { label: 'Height / Length', getValue: (r) => getCutPieceWidthHeightInfo(r).heightMain },
     { label: 'Exact Size', getValue: (r) => r.sizeDisplay || `${r.remainingLength} ${r.unit}` },
     {
       label: 'Converted Units',
@@ -1180,6 +1183,18 @@ export default function FabricWastageReportPage() {
                     <th className="py-3.5 px-3 whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
                         <Ruler className="w-3.5 h-3.5 text-sky-300" />
+                        <span>Width</span>
+                      </div>
+                    </th>
+                    <th className="py-3.5 px-3 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5">
+                        <Ruler className="w-3.5 h-3.5 text-cyan-300" />
+                        <span>Height / Length</span>
+                      </div>
+                    </th>
+                    <th className="py-3.5 px-3 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5">
+                        <Ruler className="w-3.5 h-3.5 text-sky-300" />
                         <span>Exact Size &amp; Converted</span>
                       </div>
                     </th>
@@ -1212,20 +1227,21 @@ export default function FabricWastageReportPage() {
                 <tbody className="divide-y divide-slate-100 text-sm">
                   {loading ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-slate-400">
+                      <td colSpan={11} className="py-12 text-center text-slate-400">
                         <Loader2 className="w-5 h-5 animate-spin mx-auto mb-1" />
                         Loading cut-piece inventory...
                       </td>
                     </tr>
                   ) : filteredCutPieceOrDeadRows.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-slate-400 text-sm font-semibold">
+                      <td colSpan={11} className="py-12 text-center text-slate-400 text-sm font-semibold">
                         No {tab === 'dead' ? 'dead wastage' : 'cut-piece'} records match your current filters.
                       </td>
                     </tr>
                   ) : (
                     filteredCutPieceOrDeadRows.map((item) => {
                       const sh = resolveShade(item.shadeCode, shadeCard);
+                      const wh = getCutPieceWidthHeightInfo(item);
                       const statusCls =
                         item.status === 'Available'
                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
@@ -1274,9 +1290,28 @@ export default function FabricWastageReportPage() {
                             </div>
                             <div className="text-[11px] text-slate-500 mt-0.5">{item.clothType || '—'}</div>
                           </td>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <div className="font-bold text-slate-900 text-xs sm:text-sm">{wh.widthMain}</div>
+                            {wh.widthSub && (
+                              <div className="text-[10.5px] font-semibold text-slate-500 mt-0.5">{wh.widthSub}</div>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <div className="font-bold text-slate-900 text-xs sm:text-sm">{wh.heightMain}</div>
+                            {wh.heightSub && (
+                              <div className="text-[10.5px] font-semibold text-slate-500 mt-0.5">{wh.heightSub}</div>
+                            )}
+                          </td>
                           <td className="py-3 px-3">
                             <div className="font-bold text-slate-900 whitespace-nowrap text-xs sm:text-sm">
                               {item.sizeDisplay || `${remQty.toFixed(2)} ${item.unit}`}
+                              {wh.origRollTag &&
+                                item.sizeDisplay &&
+                                !item.sizeDisplay.toLowerCase().includes('roll') && (
+                                  <span className="ml-1.5 text-[11px] font-semibold text-slate-500">
+                                    {wh.origRollTag}
+                                  </span>
+                                )}
                             </div>
                             {chips.length > 0 && (
                               <div className="flex flex-wrap gap-1 mt-1">

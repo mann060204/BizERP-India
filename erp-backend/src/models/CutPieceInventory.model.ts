@@ -29,6 +29,14 @@ export interface ICutPieceInventory extends Document {
     wIn?: number;
     hIn?: number;
     ft?: number;
+    origW?: number;
+    origWUnit?: string;
+    remW?: number;
+    remWUnit?: string;
+    remLen?: number;
+    lengthUnit?: string;
+    rateUnit?: string;
+    sqft?: number;
   };
   badges?: string[];
   entryMode?: 'batch' | 'manual';
@@ -76,6 +84,14 @@ const CutPieceInventorySchema = new Schema<ICutPieceInventory>(
       wIn: { type: Number },
       hIn: { type: Number },
       ft: { type: Number },
+      origW: { type: Number },
+      origWUnit: { type: String },
+      remW: { type: Number },
+      remWUnit: { type: String },
+      remLen: { type: Number },
+      lengthUnit: { type: String },
+      rateUnit: { type: String },
+      sqft: { type: Number },
     },
     badges: { type: [String], default: [] },
     entryMode: { type: String, enum: ['batch', 'manual'], default: 'batch' },

@@ -125,14 +125,31 @@ export function getGroupConvertedChips(
     cat === 'Curtain Lace / Jhalar' ||
     (!d.wIn && !d.ft && String(item.unit || '').toLowerCase().startsWith('m'))
   ) {
-    const mtr = Number(d.mtr || baseQty || 0);
-    if (mtr > 0) {
-      if (unitSettings.cloth.ft)
-        chips.push({ text: `${(mtr * 3.28084).toFixed(2)} Ft`, cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' });
-      if (unitSettings.cloth.in)
-        chips.push({ text: `${(mtr * 39.3701).toFixed(1)}"`, cls: 'bg-violet-50 text-violet-700 border-violet-200' });
-      if (unitSettings.cloth.cm)
-        chips.push({ text: `${(mtr * 100).toFixed(0)} cm`, cls: 'bg-slate-100 text-slate-700 border-slate-200' });
+    const wIn = Number(d.wIn || 0);
+    const hIn = Number(d.hIn || 0);
+    if (cat === 'Sofa / Curtain Cloth' && wIn > 0 && hIn > 0) {
+      if (unitSettings.cloth.ft) {
+        chips.push({
+          text: `${(wIn / 12).toFixed(2)} Ft × ${(hIn / 12).toFixed(2)} Ft`,
+          cls: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        });
+      }
+      if (unitSettings.cloth.cm) {
+        chips.push({
+          text: `${(wIn * 2.54).toFixed(0)} × ${(hIn * 2.54).toFixed(0)} cm`,
+          cls: 'bg-slate-100 text-slate-700 border-slate-200',
+        });
+      }
+    } else {
+      const mtr = Number(d.mtr || baseQty || 0);
+      if (mtr > 0) {
+        if (unitSettings.cloth.ft)
+          chips.push({ text: `${(mtr * 3.28084).toFixed(2)} Ft`, cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' });
+        if (unitSettings.cloth.in)
+          chips.push({ text: `${(mtr * 39.3701).toFixed(1)}"`, cls: 'bg-violet-50 text-violet-700 border-violet-200' });
+        if (unitSettings.cloth.cm)
+          chips.push({ text: `${(mtr * 100).toFixed(0)} cm`, cls: 'bg-slate-100 text-slate-700 border-slate-200' });
+      }
     }
   } else if (
     cat === 'Roller / Zebra Blinds' ||
@@ -179,3 +196,186 @@ export function getGroupConvertedChips(
   }
   return chips;
 }
+
+export type ClothDimUnit = 'Inch' | 'Ft' | 'Cm' | 'Mtr';
+export type ClothRateUnit = '/Mtr' | '/Ft' | '/Sq.Ft' | '/In' | '/Cm';
+
+export const CLOTH_DIM_UNITS: ClothDimUnit[] = ['Inch', 'Ft', 'Cm', 'Mtr'];
+export const CLOTH_RATE_UNITS: ClothRateUnit[] = ['/Mtr', '/Ft', '/Sq.Ft', '/In', '/Cm'];
+
+export function clothDimToInches(value: number, unit: ClothDimUnit): number {
+  const v = Number.isFinite(value) ? value : 0;
+  if (unit === 'Inch') return v;
+  if (unit === 'Ft') return v * 12;
+  if (unit === 'Cm') return v / 2.54;
+  return v / 0.0254; // Mtr -> Inch
+}
+
+export function clothDimToMeters(value: number, unit: ClothDimUnit): number {
+  return clothDimToInches(value, unit) * 0.0254;
+}
+
+export function formatClothUnitNumber(value: number, unit: ClothDimUnit): string {
+  const clean = Number.isFinite(value) ? value : 0;
+  const numStr =
+    Math.abs(clean - Math.round(clean)) < 0.01
+      ? String(Math.round(clean))
+      : String(Number(clean.toFixed(2)));
+  if (unit === 'Inch') return `${numStr}"`;
+  return `${numStr} ${unit}`;
+}
+
+export function formatInchShort(inches: number): string {
+  const v = Number.isFinite(inches) ? inches : 0;
+  const numStr =
+    Math.abs(v - Math.round(v)) < 0.05
+      ? String(Math.round(v))
+      : Number(v.toFixed(1)).toString();
+  return `${numStr}"`;
+}
+
+export interface CutPieceWidthHeightInfo {
+  widthMain: string;
+  widthSub: string;
+  heightMain: string;
+  heightSub: string;
+  origRollTag: string;
+}
+
+/**
+ * Extracts explicit Width and Height/Length labels for the Cut-Piece table columns
+ * across all 8 Home Decor categories and legacy records.
+ */
+export function getCutPieceWidthHeightInfo(item: {
+  category?: string;
+  sizeDisplay?: string;
+  dims?: any;
+  remainingLength?: number;
+  initialLength?: number;
+  qty?: number;
+  unit?: string;
+}): CutPieceWidthHeightInfo {
+  const cat = normalizeCutPieceCategory(item.category, item.unit);
+  const d = item.dims || {};
+  const remQty = Number(item.qty ?? item.remainingLength ?? item.initialLength ?? 0);
+  const sizeStr = String(item.sizeDisplay || '');
+
+  const origRollMatch = sizeStr.match(/\(([^)]*Roll)\)/i);
+  const origRollTag = d.origW
+    ? `(${formatClothUnitNumber(Number(d.origW), (d.origWUnit as ClothDimUnit) || 'Inch')} Roll)`
+    : origRollMatch
+    ? `(${origRollMatch[1]})`
+    : '';
+
+  if (cat === 'Sofa / Curtain Cloth') {
+    const hasRemW = Number(d.remW || 0) > 0 || Number(d.wIn || 0) > 0;
+    const widthMain =
+      Number(d.remW || 0) > 0
+        ? formatClothUnitNumber(Number(d.remW), (d.remWUnit as ClothDimUnit) || 'Inch')
+        : Number(d.wIn || 0) > 0
+        ? formatInchShort(Number(d.wIn))
+        : d.origW
+        ? formatClothUnitNumber(Number(d.origW), (d.origWUnit as ClothDimUnit) || 'Inch')
+        : origRollMatch
+        ? origRollMatch[1].replace(/\s*Roll$/i, '')
+        : '—';
+
+    const widthSub =
+      hasRemW && origRollTag
+        ? `Orig: ${origRollTag.replace(/[()]/g, '')}`
+        : Number(d.wIn || 0) > 0
+        ? `${(Number(d.wIn) / 12).toFixed(2)} Ft`
+        : !hasRemW && widthMain !== '—'
+        ? 'Full Panno'
+        : '';
+
+    const lenIn = Number(d.hIn || 0);
+    const heightMain =
+      Number(d.remLen || 0) > 0 && d.lengthUnit
+        ? formatClothUnitNumber(Number(d.remLen), d.lengthUnit as ClothDimUnit)
+        : lenIn > 0
+        ? formatInchShort(lenIn)
+        : `${Number(d.mtr || remQty || 0).toFixed(2)} Mtr`;
+
+    const heightSub =
+      lenIn > 0
+        ? `${(lenIn / 12).toFixed(2)} Ft • ${(lenIn * 0.0254).toFixed(2)} Mtr`
+        : Number(d.mtr || remQty || 0) > 0
+        ? `${(Number(d.mtr || remQty) * 3.28084).toFixed(2)} Ft`
+        : '';
+
+    return { widthMain, widthSub, heightMain, heightSub, origRollTag };
+  }
+
+  if (cat === 'Roller / Zebra Blinds' || cat === 'Mosquito Net') {
+    const wIn = Number(d.wIn || 0);
+    const hIn = Number(d.hIn || 0);
+    return {
+      widthMain: wIn > 0 ? formatInchShort(wIn) : '—',
+      widthSub: wIn > 0 ? `${(wIn / 12).toFixed(2)} Ft` : '',
+      heightMain: hIn > 0 ? formatInchShort(hIn) : '—',
+      heightSub: hIn > 0 ? `${(hIn / 12).toFixed(2)} Ft` : '',
+      origRollTag,
+    };
+  }
+
+  if (cat === 'Foam Sheet') {
+    const lIn = Number(d.wIn || 0);
+    const wIn = Number(d.hIn || 0);
+    return {
+      widthMain: wIn > 0 ? formatInchShort(wIn) : '—',
+      widthSub: wIn > 0 ? `${(wIn / 12).toFixed(2)} Ft` : '',
+      heightMain: lIn > 0 ? formatInchShort(lIn) : '—',
+      heightSub: lIn > 0 ? `${(lIn / 12).toFixed(2)} Ft` : '',
+      origRollTag,
+    };
+  }
+
+  if (cat === 'Rugs / Carpets / Grass') {
+    const wIn = Number(d.wIn || 0);
+    const hIn = Number(d.hIn || 0);
+    return {
+      widthMain: wIn > 0 ? `${(wIn / 12).toFixed(1)} Ft` : '—',
+      widthSub: wIn > 0 ? formatInchShort(wIn) : '',
+      heightMain: hIn > 0 ? `${(hIn / 12).toFixed(1)} Ft` : '—',
+      heightSub: hIn > 0 ? formatInchShort(hIn) : '',
+      origRollTag,
+    };
+  }
+
+  if (cat === 'Curtain Track / Channel') {
+    const ft = Number(d.ft || remQty || 0);
+    return {
+      widthMain: '—',
+      widthSub: 'Track / Rod',
+      heightMain: ft > 0 ? `${ft.toFixed(2)} Ft` : '—',
+      heightSub: ft > 0 ? `${(ft * 12).toFixed(1)}" • ${(ft * 0.3048).toFixed(2)} Mtr` : '',
+      origRollTag,
+    };
+  }
+
+  if (cat === 'Curtain Lace / Jhalar') {
+    const wMatch = sizeStr.match(/\(([^)]*W)\)/i);
+    const mtr = Number(d.mtr || remQty || 0);
+    return {
+      widthMain: wMatch ? wMatch[1].replace(/\s*W$/i, '') : '—',
+      widthSub: 'Lace Width',
+      heightMain: mtr > 0 ? `${mtr.toFixed(2)} Mtr` : '—',
+      heightSub: mtr > 0 ? `${(mtr * 3.28084).toFixed(2)} Ft` : '',
+      origRollTag,
+    };
+  }
+
+  // Cushion / Pillow & Covers
+  const wIn = Number(d.wIn || 0);
+  const hIn = Number(d.hIn || 0);
+  return {
+    widthMain: wIn > 0 ? formatInchShort(wIn) : '—',
+    widthSub: wIn > 0 ? `${(wIn / 12).toFixed(2)} Ft` : '',
+    heightMain: hIn > 0 ? formatInchShort(hIn) : remQty > 0 ? `${remQty} Pcs` : '—',
+    heightSub: hIn > 0 ? `${(hIn / 12).toFixed(2)} Ft` : '',
+    origRollTag,
+  };
+}
+
+
