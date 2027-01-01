@@ -6,7 +6,12 @@ import {
   updateWastageEntry,
   deleteWastageEntry,
   listCutPieces,
+  createCutPiece,
+  topUpCutPiece,
+  moveCutPieceToDead,
   consumeCutPiece,
+  getCutPieceSettings,
+  updateCutPieceSettings,
 } from '../controllers/wastage.controller';
 
 const router = Router();
@@ -14,7 +19,16 @@ const router = Router();
 router.use(protect);
 router.use(checkLockedFY);
 
-router.get('/cut-pieces', listCutPieces);
+router.route('/settings')
+  .get(getCutPieceSettings)
+  .put(updateCutPieceSettings);
+
+router.route('/cut-pieces')
+  .get(listCutPieces)
+  .post(createCutPiece);
+
+router.post('/cut-pieces/:id/topup', topUpCutPiece);
+router.post('/cut-pieces/:id/dead', moveCutPieceToDead);
 router.post('/cut-pieces/:id/consume', consumeCutPiece);
 
 router.route('/')

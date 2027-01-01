@@ -91,6 +91,20 @@ export interface IBusiness extends Document {
       reusableThresholdMm: number;
     }>;
   };
+  cutPieceSettings?: {
+    unitSettings: {
+      cloth: { ft: boolean; in: boolean; cm: boolean };
+      area: { ft: boolean; sqft: boolean; sqmtr: boolean };
+      track: { in: boolean; mtr: boolean };
+      cushion: { ft: boolean; cm: boolean };
+    };
+    customShades: Array<{
+      code: string;
+      name: string;
+      hex: string;
+      group: 'neutral' | 'warm' | 'cool';
+    }>;
+  };
   cashInHand: number;
   defaultInvoiceTaxType?: 'GST' | 'NON-GST' | 'ASK';
   defaultQuotationTaxType?: 'GST' | 'NON-GST' | 'ASK';
@@ -256,6 +270,48 @@ const BusinessSchema = new Schema<IBusiness>(
         reusableThresholdMm: 914.4,
         quickStockPresets: ['12 ft', '15 ft', '16 ft'],
         categoryDefaults: [],
+      },
+    },
+    cutPieceSettings: {
+      type: {
+        unitSettings: {
+          cloth: {
+            ft: { type: Boolean, default: true },
+            in: { type: Boolean, default: true },
+            cm: { type: Boolean, default: false },
+          },
+          area: {
+            ft: { type: Boolean, default: true },
+            sqft: { type: Boolean, default: true },
+            sqmtr: { type: Boolean, default: false },
+          },
+          track: {
+            in: { type: Boolean, default: true },
+            mtr: { type: Boolean, default: true },
+          },
+          cushion: {
+            ft: { type: Boolean, default: true },
+            cm: { type: Boolean, default: true },
+          },
+        },
+        customShades: {
+          type: [{
+            code: { type: String, required: true, trim: true },
+            name: { type: String, required: true, trim: true },
+            hex: { type: String, required: true, trim: true },
+            group: { type: String, enum: ['neutral', 'warm', 'cool'], default: 'neutral' },
+          }],
+          default: [],
+        },
+      },
+      default: {
+        unitSettings: {
+          cloth: { ft: true, in: true, cm: false },
+          area: { ft: true, sqft: true, sqmtr: false },
+          track: { in: true, mtr: true },
+          cushion: { ft: true, cm: true },
+        },
+        customShades: [],
       },
     },
     cashInHand: { type: Number, default: 0 },

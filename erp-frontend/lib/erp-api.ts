@@ -443,8 +443,15 @@ export const wastageApi = {
   create: (data: any) => api.post('/wastage', data).then(res => res.data),
   update: (id: string, data: any) => api.put(`/wastage/${id}`, data).then(res => res.data),
   delete: (id: string) => api.delete(`/wastage/${id}`).then(res => res.data),
+  getSettings: () => api.get('/wastage/settings').then(res => res.data),
+  updateSettings: (data: any) => api.put('/wastage/settings', data).then(res => res.data),
   listCutPieces: (params?: any) => api.get('/wastage/cut-pieces', { params }).then(res => res.data),
-  consumeCutPiece: (id: string, data: { usedLength: number; referenceNo?: string; notes?: string }) =>
+  createCutPiece: (data: any) => api.post('/wastage/cut-pieces', data).then(res => res.data),
+  topUpCutPiece: (id: string, data: { addQty: number; notes?: string }) =>
+    api.post(`/wastage/cut-pieces/${id}/topup`, data).then(res => res.data),
+  moveCutPieceToDead: (id: string, data?: { notes?: string }) =>
+    api.post(`/wastage/cut-pieces/${id}/dead`, data || {}).then(res => res.data),
+  consumeCutPiece: (id: string, data: { usedLength?: number; referenceNo?: string; notes?: string; markUsedInBill?: boolean }) =>
     api.post(`/wastage/cut-pieces/${id}/consume`, data).then(res => res.data),
 };
 

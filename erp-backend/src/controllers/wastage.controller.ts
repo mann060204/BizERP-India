@@ -9,6 +9,7 @@ import BatchLog from '../models/BatchLog.model';
 import InventoryAdjustment from '../models/InventoryAdjustment.model';
 import User from '../models/User.model';
 import AuditLog from '../models/AuditLog.model';
+import Business from '../models/Business.model';
 import { computeWastageMetrics, WASTAGE_REASONS, WastageReason, WastageType } from '../utils/wastageCalculator';
 import { formatInsufficientBatchError } from '../utils/inventorySafety';
 
@@ -226,20 +227,24 @@ export const getWastageReport = async (req: AuthRequest, res: Response): Promise
     });
 
     const cutPieces = (rawCutPieces as any[]).map((cp) => {
-      const prod = productById.get(String(cp.productId));
+      const prod = cp.productId ? productById.get(String(cp.productId)) : null;
       const b =
         (cp.originalBatchId ? batchById.get(String(cp.originalBatchId)) : null) ||
-        batchByKey.get(`${String(cp.productId)}:${String(cp.originalBatchNo || '').toUpperCase()}`);
+        (cp.productId ? batchByKey.get(`${String(cp.productId)}:${String(cp.originalBatchNo || '').toUpperCase()}`) : null);
       return {
         ...cp,
-        category: String(prod?.category || prod?.productType || 'General').trim() || 'General',
-        colour: String(b?.shadeCode || prod?.shadeCode || '').trim(),
-        design: String(b?.designNo || prod?.designNo || '').trim(),
-        shadeNo: String(b?.shadeNo || '').trim(),
-        supplierName: String(b?.supplierName || prod?.supplierMillName || '').trim(),
+        category: String(cp.category || prod?.category || prod?.productType || 'Sofa / Curtain Cloth').trim(),
+        colour: String(cp.shadeName || b?.shadeCode || prod?.shadeCode || '').trim(),
+        design: String(cp.designNo || b?.designNo || prod?.designNo || '').trim(),
+        designNo: String(cp.designNo || b?.designNo || prod?.designNo || '').trim(),
+        shadeCode: String(cp.shadeCode || b?.shadeNo || '').trim(),
+        shadeNo: String(cp.shadeCode || b?.shadeNo || '').trim(),
+        supplierName: String(cp.supplierName || b?.supplierName || prod?.supplierMillName || '').trim(),
         widthPanno: String(prod?.fabricWidth || '').trim(),
       };
     });
+
+    const bizDoc: any = await Business.findById(businessId).select('cutPieceSettings').lean();
 
     const s = summaryAgg[0] || {
       totalFabricIssued: 0,
@@ -320,6 +325,7 @@ export const getWastageReport = async (req: AuthRequest, res: Response): Promise
       entries,
       groupedRows,
       cutPieces,
+      cutPieceSettings: bizDoc?.cutPieceSettings || null,
       filterOptions: {
         reasons: WASTAGE_REASONS,
         staffNames: distinctStaff.filter(Boolean),
@@ -862,24 +868,290 @@ export const listCutPieces = async (req: AuthRequest, res: Response): Promise<vo
 };
 
 /**
- * POST /api/v1/wastage/cut-pieces/:id/consume
- * Automatically updates cut-piece remaining length and total product stock when a reusable cut-piece is sold/used.
+ * GET /api/v1/wastage/settings
+ * PUT /api/v1/wastage/settings
  */
-export const consumeCutPiece = async (req: AuthRequest, res: Response): Promise<void> => {
+export const getCutPieceSettings = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const biz: any = await Business.findById(req.user!.businessId).select('cutPieceSettings').lean();
+    res.json({ success: true, cutPieceSettings: biz?.cutPieceSettings || null });
+  } catch (e: any) {
+    res.status(500).json({ message: e.message || 'Failed to load cut-piece settings' });
+  }
+};
+
+export const updateCutPieceSettings = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { unitSettings, customShades } = req.body;
+    const update: Record<string, any> = {};
+    if (unitSettings) update['cutPieceSettings.unitSettings'] = unitSettings;
+    if (Array.isArray(customShades)) update['cutPieceSettings.customShades'] = customShades;
+    const biz: any = await Business.findByIdAndUpdate(
+      req.user!.businessId,
+      { $set: update },
+      { new: true }
+    )
+      .select('cutPieceSettings')
+      .lean();
+    res.json({ success: true, cutPieceSettings: biz?.cutPieceSettings || null });
+  } catch (e: any) {
+    res.status(400).json({ message: e.message || 'Failed to update cut-piece settings' });
+  }
+};
+
+/**
+ * POST /api/v1/wastage/cut-pieces
+ * Creates a rich 8-category Cut-Piece or Dead Wastage item (supports Batch Issue deduction OR Manual Add with Keep/Deduct toggle).
+ */
+export const createCutPiece = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const businessId = req.user!.businessId;
     const userId = req.user!.userId;
-    const { usedLength, referenceNo, notes } = req.body;
+    const {
+      date,
+      category,
+      itemName,
+      productId,
+      batchNo,
+      supplierName,
+      designNo,
+      shadeCode,
+      shadeName,
+      shadeHex,
+      clothType,
+      rack,
+      sizeDisplay,
+      dims,
+      qty,
+      unit = 'Mtr',
+      rate = 0,
+      value,
+      status = 'Available',
+      badges = [],
+      reason = 'Side Cutting',
+      entryMode = 'batch',
+      deductMainStock = false,
+    } = req.body;
 
-    const used = round3(Number(usedLength || 0));
-    if (!used || used <= 0) {
-      res.status(400).json({ message: 'Valid used length greater than 0 is required' });
+    const cleanName = String(itemName || '').trim();
+    const numericQty = round3(Number(qty || 0));
+    const numericRate = round2(Math.max(0, Number(rate || 0)));
+    const numericValue = value !== undefined ? round2(Number(value || 0)) : round2(numericQty * numericRate);
+
+    if (!cleanName || !numericQty || numericQty <= 0) {
+      res.status(400).json({ message: 'Item name and positive quantity are required' });
+      return;
+    }
+
+    const shouldDeductErpStock = entryMode === 'batch' || Boolean(deductMainStock);
+    const finalStatus: 'Available' | 'Dead Wastage' =
+      status === 'Dead Wastage' ? 'Dead Wastage' : 'Available';
+
+    const created = await runWithTransactionFallback(async (session) => {
+      let linkedProduct: any = null;
+      let linkedBatch: any = null;
+
+      if (productId && mongoose.Types.ObjectId.isValid(String(productId))) {
+        const pq = Product.findOne({ _id: productId, businessId });
+        if (session) pq.session(session);
+        linkedProduct = await pq;
+      }
+
+      if (shouldDeductErpStock && linkedProduct) {
+        if (batchNo && String(batchNo).trim()) {
+          const bq = Batch.findOne({
+            businessId,
+            productId: linkedProduct._id,
+            batchNo: String(batchNo).trim(),
+          });
+          if (session) bq.session(session);
+          linkedBatch = await bq;
+
+          if (linkedBatch) {
+            if (Number(linkedBatch.currentStock || 0) + 1e-6 < numericQty) {
+              throw new Error(formatInsufficientBatchError(linkedBatch.currentStock || 0, linkedProduct.unit || unit));
+            }
+            const updatedB = await Batch.findOneAndUpdate(
+              { _id: linkedBatch._id, businessId, currentStock: { $gte: numericQty - 1e-6 } },
+              { $inc: { currentStock: -numericQty } },
+              { new: true, session: session || undefined }
+            );
+            if (!updatedB) {
+              throw new Error('Insufficient stock in selected batch');
+            }
+          }
+        }
+
+        if (finalStatus === 'Dead Wastage') {
+          await Product.findByIdAndUpdate(
+            linkedProduct._id,
+            { $inc: { currentStock: -numericQty } },
+            session ? { session } : undefined
+          );
+        }
+      }
+
+      const cutPieceCode = await generateCutPieceCode(businessId, session);
+      const [cp] = await CutPieceInventory.create(
+        [
+          {
+            businessId,
+            cutPieceCode,
+            date: date ? new Date(date) : new Date(),
+            productId: linkedProduct?._id || undefined,
+            fabricName: cleanName,
+            category: String(category || 'Sofa / Curtain Cloth').trim(),
+            supplierName: String(supplierName || linkedProduct?.supplierMillName || '').trim(),
+            designNo: String(designNo || linkedBatch?.designNo || linkedProduct?.designNo || '').trim(),
+            originalBatchId: linkedBatch?._id || undefined,
+            originalBatchNo: String(batchNo || '-').trim() || '-',
+            shadeCode: String(shadeCode || 'SH-01').trim(),
+            shadeName: String(shadeName || '').trim(),
+            shadeHex: String(shadeHex || '').trim(),
+            clothType: String(clothType || '').trim(),
+            sizeDisplay: String(sizeDisplay || '').trim(),
+            dims: dims || {},
+            badges: Array.isArray(badges) ? badges : [],
+            entryMode: entryMode === 'manual' ? 'manual' : 'batch',
+            deductMainStock: shouldDeductErpStock,
+            reason: String(reason || 'Side Cutting').trim(),
+            initialLength: numericQty,
+            remainingLength: finalStatus === 'Dead Wastage' ? 0 : numericQty,
+            unit: String(unit || 'Mtr').trim(),
+            purchaseRate: numericRate,
+            stockValue: numericValue,
+            storageLocation: String(rack || 'Cut-Piece Rack').trim() || 'Cut-Piece Rack',
+            status: finalStatus,
+            createdBy: userId,
+          },
+        ],
+        session ? { session } : undefined
+      );
+
+      if (shouldDeductErpStock && linkedBatch) {
+        await BatchLog.create(
+          [
+            {
+              businessId,
+              batchId: linkedBatch._id,
+              productId: linkedProduct._id,
+              action: 'ADJUSTMENT',
+              quantityChanged: -numericQty,
+              currentStock: round3(Math.max(0, (linkedBatch.currentStock || 0) - numericQty)),
+              documentType: 'Adjustment',
+              documentId: cp._id,
+              documentNumber: cutPieceCode,
+              userId,
+              notes: `${finalStatus === 'Dead Wastage' ? 'Dead Wastage' : 'Reusable Cut-Piece'}: ${cleanName} (${reason})`,
+            },
+          ],
+          session ? { session } : undefined
+        );
+      }
+
+      return cp;
+    });
+
+    res.status(201).json({ success: true, message: `Saved ${created.cutPieceCode}`, cutPiece: created });
+  } catch (e: any) {
+    res.status(400).json({ message: e.message || 'Failed to save cut-piece' });
+  }
+};
+
+/**
+ * POST /api/v1/wastage/cut-pieces/:id/topup
+ * Adds additional quantity onto an existing Cut-Piece ID cleanly.
+ */
+export const topUpCutPiece = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const businessId = req.user!.businessId;
+    const userId = req.user!.userId;
+    const addQty = round3(Number(req.body.addQty || 0));
+    if (!addQty || addQty <= 0) {
+      res.status(400).json({ message: 'Valid positive quantity to add is required' });
       return;
     }
 
     const cp = await CutPieceInventory.findOne({ _id: req.params.id, businessId });
     if (!cp) {
       res.status(404).json({ message: 'Cut-piece stock record not found' });
+      return;
+    }
+
+    cp.initialLength = round3((cp.initialLength || 0) + addQty);
+    cp.remainingLength = round3((cp.remainingLength || 0) + addQty);
+    cp.stockValue = round2(cp.remainingLength * (cp.purchaseRate || 0));
+    cp.status = 'Available';
+    cp.usageLogs.push({
+      usedLength: addQty,
+      date: new Date(),
+      referenceNo: 'TOP-UP',
+      notes: req.body.notes ? String(req.body.notes).trim() : `Added +${addQty} ${cp.unit}`,
+      usedBy: userId as any,
+    });
+    await cp.save();
+
+    res.json({ success: true, message: `Added +${addQty} ${cp.unit} to ${cp.cutPieceCode}`, cutPiece: cp });
+  } catch (e: any) {
+    res.status(400).json({ message: e.message || 'Failed to top up cut-piece' });
+  }
+};
+
+/**
+ * POST /api/v1/wastage/cut-pieces/:id/dead
+ * Moves an Available/Partial cut-piece into Dead Wastage Log.
+ */
+export const moveCutPieceToDead = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const businessId = req.user!.businessId;
+    const userId = req.user!.userId;
+
+    const cp = await CutPieceInventory.findOne({ _id: req.params.id, businessId });
+    if (!cp) {
+      res.status(404).json({ message: 'Cut-piece stock record not found' });
+      return;
+    }
+    const prevRem = round3(cp.remainingLength || cp.initialLength || 0);
+    cp.stockValue = round2(prevRem * (cp.purchaseRate || 0));
+    cp.status = 'Dead Wastage';
+    cp.usageLogs.push({
+      usedLength: prevRem,
+      date: new Date(),
+      referenceNo: 'DEAD-WASTAGE',
+      notes: req.body.notes ? String(req.body.notes).trim() : 'Moved to Dead Wastage Log',
+      usedBy: userId as any,
+    });
+    await cp.save();
+
+    if (cp.productId && cp.deductMainStock !== false && prevRem > 0) {
+      await Product.findByIdAndUpdate(cp.productId, { $inc: { currentStock: -prevRem } });
+    }
+
+    res.json({ success: true, message: `${cp.cutPieceCode} moved to Dead Wastage Log`, cutPiece: cp });
+  } catch (e: any) {
+    res.status(400).json({ message: e.message || 'Failed to move cut-piece to dead wastage' });
+  }
+};
+
+/**
+ * POST /api/v1/wastage/cut-pieces/:id/consume
+ * Supports both Full "Use in Bill" (markUsedInBill: true) and "Partial Cut".
+ */
+export const consumeCutPiece = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const businessId = req.user!.businessId;
+    const userId = req.user!.userId;
+    const { usedLength, referenceNo, notes, markUsedInBill } = req.body;
+
+    const cp = await CutPieceInventory.findOne({ _id: req.params.id, businessId });
+    if (!cp) {
+      res.status(404).json({ message: 'Cut-piece stock record not found' });
+      return;
+    }
+
+    const used = markUsedInBill ? round3(cp.remainingLength || 0) : round3(Number(usedLength || 0));
+    if (!used || used <= 0) {
+      res.status(400).json({ message: 'Valid used length greater than 0 is required' });
       return;
     }
     if (used > cp.remainingLength + 1e-6) {
@@ -889,19 +1161,27 @@ export const consumeCutPiece = async (req: AuthRequest, res: Response): Promise<
       return;
     }
 
-    const nextRem = round3(Math.max(0, cp.remainingLength - used));
+    const nextRem = markUsedInBill ? 0 : round3(Math.max(0, cp.remainingLength - used));
     cp.remainingLength = nextRem;
-    cp.status = nextRem <= 0.001 ? 'Consumed' : 'Partial';
+    cp.stockValue = round2((nextRem > 0 ? nextRem : cp.initialLength) * (cp.purchaseRate || 0));
+    cp.status = markUsedInBill || nextRem <= 0.001 ? 'Consumed' : 'Partial';
+    if (referenceNo && String(referenceNo).trim()) {
+      cp.billNo = String(referenceNo).trim();
+    } else if (markUsedInBill) {
+      cp.billNo = 'WALK-IN';
+    }
     cp.usageLogs.push({
       usedLength: used,
       date: new Date(),
-      referenceNo: referenceNo ? String(referenceNo).trim() : undefined,
+      referenceNo: referenceNo ? String(referenceNo).trim() : markUsedInBill ? 'WALK-IN' : undefined,
       notes: notes ? String(notes).trim() : undefined,
       usedBy: userId as any,
     });
     await cp.save();
 
-    await Product.findByIdAndUpdate(cp.productId, { $inc: { currentStock: -used } });
+    if (cp.productId && cp.deductMainStock !== false) {
+      await Product.findByIdAndUpdate(cp.productId, { $inc: { currentStock: -used } });
+    }
 
     await AuditLog.create({
       businessId,
@@ -913,11 +1193,16 @@ export const consumeCutPiece = async (req: AuthRequest, res: Response): Promise<
         cutPieceCode: cp.cutPieceCode,
         usedLength: used,
         remainingLength: nextRem,
-        referenceNo: referenceNo || '',
+        referenceNo: cp.billNo || referenceNo || '',
       }),
     }).catch(() => {});
 
-    res.json({ message: `Updated ${cp.cutPieceCode} (${nextRem} ${cp.unit} remaining)`, cutPiece: cp });
+    res.json({
+      message: markUsedInBill
+        ? `${cp.cutPieceCode} marked Used in Bill ${cp.billNo}`
+        : `Updated ${cp.cutPieceCode} (${nextRem} ${cp.unit} remaining)`,
+      cutPiece: cp,
+    });
   } catch (e: any) {
     res.status(400).json({ message: e.message || 'Failed to update cut-piece stock' });
   }
