@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import PdfWatermark from '../../../../components/shared/PdfWatermark';
@@ -27,6 +27,7 @@ function numberToWords(num: number): string {
 
 export default function PrintablePurchaseOrderPage() {
   const { id } = useParams();
+  const router = useRouter();
   const [order, setOrder] = useState<any>(null);
   const [business, setBusiness] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -34,6 +35,12 @@ export default function PrintablePurchaseOrderPage() {
 
   useEffect(() => {
     const fetchData = async () => {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('erp_token') : null;
+      if (!token) {
+        setLoading(false);
+        router.replace('/login');
+        return;
+      }
       try {
         // Use Next.js rewrite proxy to avoid local network/firewall and CORS issues on phones
         const isDev = process.env.NODE_ENV !== 'production';
@@ -41,7 +48,14 @@ export default function PrintablePurchaseOrderPage() {
           ? `/backend-api/public/purchase-orders/${id}`
           : `https://bizerp-api.vercel.app/api/v1/public/purchase-orders/${id}`;
           
-        const res = await fetch(fetchUrl);
+        const res = await fetch(fetchUrl, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.status === 401 || res.status === 403) {
+          localStorage.removeItem('erp_token');
+          router.replace('/login');
+          return;
+        }
         if (!res.ok) throw new Error(`HTTP Error: ${res.status} ${res.statusText}`);
 
         
@@ -62,7 +76,7 @@ export default function PrintablePurchaseOrderPage() {
       }
     };
     if (id) fetchData();
-  }, [id]);
+  }, [id, router]);
 
   if (loading) return <div className="flex justify-center items-center h-screen bg-white"><Loader2 className="w-12 h-12 animate-spin text-gray-400" /></div>;
   if (!order || !business) return <div className="p-10 text-center text-red-500 font-bold bg-white min-h-screen">Purchase Order not found</div>;

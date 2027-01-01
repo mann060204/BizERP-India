@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
 import { AuthRequest } from '../middlewares/auth.middleware';
+import { verifyToken } from '../utils/jwt';
+import { generateCustomerInvoiceToken, sanitizePublicInvoice, verifyCustomerInvoiceToken } from '../utils/shareToken';
 import Invoice from '../models/Invoice.model';
 import { AccountingService } from '../services/accounting.service';
 import { recordUpiPaymentTransaction } from '../utils/upiReconciliation';
@@ -545,7 +547,11 @@ export const getInvoices = async (req: AuthRequest, res: Response): Promise<void
         .lean(),
       Invoice.countDocuments(query),
     ]);
-    res.json({ invoices, total, page: pageNum, pages: Math.max(1, Math.ceil(total / limitNum)) });
+    const invoicesWithTokens = invoices.map((inv: any) => ({
+      ...inv,
+      shareToken: generateCustomerInvoiceToken(String(inv._id), String(inv.businessId)),
+    }));
+    res.json({ invoices: invoicesWithTokens, total, page: pageNum, pages: Math.max(1, Math.ceil(total / limitNum)) });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
 };
 
@@ -557,7 +563,13 @@ export const getInvoice = async (req: AuthRequest, res: Response): Promise<void>
       .populate('createdBy', 'name')
       .populate('paymentHistory.bankId', 'bankName accountNumber');
     if (!invoice) { res.status(404).json({ message: 'Invoice not found' }); return; }
-    res.json({ invoice });
+    const invoiceObj = invoice.toObject();
+    res.json({
+      invoice: {
+        ...invoiceObj,
+        shareToken: generateCustomerInvoiceToken(String(invoice._id), String(invoice.businessId)),
+      },
+    });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
 };
 
@@ -569,7 +581,33 @@ export const getPublicInvoice = async (req: Request, res: Response): Promise<voi
       .populate('createdBy', 'name')
       .populate('paymentHistory.bankId', 'bankName accountNumber');
     if (!invoice) { res.status(404).json({ message: 'Invoice not found' }); return; }
-    res.json({ invoice });
+
+    const queryToken = req.query?.token;
+    const isCustomerTokenValid = verifyCustomerInvoiceToken(
+      queryToken,
+      String(invoice._id),
+      String(invoice.businessId)
+    );
+
+    if (isCustomerTokenValid) {
+      res.json({ invoice: sanitizePublicInvoice(invoice), accessMode: 'customer' });
+      return;
+    }
+
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      try {
+        const decoded = verifyToken(authHeader.split(' ')[1]);
+        if (decoded && String(decoded.businessId) === String(invoice.businessId)) {
+          res.json({ invoice, accessMode: 'staff' });
+          return;
+        }
+      } catch {
+        // Fall through to 401 below
+      }
+    }
+
+    res.status(401).json({ message: 'Unauthorized: Valid share token or staff login required' });
   } catch (e: any) { res.status(500).json({ message: e.message }); }
 };
 

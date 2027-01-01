@@ -66,8 +66,12 @@ export function buildInvoiceWhatsAppMessage(invoice: any, business: any, originU
   const baseOrigin =
     originUrl ||
     (typeof window !== 'undefined' ? window.location.origin : 'https://bizerp-frontend.vercel.app');
-  if (invoice?._id) {
-    lines.push('', `View / Download Invoice PDF:`, `${baseOrigin}/print/invoice/${invoice._id}?view=customer`);
+  if (invoice?._id && invoice?.shareToken) {
+    lines.push(
+      '',
+      `View / Download Invoice PDF:`,
+      `${baseOrigin}/view/invoice/${invoice._id}?token=${encodeURIComponent(invoice.shareToken)}`
+    );
   }
 
   lines.push('', `Thank you for your business!${bizPhone ? `\nPh: ${bizPhone}` : ''}`);

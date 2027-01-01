@@ -1,6 +1,6 @@
 'use client';
 import { Fragment, useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { Loader2, Download, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
 import PdfWatermark from '../../../../components/shared/PdfWatermark';
@@ -56,6 +56,7 @@ function numberToWords(num: number): string {
 
 export default function PrintableEstimationPage() {
   const { id } = useParams();
+  const router = useRouter();
   const [estimation, setEstimation] = useState<any>(null);
   const [business, setBusiness] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -81,13 +82,26 @@ export default function PrintableEstimationPage() {
     }
 
     const fetchData = async () => {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('erp_token') : null;
+      if (!token) {
+        setLoading(false);
+        router.replace('/login');
+        return;
+      }
       try {
         const isDev = process.env.NODE_ENV !== 'production';
         const fetchUrl = isDev
           ? `/backend-api/public/estimation/${id}`
           : `https://bizerp-api.vercel.app/api/v1/public/estimation/${id}`;
 
-        const res = await fetch(fetchUrl);
+        const res = await fetch(fetchUrl, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.status === 401 || res.status === 403) {
+          localStorage.removeItem('erp_token');
+          router.replace('/login');
+          return;
+        }
         if (!res.ok) throw new Error(`HTTP Error: ${res.status}`);
         const data = await res.json();
         setEstimation(data.estimation);
@@ -112,7 +126,7 @@ export default function PrintableEstimationPage() {
       }
     };
     if (id) fetchData();
-  }, [id]);
+  }, [id, router]);
 
   useEffect(() => {
     if (!estimation || typeof document === 'undefined') return;

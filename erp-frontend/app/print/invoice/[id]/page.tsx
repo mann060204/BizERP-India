@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { useParams, useSearchParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Loader2, Download, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
 import PrintColorSelect from '../../../../components/shared/PrintColorSelect';
@@ -46,6 +46,7 @@ function numberToWords(num: number): string {
 
 export default function PrintableInvoicePage() {
   const { id } = useParams();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [invoice, setInvoice] = useState<any>(null);
   const [business, setBusiness] = useState<any>(null);
@@ -55,23 +56,52 @@ export default function PrintableInvoicePage() {
   const [showDescription, setShowDescription] = useState(false);
   const [printColor, setPrintColor] = useState<string>('classic-navy');
   const [downloadingPdf, setDownloadingPdf] = useState(false);
-  const isCustomerView = searchParams.get('view') === 'customer';
+  const [accessMode, setAccessMode] = useState<'customer' | 'staff'>('customer');
+  const shareToken = searchParams.get('token') || '';
+  const isCustomerView = accessMode !== 'staff';
 
   const getPrintedName = getPrintedInvoiceItemName;
 
   useEffect(() => {
     const fetchData = async () => {
+      const staffToken = typeof window !== 'undefined' ? localStorage.getItem('erp_token') : null;
+      if (!staffToken && !shareToken.trim()) {
+        setLoading(false);
+        router.replace('/login');
+        return;
+      }
+
       try {
         const isDev = process.env.NODE_ENV !== 'production';
-        const fetchUrl = isDev 
+        const baseUrl = isDev
           ? `/backend-api/public/invoice/${id}`
           : `https://bizerp-api.vercel.app/api/v1/public/invoice/${id}`;
-          
-        const res = await fetch(fetchUrl);
+        const fetchUrl = shareToken.trim()
+          ? `${baseUrl}?token=${encodeURIComponent(shareToken.trim())}`
+          : baseUrl;
+
+        const headers: Record<string, string> = {};
+        if (staffToken && !shareToken.trim()) {
+          headers.Authorization = `Bearer ${staffToken}`;
+        }
+
+        const res = await fetch(fetchUrl, { headers });
+        if (res.status === 401 || res.status === 403) {
+          if (staffToken && !shareToken.trim() && typeof window !== 'undefined') {
+            localStorage.removeItem('erp_token');
+            router.replace('/login');
+            return;
+          }
+          throw new Error('Unauthorized: Valid login or invoice link required.');
+        }
         if (!res.ok) throw new Error(`HTTP Error: ${res.status} ${res.statusText}`);
 
-        
         const data = await res.json();
+        const resolvedMode: 'customer' | 'staff' =
+          data.accessMode === 'staff' && Boolean(staffToken) && !shareToken.trim()
+            ? 'staff'
+            : 'customer';
+        setAccessMode(resolvedMode);
         setInvoice(data.invoice);
         setBusiness(data.business);
         setShowDescription(Boolean(data.invoice?.printDescription));
@@ -80,9 +110,9 @@ export default function PrintableInvoicePage() {
             (typeof window !== 'undefined' ? localStorage.getItem(PRINT_COLOR_STORAGE_KEY) : null) ||
             'classic-navy'
         );
-        
-        // Auto print / share only in staff mode — customer view stays clean read-only for view & download
-        if (searchParams.get('view') !== 'customer') {
+
+        // Auto print / share only in authenticated staff mode
+        if (resolvedMode === 'staff') {
           setTimeout(() => {
             if (searchParams.get('action') === 'share') handleSharePdf();
             else if (searchParams.get('action') === 'print' || !searchParams.get('action')) window.print();
@@ -91,14 +121,13 @@ export default function PrintableInvoicePage() {
       } catch (e: any) {
         console.error('Fetch error:', e);
         toast.error(`Error: ${e.message}`);
-        // Inject error message into state so it renders on screen instead of generic div
         setInvoice({ __error: e.message });
       } finally {
         setLoading(false);
       }
     };
     if (id) fetchData();
-  }, [id]);
+  }, [id, shareToken, router]);
 
   if (loading) return <div className="flex justify-center items-center h-screen bg-white"><Loader2 className="w-12 h-12 animate-spin text-gray-400" /></div>;
   if (invoice?.__error) return <div className="p-10 text-center text-red-500 font-bold bg-white min-h-screen">Error: {invoice.__error}</div>;
