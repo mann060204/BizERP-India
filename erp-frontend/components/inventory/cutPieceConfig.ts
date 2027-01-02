@@ -153,7 +153,8 @@ export function getConvertUnitOptionsForCategory(category?: string): { key: stri
 export function getGroupConvertedChips(
   item: {
     category?: string;
-    dims?: { mtr?: number; wIn?: number; hIn?: number; remWIn?: number; lenIn?: number; ft?: number; remW?: number; remWUnit?: string; remLen?: number; lengthUnit?: string };
+    sizeDisplay?: string;
+    dims?: { mtr?: number; wIn?: number; hIn?: number; origW?: number; origWUnit?: string; origWIn?: number; remWIn?: number; lenIn?: number; ft?: number; remW?: number; remWUnit?: string; remLen?: number; lengthUnit?: string };
     remainingLength?: number;
     initialLength?: number;
     qty?: number;
@@ -174,9 +175,28 @@ export function getGroupConvertedChips(
     cat === 'Curtain Lace / Jhalar' ||
     (!d.wIn && !d.ft && String(item.unit || '').toLowerCase().startsWith('m'))
   ) {
-    const p = (custom || unitSettings.cloth) as Record<string, boolean | undefined>;
-    const wIn = Number(d.wIn || d.remWIn || (d.remW ? clothDimToInches(Number(d.remW), (d.remWUnit as ClothDimUnit) || 'Inch') : 0));
-    const hIn = Number(d.hIn || d.lenIn || (d.remLen ? clothDimToInches(Number(d.remLen), (d.lengthUnit as ClothDimUnit) || 'Mtr') : 0));
+    const p = { ...unitSettings.cloth, ...(custom || {}) } as Record<string, boolean | undefined>;
+    const rollMatch = String(item.sizeDisplay || '').match(/\((\d+(?:\.\d+)?)\s*"?\s*Roll\)/i);
+    const fallbackOrigWIn = d.origWIn
+      ? Number(d.origWIn)
+      : d.origW
+      ? clothDimToInches(Number(d.origW), (d.origWUnit as ClothDimUnit) || 'Inch')
+      : rollMatch
+      ? parseFloat(rollMatch[1])
+      : 0;
+    const wIn = Number(
+      d.wIn ||
+        d.remWIn ||
+        (d.remW ? clothDimToInches(Number(d.remW), (d.remWUnit as ClothDimUnit) || 'Inch') : 0) ||
+        fallbackOrigWIn
+    );
+    const mtrFallback = Number(d.mtr || baseQty || 0);
+    const hIn = Number(
+      d.hIn ||
+        d.lenIn ||
+        (d.remLen ? clothDimToInches(Number(d.remLen), (d.lengthUnit as ClothDimUnit) || 'Mtr') : 0) ||
+        (mtrFallback > 0 ? mtrFallback * 39.3700787 : 0)
+    );
     if (wIn > 0 && hIn > 0) {
       if (p.in) {
         chips.push({
@@ -463,12 +483,14 @@ export interface AlignedDimBlock {
 export function getAlignedDimensionBlocks(item: {
   category?: string;
   sizeDisplay?: string;
+  dims?: any;
   remainingLength?: number;
   initialLength?: number;
   qty?: number;
   unit?: string;
 }): AlignedDimBlock[] {
   const cat = normalizeCutPieceCategory(item.category, item.unit);
+  const d = item.dims || {};
   const remQty = Number(item.qty ?? item.remainingLength ?? item.initialLength ?? 0);
   const raw = String(item.sizeDisplay || (remQty > 0 ? `${remQty.toFixed(item.unit === 'Pcs' ? 0 : 2)} ${item.unit || ''}` : '')).trim();
   const blocks: AlignedDimBlock[] = [];
@@ -483,12 +505,24 @@ export function getAlignedDimensionBlocks(item: {
     pushDim('WIDTH', parts[1]);
     pushDim('DEPTH', parts[2]);
   } else if (cat === 'Sofa / Curtain Cloth') {
+    const rollMatch = raw.match(/\(([^)]*Roll)\)/i);
     const cleanMain = raw.replace(/\s*\([^)]*Roll\)/i, '').trim();
     const parts = cleanMain.split(/\s*[×x]\s*/i);
     if (parts.length >= 2) {
       pushDim('WIDTH', parts[0]);
       pushDim('LENGTH', parts[1]);
     } else {
+      const fallbackWidth =
+        Number(d.remW || 0) > 0
+          ? formatClothUnitNumber(Number(d.remW), (d.remWUnit as ClothDimUnit) || 'Inch')
+          : Number(d.wIn || d.remWIn || 0) > 0
+          ? formatInchShort(Number(d.wIn || d.remWIn))
+          : Number(d.origW || 0) > 0
+          ? formatClothUnitNumber(Number(d.origW), (d.origWUnit as ClothDimUnit) || 'Inch')
+          : rollMatch
+          ? rollMatch[1].replace(/\s*Roll$/i, '').trim()
+          : '';
+      if (fallbackWidth) pushDim('WIDTH', fallbackWidth);
       pushDim('LENGTH', cleanMain || raw);
     }
   } else if (cat === 'Roller / Zebra Blinds' || cat === 'Mosquito Net') {

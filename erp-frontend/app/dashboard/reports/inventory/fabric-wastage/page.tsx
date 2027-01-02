@@ -147,7 +147,13 @@ export default function FabricWastageReportPage() {
       setCutPieces(res.cutPieces || []);
       if (res.filterOptions) setServerFilterOptions(res.filterOptions);
       if (res.cutPieceSettings?.unitSettings) {
-        setUnitSettings({ ...DEFAULT_UNIT_SETTINGS, ...res.cutPieceSettings.unitSettings });
+        const saved = res.cutPieceSettings.unitSettings;
+        setUnitSettings({
+          cloth: { ...DEFAULT_UNIT_SETTINGS.cloth, ...(saved.cloth || {}) },
+          area: { ...DEFAULT_UNIT_SETTINGS.area, ...(saved.area || {}) },
+          track: { ...DEFAULT_UNIT_SETTINGS.track, ...(saved.track || {}) },
+          cushion: { ...DEFAULT_UNIT_SETTINGS.cushion, ...(saved.cushion || {}) },
+        });
       }
       if (Array.isArray(res.cutPieceSettings?.customShades)) {
         setCustomShades(res.cutPieceSettings.customShades);
@@ -1351,8 +1357,8 @@ export default function FabricWastageReportPage() {
                             </div>
                             <div className="text-[11px] text-slate-500 mt-0.5">{item.clothType || '—'}</div>
                           </td>
-                          <td className="py-3 px-2.5 min-w-[180px]">
-                            <div className="inline-flex items-end gap-1.5 flex-wrap">
+                          <td className="py-3 px-2.5 min-w-[235px]">
+                            <div className="inline-flex items-end gap-1.5 flex-nowrap">
                               {dimBlocks.map((b, idx) => (
                                 <React.Fragment key={`${b.label}-${idx}`}>
                                   {idx > 0 && <span className="text-slate-400 font-bold text-xs pb-0.5">×</span>}
