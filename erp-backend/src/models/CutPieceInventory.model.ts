@@ -24,6 +24,10 @@ export interface ICutPieceInventory extends Document {
   shadeHex?: string;
   clothType?: string;
   sizeDisplay?: string;
+  panno?: string;
+  karigar?: string;
+  description?: string;
+  convertUnits?: Record<string, boolean>;
   dims?: {
     mtr?: number;
     wIn?: number;
@@ -79,6 +83,10 @@ const CutPieceInventorySchema = new Schema<ICutPieceInventory>(
     shadeHex: { type: String, trim: true, default: '' },
     clothType: { type: String, trim: true, default: '' },
     sizeDisplay: { type: String, trim: true, default: '' },
+    panno: { type: String, trim: true, default: '' },
+    karigar: { type: String, trim: true, default: '' },
+    description: { type: String, trim: true, default: '' },
+    convertUnits: { type: Schema.Types.Mixed, default: undefined },
     dims: {
       mtr: { type: Number },
       wIn: { type: Number },

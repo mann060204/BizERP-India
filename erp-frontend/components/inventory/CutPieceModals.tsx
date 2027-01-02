@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  CheckSquare,
   Loader2,
   Palette,
   Plus,
@@ -19,12 +20,15 @@ import {
   CUT_PIECE_CATEGORIES,
   ClothDimUnit,
   ClothRateUnit,
+  CutPieceConvertUnits,
   CutPieceUnitSettings,
   ShadeDefinition,
   clothDimToInches,
   clothDimToMeters,
   formatClothUnitNumber,
   formatInchShort,
+  getConvertUnitGroupKey,
+  getConvertUnitOptionsForCategory,
   getGroupConvertedChips,
   normalizeCutPieceCategory,
   resolveShade,
@@ -72,6 +76,9 @@ export function AddCutPieceModal({
   const [clothType, setClothType] = useState('');
   const [rack, setRack] = useState('Rack A-1');
   const [reason, setReason] = useState('Side Cutting');
+  const [description, setDescription] = useState('');
+  const [karigar, setKarigar] = useState('');
+  const [convertUnits, setConvertUnits] = useState<CutPieceConvertUnits>(() => ({ ...unitSettings.cloth }));
 
   // Shade picker
   const [shadeCode, setShadeCode] = useState('SH-01');
@@ -122,7 +129,15 @@ export function AddCutPieceModal({
       setDeductMainStock(false);
       setRecordType(source.status === 'Dead Wastage' ? 'Dead Wastage' : 'Available');
       setReason(source.reason || 'Side Cutting');
+      setDescription(source.description || '');
+      setKarigar(source.karigar || '');
       setCategory(normalizedCat);
+      const grpKey = getConvertUnitGroupKey(normalizedCat);
+      setConvertUnits(
+        source.convertUnits && typeof source.convertUnits === 'object'
+          ? { ...source.convertUnits }
+          : { ...(unitSettings[grpKey] as unknown as Record<string, boolean>) }
+      );
       setProductId(source.productId ? String(source.productId) : '');
       setItemName(source.fabricName || source.itemName || '');
       setSupplierName(source.supplierName || source.supplier || '');
@@ -164,6 +179,9 @@ export function AddCutPieceModal({
     } else {
       setRecordType('Available');
       setReason('Side Cutting');
+      setDescription('');
+      setKarigar('');
+      setConvertUnits({ ...(unitSettings.cloth as unknown as Record<string, boolean>) });
       setEntryMode('batch');
       setDeductMainStock(false);
       setCategory('Sofa / Curtain Cloth');
@@ -392,7 +410,7 @@ export function AddCutPieceModal({
       dims = { wIn: parseFloat(parts[0]) || 16, hIn: parseFloat(parts[1]) || 16 };
     }
 
-    const chips = getGroupConvertedChips({ category, dims, qty, unit }, unitSettings);
+    const chips = getGroupConvertedChips({ category, dims, qty, unit }, unitSettings, convertUnits);
     return {
       qty: Math.round(qty * 1000) / 1000,
       unit,
@@ -433,6 +451,7 @@ export function AddCutPieceModal({
     cushPcs,
     rate,
     unitSettings,
+    convertUnits,
   ]);
 
   const activeShade = resolveShade(shadeCode, shadeCard);
@@ -461,6 +480,15 @@ export function AddCutPieceModal({
     }
     setSaving(true);
     try {
+      const safeCat = normalizeCutPieceCategory(category);
+      const pannoStr =
+        safeCat === 'Sofa / Curtain Cloth'
+          ? formatClothUnitNumber(parseFloat(origW) || 54, origWUnit)
+          : safeCat === 'Curtain Track / Channel'
+          ? `${origBarFt} Ft`
+          : remW
+          ? `${remW}"`
+          : 'Std';
       await onSave({
         category,
         itemName: itemName.trim(),
@@ -474,6 +502,10 @@ export function AddCutPieceModal({
         clothType: clothType.trim(),
         rack: rack.trim() || 'Cut-Piece Rack',
         reason: reason.trim() || 'Side Cutting',
+        description: description.trim(),
+        karigar: karigar.trim(),
+        panno: pannoStr,
+        convertUnits,
         sizeDisplay: computed.sizeDisplay,
         dims: computed.dims,
         qty: computed.qty,
@@ -643,7 +675,12 @@ export function AddCutPieceModal({
               <label className="block text-xs font-bold text-slate-700 mb-1">Category *</label>
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) => {
+                  const nextCat = e.target.value;
+                  setCategory(nextCat);
+                  const grp = getConvertUnitGroupKey(nextCat);
+                  setConvertUnits({ ...(unitSettings[grp] as unknown as Record<string, boolean>) });
+                }}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold bg-white"
               >
                 <option value="Sofa / Curtain Cloth">1. Sofa / Curtain Cloth (Mtr)</option>
@@ -747,6 +784,30 @@ export function AddCutPieceModal({
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder="e.g. Side Cutting, Roll End"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm"
+              />
+            </div>
+          </div>
+
+          {/* Description / Remarks & Karigar */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1">Description / Remarks</label>
+              <textarea
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="e.g. Clean side-cut piece, suitable for 18x18 cushion covers or small window blind..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#5b46f6]/30 focus:border-[#5b46f6]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Karigar / Staff (Optional)</label>
+              <input
+                type="text"
+                value={karigar}
+                onChange={(e) => setKarigar(e.target.value)}
+                placeholder="e.g. Ramesh Karigar, Kiran"
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm"
               />
             </div>
@@ -1015,18 +1076,31 @@ export function AddCutPieceModal({
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-                      <span className="px-2.5 py-1 rounded-lg bg-purple-50 text-purple-700 border border-purple-200">
-                        In: {computed.clothConv.inText}
-                      </span>
-                      <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200">
-                        Ft: {computed.clothConv.ftText}
-                      </span>
-                      <span className="px-2.5 py-1 rounded-lg bg-cyan-50 text-cyan-800 border border-cyan-200">
-                        Mtr: {computed.clothConv.mtrText}
-                      </span>
-                      <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        Sq.Ft: {computed.clothConv.sqftText}
-                      </span>
+                      {convertUnits.in && (
+                        <span className="px-2.5 py-1 rounded-lg bg-purple-50 text-purple-700 border border-purple-200">
+                          In: {computed.clothConv.inText}
+                        </span>
+                      )}
+                      {convertUnits.ft && (
+                        <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          Ft: {computed.clothConv.ftText}
+                        </span>
+                      )}
+                      {convertUnits.mtr && (
+                        <span className="px-2.5 py-1 rounded-lg bg-cyan-50 text-cyan-800 border border-cyan-200">
+                          Mtr: {computed.clothConv.mtrText}
+                        </span>
+                      )}
+                      {convertUnits.sqft && (
+                        <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          Sq.Ft: {computed.clothConv.sqftText}
+                        </span>
+                      )}
+                      {!convertUnits.in && !convertUnits.ft && !convertUnits.mtr && !convertUnits.sqft && (
+                        <span className="text-[11px] text-slate-400 italic">
+                          Tick any unit below to preview conversion
+                        </span>
+                      )}
                     </div>
                   </div>
                 )}
@@ -1420,6 +1494,40 @@ export function AddCutPieceModal({
             )}
           </div>
 
+          {/* Per-Item Unit Convert Tick-Mark Selector */}
+          <div className="p-3 rounded-xl bg-sky-50/60 border border-sky-200 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-sky-900 flex items-center gap-1.5">
+                <CheckSquare className="w-3.5 h-3.5 text-[#5b46f6]" />
+                Select Units to Convert &amp; Show (Tick Mark)
+              </span>
+              <span className="text-[10px] font-semibold text-sky-700">
+                Jo unit tick karenge wahi table me convert hokar dikhega
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 text-xs font-bold text-slate-800">
+              {getConvertUnitOptionsForCategory(category).map((opt) => (
+                <label
+                  key={opt.key}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-sky-200 hover:border-[#5b46f6] cursor-pointer shadow-2xs transition"
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(convertUnits[opt.key])}
+                    onChange={(e) =>
+                      setConvertUnits((prev) => ({
+                        ...prev,
+                        [opt.key]: e.target.checked,
+                      }))
+                    }
+                    className="w-4 h-4 accent-[#5b46f6] cursor-pointer"
+                  />
+                  <span>{opt.label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
           {/* Live Calculation Summary Banner */}
           <div className="p-3.5 rounded-xl bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -1430,17 +1538,11 @@ export function AddCutPieceModal({
                 {computed.qty.toFixed(computed.unit === 'Pcs' ? 0 : 2)} {computed.unit} • ₹
                 {computed.value.toLocaleString('en-IN')}
               </div>
-              {computed.clothConv ? (
-                <div className="text-[11px] text-sky-300 mt-0.5">
-                  {computed.clothConv.footerText}
-                </div>
-              ) : (
-                computed.chips.length > 0 && (
-                  <div className="text-[11px] text-sky-300 mt-0.5">
-                    Converted: {computed.chips.map((c) => c.text).join('  |  ')}
-                  </div>
-                )
-              )}
+              <div className="text-[11px] text-sky-300 mt-0.5">
+                {computed.chips.length > 0
+                  ? `Selected Converted Units: ${computed.chips.map((c) => c.text).join('  |  ')}`
+                  : 'No converted unit ticked'}
+              </div>
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -1771,6 +1873,11 @@ export function RackTagPrintModal({
               </div>
             </div>
             {conv && <div className="text-[10px] text-slate-600 font-semibold">Conv: {conv}</div>}
+            {item.description && (
+              <div className="text-[10px] text-slate-700 pt-1 border-t border-slate-200">
+                <b>Desc:</b> {item.description}
+              </div>
+            )}
           </div>
           <div className="flex justify-end gap-2 print:hidden">
             <button
@@ -1812,7 +1919,8 @@ export function UnitConverterSettingsModal({
   const [draft, setDraft] = useState<CutPieceUnitSettings>(unitSettings);
   const [saving, setSaving] = useState(false);
 
-  const [clothMtr, setClothMtr] = useState('5.00');
+  const [clothWIn, setClothWIn] = useState('18');
+  const [clothHIn, setClothHIn] = useState('64');
   const [areaW, setAreaW] = useState('48');
   const [areaH, setAreaH] = useState('36');
   const [trackFt, setTrackFt] = useState('4.5');
@@ -1825,7 +1933,9 @@ export function UnitConverterSettingsModal({
 
   if (!open) return null;
 
-  const mtrVal = parseFloat(clothMtr) || 0;
+  const cWIn = parseFloat(clothWIn) || 0;
+  const cHIn = parseFloat(clothHIn) || 0;
+  const cSqft = (cWIn * cHIn) / 144;
   const aW = parseFloat(areaW) || 0;
   const aH = parseFloat(areaH) || 0;
   const sqft = (aW * aH) / 144;
@@ -1889,25 +1999,41 @@ export function UnitConverterSettingsModal({
               <div className="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-100 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold text-indigo-900 uppercase">
-                    Sofa / Curtain Cloth &amp; Lace (Base: Mtr)
+                    Sofa / Curtain Cloth &amp; Lace (W × H in Inches)
                   </span>
-                  <span className="text-[11px] font-semibold text-indigo-600">1 Mtr = 3.2808 Ft = 39.37&quot;</span>
+                  <span className="text-[11px] font-semibold text-indigo-600">
+                    12&quot; = 1 Ft • 39.37&quot; = 1 Mtr
+                  </span>
                 </div>
-                <div className="flex items-center gap-3">
-                  <label className="text-xs font-bold text-slate-700 shrink-0">Enter Meters:</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={clothMtr}
-                    onChange={(e) => setClothMtr(e.target.value)}
-                    className="w-32 px-3 py-1.5 rounded-xl border border-slate-300 text-sm font-bold bg-white"
-                  />
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">W — Width (IN)</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={clothWIn}
+                      onChange={(e) => setClothWIn(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-xl border border-slate-300 text-sm font-bold bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      H — Height / Length (IN)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={clothHIn}
+                      onChange={(e) => setClothHIn(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-xl border border-slate-300 text-sm font-bold bg-white"
+                    />
+                  </div>
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-center">
                   {[
-                    ['Feet (Ft)', `${(mtrVal * 3.28084).toFixed(2)} Ft`],
-                    ['Inches (")', `${(mtrVal * 39.3701).toFixed(2)}"`],
-                    ['Centimeters', `${(mtrVal * 100).toFixed(0)} cm`],
+                    ['Feet (W × H Ft)', `${(cWIn / 12).toFixed(2)} × ${(cHIn / 12).toFixed(2)} Ft`],
+                    ['Meters (W × H Mtr)', `${(cWIn / 39.3701).toFixed(2)} × ${(cHIn / 39.3701).toFixed(2)} Mtr`],
+                    ['Area (Sq.Ft)', `${cSqft.toFixed(2)} Sq.Ft`],
                   ].map(([l, v]) => (
                     <div key={l} className="p-2 rounded-xl bg-white border border-indigo-100">
                       <div className="text-[10px] font-semibold text-slate-500">{l}</div>
@@ -1917,34 +2043,45 @@ export function UnitConverterSettingsModal({
                 </div>
               </div>
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                <div className="text-xs font-bold text-slate-800">Table Display Badges for Cloth &amp; Lace:</div>
+                <div className="text-xs font-bold text-slate-800">
+                  Table Display Badges for Cloth &amp; Lace (2D Exact Size Converter):
+                </div>
                 <div className="flex flex-wrap gap-4 text-xs font-semibold text-slate-700">
                   <label className="inline-flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={draft.cloth.ft}
-                      onChange={(e) => setDraft({ ...draft, cloth: { ...draft.cloth, ft: e.target.checked } })}
-                      className="w-4 h-4 accent-[#5b46f6]"
-                    />
-                    Show Feet (Ft)
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={draft.cloth.in}
+                      checked={Boolean(draft.cloth.in)}
                       onChange={(e) => setDraft({ ...draft, cloth: { ...draft.cloth, in: e.target.checked } })}
                       className="w-4 h-4 accent-[#5b46f6]"
                     />
-                    Show Inches (&quot;)
+                    Show Inches (W&quot; × L&quot;)
                   </label>
                   <label className="inline-flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={draft.cloth.cm}
-                      onChange={(e) => setDraft({ ...draft, cloth: { ...draft.cloth, cm: e.target.checked } })}
+                      checked={Boolean(draft.cloth.ft)}
+                      onChange={(e) => setDraft({ ...draft, cloth: { ...draft.cloth, ft: e.target.checked } })}
                       className="w-4 h-4 accent-[#5b46f6]"
                     />
-                    Show Centimeters (cm)
+                    Show Feet (W × L Ft)
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.cloth.mtr)}
+                      onChange={(e) => setDraft({ ...draft, cloth: { ...draft.cloth, mtr: e.target.checked } })}
+                      className="w-4 h-4 accent-[#5b46f6]"
+                    />
+                    Show Meters (W × L Mtr)
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.cloth.sqft)}
+                      onChange={(e) => setDraft({ ...draft, cloth: { ...draft.cloth, sqft: e.target.checked } })}
+                      className="w-4 h-4 accent-[#5b46f6]"
+                    />
+                    Show Area (Sq.Ft)
                   </label>
                 </div>
               </div>

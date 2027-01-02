@@ -240,7 +240,11 @@ export const getWastageReport = async (req: AuthRequest, res: Response): Promise
         shadeCode: String(cp.shadeCode || b?.shadeNo || '').trim(),
         shadeNo: String(cp.shadeCode || b?.shadeNo || '').trim(),
         supplierName: String(cp.supplierName || b?.supplierName || prod?.supplierMillName || '').trim(),
-        widthPanno: String(prod?.fabricWidth || '').trim(),
+        widthPanno: String(cp.panno || prod?.fabricWidth || '').trim(),
+        panno: String(cp.panno || prod?.fabricWidth || '').trim(),
+        karigar: String(cp.karigar || '').trim(),
+        description: String(cp.description || '').trim(),
+        convertUnits: cp.convertUnits || undefined,
       };
     });
 
@@ -920,6 +924,10 @@ export const createCutPiece = async (req: AuthRequest, res: Response): Promise<v
       shadeHex,
       clothType,
       rack,
+      panno,
+      karigar,
+      description,
+      convertUnits,
       sizeDisplay,
       dims,
       qty,
@@ -1010,6 +1018,10 @@ export const createCutPiece = async (req: AuthRequest, res: Response): Promise<v
             shadeHex: String(shadeHex || '').trim(),
             clothType: String(clothType || '').trim(),
             sizeDisplay: String(sizeDisplay || '').trim(),
+            panno: String(panno || linkedProduct?.fabricWidth || '').trim(),
+            karigar: String(karigar || '').trim(),
+            description: String(description || '').trim(),
+            convertUnits: convertUnits && typeof convertUnits === 'object' ? convertUnits : undefined,
             dims: dims || {},
             badges: Array.isArray(badges) ? badges : [],
             entryMode: entryMode === 'manual' ? 'manual' : 'batch',
@@ -1122,6 +1134,10 @@ export const updateCutPiece = async (req: AuthRequest, res: Response): Promise<v
       clothType,
       rack,
       reason,
+      panno,
+      karigar,
+      description,
+      convertUnits,
       sizeDisplay,
       dims,
       qty,
@@ -1143,6 +1159,10 @@ export const updateCutPiece = async (req: AuthRequest, res: Response): Promise<v
     if (clothType !== undefined) cp.clothType = String(clothType).trim();
     if (rack !== undefined) cp.storageLocation = String(rack).trim() || 'Cut-Piece Rack';
     if (reason !== undefined) cp.reason = String(reason).trim();
+    if (panno !== undefined) cp.panno = String(panno).trim();
+    if (karigar !== undefined) cp.karigar = String(karigar).trim();
+    if (description !== undefined) cp.description = String(description).trim();
+    if (convertUnits !== undefined) cp.convertUnits = convertUnits && typeof convertUnits === 'object' ? convertUnits : undefined;
     if (sizeDisplay !== undefined) cp.sizeDisplay = String(sizeDisplay).trim();
     if (dims !== undefined) cp.dims = dims;
     if (unit !== undefined) cp.unit = String(unit).trim() || cp.unit;

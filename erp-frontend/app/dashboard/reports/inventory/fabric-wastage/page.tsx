@@ -14,6 +14,7 @@ import {
   DEFAULT_SHADE_CARD,
   DEFAULT_UNIT_SETTINGS,
   ShadeDefinition,
+  getAlignedDimensionBlocks,
   getCutPieceWidthHeightInfo,
   getGroupConvertedChips,
   resolveShade,
@@ -44,7 +45,6 @@ import {
   Truck,
   Palette,
   SlidersHorizontal,
-  Search,
   MapPin,
   CheckCircle2,
   Hash,
@@ -79,11 +79,8 @@ export default function FabricWastageReportPage() {
   const [unitSettings, setUnitSettings] = useState<CutPieceUnitSettings>(DEFAULT_UNIT_SETTINGS);
   const [customShades, setCustomShades] = useState<ShadeDefinition[]>([]);
 
-  // Cut-Piece / Supplier / Dead Wastage Toolbar Filters
-  const [cpSearch, setCpSearch] = useState('');
-  const [cpCategory, setCpCategory] = useState('ALL');
-  const [cpSupplier, setCpSupplier] = useState('ALL');
-  const [cpStatus, setCpStatus] = useState('ALL');
+  // Cut-Piece / Dead Wastage 12-Field Filters + Quick Swatch Filter
+  const [cpFilters, setCpFilters] = useState<AdvancedInventoryFilterState>(DEFAULT_ADVANCED_INVENTORY_FILTERS);
   const [cpShadeFilter, setCpShadeFilter] = useState('ALL');
 
   // Detailed Wastage Log 12-Field Filters
@@ -265,14 +262,26 @@ export default function FabricWastageReportPage() {
     return [...deadCps, ...deadLogs].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [cutPieces, entries]);
 
-  // Distinct supplier dropdown options for Cut-Piece filter bar
-  const allSupplierOptions = useMemo(() => {
-    const s = new Set<string>();
-    suppliersList.forEach((x) => x.name && s.add(x.name));
-    cutPieces.forEach((c) => c.supplierName && s.add(c.supplierName));
-    entries.forEach((e) => e.supplierName && s.add(e.supplierName));
-    return Array.from(s).sort((a, b) => a.localeCompare(b));
-  }, [suppliersList, cutPieces, entries]);
+  // Dropdown options for Cut-Piece / Dead Wastage 12-Field Search
+  const cpFilterOptions: AdvancedInventoryFilterOptions = useMemo(() => {
+    const collect = (arr: any[], getter: (x: any) => string, extra: string[] = []) => {
+      const s = new Set<string>(extra.filter(Boolean));
+      arr.forEach((row) => {
+        const v = String(getter(row) || '').trim();
+        if (v) s.add(v);
+      });
+      return Array.from(s).sort((a, b) => a.localeCompare(b));
+    };
+    const allItems = [...cutPieces, ...deadWastageRows];
+    return {
+      categories: collect(allItems, (r) => r.category, [...CUT_PIECE_CATEGORIES]),
+      colours: collect(allItems, (r) => resolveShade(r.shadeCode, shadeCard).name),
+      suppliers: collect(allItems, (r) => r.supplierName, suppliersList.map((s) => s.name)),
+      widths: collect(allItems, (r) => r.panno || r.widthPanno),
+      reasons: collect(allItems, (r) => r.reason, ['Side Cutting', ...WASTAGE_REASONS]),
+      karigars: collect(allItems, (r) => r.karigar || r.staffName, serverFilterOptions.staffNames || []),
+    };
+  }, [cutPieces, deadWastageRows, suppliersList, serverFilterOptions, shadeCard]);
 
   // Active shade codes present in Cut-Pieces / Dead Wastage
   const usedShadeCodes = useMemo(() => {
@@ -281,22 +290,61 @@ export default function FabricWastageReportPage() {
     return Array.from(s);
   }, [cutPieces]);
 
-  // Filtered rows for Cut-Piece Inventory OR Dead Wastage Log tabs
+  // Filtered rows for Cut-Piece Inventory OR Dead Wastage Log tabs (Combined 12-Field AND Logic)
   const filteredCutPieceOrDeadRows = useMemo(() => {
-    const q = cpSearch.trim().toLowerCase();
+    const q = cpFilters.allSearch.trim().toLowerCase();
+    const itemQ = cpFilters.itemName.trim().toLowerCase();
+    const batchQ = cpFilters.batchNo.trim().toLowerCase();
+    const designQ = cpFilters.design.trim().toLowerCase();
+    const shadeQ = cpFilters.shadeNo.trim().toLowerCase();
+    const minM = cpFilters.minMtrs !== '' ? parseFloat(cpFilters.minMtrs) : null;
+    const maxM = cpFilters.maxMtrs !== '' ? parseFloat(cpFilters.maxMtrs) : null;
+    const minP = cpFilters.minPrice !== '' ? parseFloat(cpFilters.minPrice) : null;
+    const maxP = cpFilters.maxPrice !== '' ? parseFloat(cpFilters.maxPrice) : null;
+    const fromD = cpFilters.dateFrom ? new Date(`${cpFilters.dateFrom}T00:00:00.000Z`).getTime() : null;
+    const toD = cpFilters.dateTo ? new Date(`${cpFilters.dateTo}T23:59:59.999Z`).getTime() : null;
+
     const base = tab === 'dead' ? deadWastageRows : cutPieces.filter((c) => c.status !== 'Dead Wastage');
 
     return base.filter((item) => {
-      if (cpCategory !== 'ALL' && (item.category || '') !== cpCategory) return false;
-      if (cpSupplier !== 'ALL' && (item.supplierName || '') !== cpSupplier) return false;
-      if (tab !== 'dead' && cpStatus !== 'ALL') {
-        if (cpStatus === 'Used' && item.status !== 'Consumed') return false;
-        if (cpStatus === 'Available' && item.status !== 'Available' && item.status !== 'Partial') return false;
-        if (cpStatus === 'Partial' && item.status !== 'Partial') return false;
+      const sh = resolveShade(item.shadeCode, shadeCard);
+      const remQty = Number(item.remainingLength ?? item.initialLength ?? 0);
+      const itemRate = Number(item.purchaseRate || 0);
+      const pannoVal = String(item.panno || item.widthPanno || '').trim();
+      const karigarVal = String(item.karigar || item.staffName || '').trim();
+
+      if (cpFilters.category !== 'All' && (item.category || '') !== cpFilters.category) return false;
+      if (cpFilters.supplierName !== 'All' && (item.supplierName || '') !== cpFilters.supplierName) return false;
+      if (tab !== 'dead' && cpFilters.wastageType !== 'All') {
+        if (cpFilters.wastageType === 'Used' && item.status !== 'Consumed') return false;
+        if (cpFilters.wastageType === 'Available' && item.status !== 'Available' && item.status !== 'Partial')
+          return false;
+        if (cpFilters.wastageType === 'Partial' && item.status !== 'Partial') return false;
       }
       if (cpShadeFilter !== 'ALL' && (item.shadeCode || '') !== cpShadeFilter) return false;
+      if (
+        itemQ &&
+        !String(item.fabricName || '').toLowerCase().includes(itemQ) &&
+        !String(item.clothType || '').toLowerCase().includes(itemQ)
+      )
+        return false;
+      if (batchQ && !String(item.originalBatchNo || '').toLowerCase().includes(batchQ)) return false;
+      if (cpFilters.colour !== 'All' && sh.name !== cpFilters.colour) return false;
+      if (designQ && !String(item.designNo || '').toLowerCase().includes(designQ)) return false;
+      if (shadeQ && !`${sh.code} ${sh.name}`.toLowerCase().includes(shadeQ)) return false;
+      if (cpFilters.widthPanno !== 'All' && pannoVal !== cpFilters.widthPanno) return false;
+      if (cpFilters.reason !== 'All' && String(item.reason || '') !== cpFilters.reason) return false;
+      if (cpFilters.karigar !== 'All' && karigarVal !== cpFilters.karigar) return false;
+      if (minM !== null && !isNaN(minM) && remQty < minM) return false;
+      if (maxM !== null && !isNaN(maxM) && remQty > maxM) return false;
+      if (minP !== null && !isNaN(minP) && itemRate < minP) return false;
+      if (maxP !== null && !isNaN(maxP) && itemRate > maxP) return false;
+      if (fromD !== null || toD !== null) {
+        const rowTime = item.date || item.createdAt ? new Date(item.date || item.createdAt).getTime() : 0;
+        if (fromD !== null && rowTime < fromD) return false;
+        if (toD !== null && rowTime > toD) return false;
+      }
       if (q) {
-        const sh = resolveShade(item.shadeCode, shadeCard);
         const hay = [
           item.cutPieceCode,
           item.category,
@@ -307,6 +355,11 @@ export default function FabricWastageReportPage() {
           item.clothType,
           item.storageLocation,
           item.sizeDisplay,
+          item.description || '',
+          pannoVal,
+          item.reason || '',
+          karigarVal,
+          String(itemRate),
           sh.code,
           sh.name,
         ]
@@ -316,7 +369,32 @@ export default function FabricWastageReportPage() {
       }
       return true;
     });
-  }, [tab, cutPieces, deadWastageRows, cpSearch, cpCategory, cpSupplier, cpStatus, cpShadeFilter, shadeCard]);
+  }, [tab, cutPieces, deadWastageRows, cpFilters, cpShadeFilter, shadeCard]);
+
+  // Analytics rows synced with active Cut-Piece / Dead Wastage filters
+  const cpAnalyticsRows = useMemo(
+    () =>
+      filteredCutPieceOrDeadRows.map((item) => {
+        const sh = resolveShade(item.shadeCode, shadeCard);
+        const remQty = Number(item.remainingLength ?? item.initialLength ?? 0);
+        const val = Number(item.stockValue ?? Math.round(remQty * Number(item.purchaseRate || 0)));
+        return {
+          date: item.date || item.createdAt || new Date().toISOString(),
+          category: item.category || 'Sofa / Curtain Cloth',
+          colour: sh.name,
+          widthPanno: item.panno || item.widthPanno || 'Std',
+          supplierName: item.supplierName || 'General Mill',
+          issuedQty: remQty,
+          billedQty: item.status === 'Consumed' ? Number(item.initialLength || remQty) : 0,
+          wastageQty: remQty,
+          purchaseRate: Number(item.purchaseRate || 0),
+          wastageLossValue: val,
+          wastageType: item.status === 'Dead Wastage' ? 'Dead Wastage' : 'Reusable Cut-Piece',
+          reason: item.reason || 'Side Cutting',
+        };
+      }),
+    [filteredCutPieceOrDeadRows, shadeCard]
+  );
 
   // Supplier-wise Breakdown cards
   const supplierBreakdown = useMemo(() => {
@@ -558,14 +636,6 @@ export default function FabricWastageReportPage() {
     }
   };
 
-  const resetCpFilters = () => {
-    setCpSearch('');
-    setCpCategory('ALL');
-    setCpSupplier('ALL');
-    setCpStatus('ALL');
-    setCpShadeFilter('ALL');
-  };
-
   // ==========================================================================
   // EXISTING WASTAGE LOG MODAL HANDLERS
   // ==========================================================================
@@ -762,6 +832,7 @@ export default function FabricWastageReportPage() {
     { label: 'Date', getValue: (r) => fmtDate(r.date || r.createdAt) },
     { label: 'Category', getValue: (r) => r.category || '-' },
     { label: 'Item Name', getValue: (r) => r.fabricName },
+    { label: 'Description', getValue: (r) => r.description || '-' },
     { label: 'Supplier Name', getValue: (r) => r.supplierName || '-' },
     { label: 'Design No', getValue: (r) => r.designNo || '-' },
     { label: 'Batch No', getValue: (r) => r.originalBatchNo || '-' },
@@ -1043,74 +1114,41 @@ export default function FabricWastageReportPage() {
             </div>
           </div>
 
-          {/* Cut-Piece / Dead Wastage Filter Bar */}
+          {/* Cut-Piece / Dead Wastage 12-Field Filter Bar + Visual Colour Swatch Strip */}
           {(tab === 'cut-pieces' || tab === 'dead') && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
-                <div className="lg:col-span-4 relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={cpSearch}
-                    onChange={(e) => setCpSearch(e.target.value)}
-                    placeholder="Search CP ID, Item, D.No, Batch, Supplier, Rack..."
-                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#5b46f6]/30 focus:border-[#5b46f6]"
-                  />
-                </div>
-                <div className="lg:col-span-3">
-                  <select
-                    value={cpCategory}
-                    onChange={(e) => setCpCategory(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm bg-white font-medium"
-                  >
-                    <option value="ALL">All 8 Categories</option>
-                    {CUT_PIECE_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="lg:col-span-2">
-                  <select
-                    value={cpSupplier}
-                    onChange={(e) => setCpSupplier(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm bg-white font-medium"
-                  >
-                    <option value="ALL">All Suppliers</option>
-                    {allSupplierOptions.map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="lg:col-span-2">
-                  <select
-                    value={cpStatus}
-                    onChange={(e) => setCpStatus(e.target.value)}
-                    disabled={tab === 'dead'}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm bg-white font-medium disabled:opacity-50"
-                  >
-                    <option value="ALL">All Statuses</option>
-                    <option value="Available">Available</option>
-                    <option value="Partial">Partial Cut</option>
-                    <option value="Used">Used in Bill</option>
-                  </select>
-                </div>
-                <div className="lg:col-span-1">
-                  <button
-                    type="button"
-                    onClick={resetCpFilters}
-                    className="w-full py-2 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-600 cursor-pointer transition"
-                  >
-                    Reset
-                  </button>
-                </div>
+              <div className="-mx-1">
+                <AdvancedInventorySearch
+                  filters={cpFilters}
+                  setFilters={(updater) => {
+                    setCpFilters(updater);
+                    if (typeof updater !== 'function' && updater === DEFAULT_ADVANCED_INVENTORY_FILTERS) {
+                      setCpShadeFilter('ALL');
+                    }
+                  }}
+                  options={cpFilterOptions}
+                  totalCount={tab === 'dead' ? deadWastageRows.length : cutPieces.filter((c) => c.status !== 'Dead Wastage').length}
+                  filteredCount={filteredCutPieceOrDeadRows.length}
+                  showDateAndTypeFilters
+                  defaultExpanded={false}
+                  typeOptions={
+                    tab === 'dead'
+                      ? [
+                          { value: 'All', label: 'All Types' },
+                          { value: 'Dead Wastage', label: 'Dead Wastage' },
+                        ]
+                      : [
+                          { value: 'All', label: 'All Types' },
+                          { value: 'Available', label: 'Reusable Cut-Piece (Available)' },
+                          { value: 'Partial', label: 'Partial Cut' },
+                          { value: 'Used', label: 'Used in Bill' },
+                        ]
+                  }
+                />
               </div>
 
               {/* Visual Colour Swatch Filter Strip */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">
                   Colour Swatch:
                 </span>
@@ -1149,6 +1187,13 @@ export default function FabricWastageReportPage() {
           )}
         </section>
 
+        {/* Live Analytics & Graphs synced with active Cut-Piece / Dead Wastage filters */}
+        {(tab === 'cut-pieces' || tab === 'dead') && (
+          <div className="print:hidden">
+            <InventoryAnalyticsGraphs data={cpAnalyticsRows} defaultOpen={false} mode="cutpiece" />
+          </div>
+        )}
+
         {/* 4. CUT-PIECE INVENTORY / DEAD WASTAGE LOG HIGHLIGHTED TABLE */}
         {(tab === 'cut-pieces' || tab === 'dead') && (
           <section className="bg-white rounded-2xl border border-indigo-200/80 shadow-md shadow-indigo-950/5 overflow-hidden">
@@ -1183,19 +1228,13 @@ export default function FabricWastageReportPage() {
                     <th className="py-3.5 px-3 whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
                         <Ruler className="w-3.5 h-3.5 text-sky-300" />
-                        <span>Width</span>
-                      </div>
-                    </th>
-                    <th className="py-3.5 px-3 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
-                        <Ruler className="w-3.5 h-3.5 text-cyan-300" />
-                        <span>Height / Length</span>
-                      </div>
-                    </th>
-                    <th className="py-3.5 px-3 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
-                        <Ruler className="w-3.5 h-3.5 text-sky-300" />
                         <span>Exact Size &amp; Converted</span>
+                      </div>
+                    </th>
+                    <th className="py-3.5 px-3 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5">
+                        <FileText className="w-3.5 h-3.5 text-teal-300" />
+                        <span>Description / Remark</span>
                       </div>
                     </th>
                     <th className="py-3.5 px-3 whitespace-nowrap">
@@ -1227,14 +1266,14 @@ export default function FabricWastageReportPage() {
                 <tbody className="divide-y divide-slate-100 text-sm">
                   {loading ? (
                     <tr>
-                      <td colSpan={11} className="py-12 text-center text-slate-400">
+                      <td colSpan={10} className="py-12 text-center text-slate-400">
                         <Loader2 className="w-5 h-5 animate-spin mx-auto mb-1" />
                         Loading cut-piece inventory...
                       </td>
                     </tr>
                   ) : filteredCutPieceOrDeadRows.length === 0 ? (
                     <tr>
-                      <td colSpan={11} className="py-12 text-center text-slate-400 text-sm font-semibold">
+                      <td colSpan={10} className="py-12 text-center text-slate-400 text-sm font-semibold">
                         No {tab === 'dead' ? 'dead wastage' : 'cut-piece'} records match your current filters.
                       </td>
                     </tr>
@@ -1242,6 +1281,7 @@ export default function FabricWastageReportPage() {
                     filteredCutPieceOrDeadRows.map((item) => {
                       const sh = resolveShade(item.shadeCode, shadeCard);
                       const wh = getCutPieceWidthHeightInfo(item);
+                      const dimBlocks = getAlignedDimensionBlocks(item);
                       const statusCls =
                         item.status === 'Available'
                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
@@ -1290,31 +1330,31 @@ export default function FabricWastageReportPage() {
                             </div>
                             <div className="text-[11px] text-slate-500 mt-0.5">{item.clothType || '—'}</div>
                           </td>
-                          <td className="py-3 px-3 whitespace-nowrap">
-                            <div className="font-bold text-slate-900 text-xs sm:text-sm">{wh.widthMain}</div>
-                            {wh.widthSub && (
-                              <div className="text-[10.5px] font-semibold text-slate-500 mt-0.5">{wh.widthSub}</div>
-                            )}
-                          </td>
-                          <td className="py-3 px-3 whitespace-nowrap">
-                            <div className="font-bold text-slate-900 text-xs sm:text-sm">{wh.heightMain}</div>
-                            {wh.heightSub && (
-                              <div className="text-[10.5px] font-semibold text-slate-500 mt-0.5">{wh.heightSub}</div>
-                            )}
-                          </td>
                           <td className="py-3 px-3">
-                            <div className="font-bold text-slate-900 whitespace-nowrap text-xs sm:text-sm">
-                              {item.sizeDisplay || `${remQty.toFixed(2)} ${item.unit}`}
+                            <div className="inline-flex items-end gap-1.5 flex-wrap">
+                              {dimBlocks.map((b, idx) => (
+                                <React.Fragment key={`${b.label}-${idx}`}>
+                                  {idx > 0 && <span className="text-slate-400 font-bold text-xs pb-0.5">×</span>}
+                                  <div className="flex flex-col items-start leading-tight">
+                                    <span className="text-[9px] font-extrabold uppercase tracking-wider text-indigo-600">
+                                      {b.label}
+                                    </span>
+                                    <span className="font-extrabold text-slate-900 whitespace-nowrap text-xs sm:text-sm">
+                                      {b.val}
+                                    </span>
+                                  </div>
+                                </React.Fragment>
+                              ))}
                               {wh.origRollTag &&
                                 item.sizeDisplay &&
                                 !item.sizeDisplay.toLowerCase().includes('roll') && (
-                                  <span className="ml-1.5 text-[11px] font-semibold text-slate-500">
+                                  <span className="text-[11px] font-semibold text-slate-500 pb-0.5">
                                     {wh.origRollTag}
                                   </span>
                                 )}
                             </div>
                             {chips.length > 0 && (
-                              <div className="flex flex-wrap gap-1 mt-1">
+                              <div className="flex flex-wrap gap-1 mt-1.5">
                                 {chips.map((ch, idx) => (
                                   <span
                                     key={idx}
@@ -1336,6 +1376,18 @@ export default function FabricWastageReportPage() {
                                   </span>
                                 ))}
                               </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 max-w-[220px]">
+                            {item.description ? (
+                              <div className="text-xs text-slate-700 leading-snug font-medium">{item.description}</div>
+                            ) : (
+                              <div className="text-xs text-slate-400 italic">—</div>
+                            )}
+                            {item.reason && (
+                              <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                                {item.reason}
+                              </span>
                             )}
                           </td>
                           <td className="py-3 px-3 whitespace-nowrap">
@@ -1458,7 +1510,7 @@ export default function FabricWastageReportPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        setCpSupplier(s.name);
+                        setCpFilters((prev) => ({ ...prev, supplierName: s.name }));
                         setTab('cut-pieces');
                         toast.success(`Filtered by supplier: ${s.name}`);
                       }}

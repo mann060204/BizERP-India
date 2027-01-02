@@ -43,15 +43,17 @@ export interface ShadeDefinition {
   group: 'neutral' | 'warm' | 'cool';
 }
 
+export type CutPieceConvertUnits = Record<string, boolean>;
+
 export interface CutPieceUnitSettings {
-  cloth: { ft: boolean; in: boolean; cm: boolean };
+  cloth: { in: boolean; ft: boolean; mtr: boolean; sqft: boolean; cm?: boolean };
   area: { ft: boolean; sqft: boolean; sqmtr: boolean };
   track: { in: boolean; mtr: boolean };
   cushion: { ft: boolean; cm: boolean };
 }
 
 export const DEFAULT_UNIT_SETTINGS: CutPieceUnitSettings = {
-  cloth: { ft: true, in: true, cm: false },
+  cloth: { in: true, ft: true, mtr: true, sqft: true, cm: false },
   area: { ft: true, sqft: true, sqmtr: false },
   track: { in: true, mtr: true },
   cushion: { ft: true, cm: true },
@@ -104,37 +106,103 @@ export function resolveShade(code: string | undefined, shadeCard: ShadeDefinitio
   );
 }
 
+export function getConvertUnitGroupKey(category?: string): keyof CutPieceUnitSettings {
+  const cat = normalizeCutPieceCategory(category);
+  if (cat === 'Sofa / Curtain Cloth' || cat === 'Curtain Lace / Jhalar') return 'cloth';
+  if (
+    cat === 'Roller / Zebra Blinds' ||
+    cat === 'Foam Sheet' ||
+    cat === 'Mosquito Net' ||
+    cat === 'Rugs / Carpets / Grass'
+  ) {
+    return 'area';
+  }
+  if (cat === 'Curtain Track / Channel') return 'track';
+  return 'cushion';
+}
+
+export function getConvertUnitOptionsForCategory(category?: string): { key: string; label: string }[] {
+  const g = getConvertUnitGroupKey(category);
+  if (g === 'cloth') {
+    return [
+      { key: 'in', label: 'Inches (")' },
+      { key: 'ft', label: 'Feet (Ft)' },
+      { key: 'mtr', label: 'Meters (Mtr)' },
+      { key: 'sqft', label: 'Area (Sq.Ft)' },
+    ];
+  }
+  if (g === 'area') {
+    return [
+      { key: 'ft', label: 'Feet (W × H Ft)' },
+      { key: 'sqft', label: 'Area (Sq.Ft)' },
+      { key: 'sqmtr', label: 'Area (Sq.Mtr)' },
+    ];
+  }
+  if (g === 'track') {
+    return [
+      { key: 'in', label: 'Inches (")' },
+      { key: 'mtr', label: 'Meters (Mtr)' },
+    ];
+  }
+  return [
+    { key: 'ft', label: 'Size in Feet (Ft)' },
+    { key: 'cm', label: 'Size in Cm' },
+  ];
+}
+
 export function getGroupConvertedChips(
   item: {
     category?: string;
-    dims?: { mtr?: number; wIn?: number; hIn?: number; ft?: number };
+    dims?: { mtr?: number; wIn?: number; hIn?: number; ft?: number; remW?: number; remWUnit?: string; remLen?: number; lengthUnit?: string };
     remainingLength?: number;
     initialLength?: number;
     qty?: number;
     unit?: string;
+    convertUnits?: CutPieceConvertUnits;
   },
-  unitSettings: CutPieceUnitSettings
+  unitSettings: CutPieceUnitSettings,
+  overridePrefs?: CutPieceConvertUnits | null
 ): { text: string; cls: string }[] {
   const chips: { text: string; cls: string }[] = [];
-  const cat = String(item.category || '');
+  const cat = normalizeCutPieceCategory(item.category, item.unit);
   const d = item.dims || {};
   const baseQty = Number(item.qty ?? item.remainingLength ?? item.initialLength ?? 0);
+  const custom = overridePrefs || item.convertUnits;
 
   if (
     cat === 'Sofa / Curtain Cloth' ||
     cat === 'Curtain Lace / Jhalar' ||
     (!d.wIn && !d.ft && String(item.unit || '').toLowerCase().startsWith('m'))
   ) {
-    const wIn = Number(d.wIn || 0);
-    const hIn = Number(d.hIn || 0);
-    if (cat === 'Sofa / Curtain Cloth' && wIn > 0 && hIn > 0) {
-      if (unitSettings.cloth.ft) {
+    const p = (custom || unitSettings.cloth) as Record<string, boolean | undefined>;
+    const wIn = Number(d.wIn || (d.remW ? clothDimToInches(Number(d.remW), (d.remWUnit as ClothDimUnit) || 'Inch') : 0));
+    const hIn = Number(d.hIn || (d.remLen ? clothDimToInches(Number(d.remLen), (d.lengthUnit as ClothDimUnit) || 'Mtr') : 0));
+    if (wIn > 0 && hIn > 0) {
+      if (p.in) {
         chips.push({
-          text: `${(wIn / 12).toFixed(2)} Ft × ${(hIn / 12).toFixed(2)} Ft`,
-          cls: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+          text: `${formatInchShort(wIn)} × ${formatInchShort(hIn)}`,
+          cls: 'bg-violet-50 text-violet-800 border-violet-200',
         });
       }
-      if (unitSettings.cloth.cm) {
+      if (p.ft) {
+        chips.push({
+          text: `${(wIn / 12).toFixed(2)} Ft × ${(hIn / 12).toFixed(2)} Ft`,
+          cls: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+        });
+      }
+      if (p.mtr) {
+        chips.push({
+          text: `${(wIn / 39.3700787).toFixed(2)} Mtr × ${(hIn / 39.3700787).toFixed(2)} Mtr`,
+          cls: 'bg-sky-50 text-sky-800 border-sky-200',
+        });
+      }
+      if (p.sqft) {
+        chips.push({
+          text: `${((wIn * hIn) / 144).toFixed(2)} Sq.Ft`,
+          cls: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+        });
+      }
+      if (p.cm) {
         chips.push({
           text: `${(wIn * 2.54).toFixed(0)} × ${(hIn * 2.54).toFixed(0)} cm`,
           cls: 'bg-slate-100 text-slate-700 border-slate-200',
@@ -143,11 +211,13 @@ export function getGroupConvertedChips(
     } else {
       const mtr = Number(d.mtr || baseQty || 0);
       if (mtr > 0) {
-        if (unitSettings.cloth.ft)
+        if (p.ft)
           chips.push({ text: `${(mtr * 3.28084).toFixed(2)} Ft`, cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' });
-        if (unitSettings.cloth.in)
+        if (p.in)
           chips.push({ text: `${(mtr * 39.3701).toFixed(1)}"`, cls: 'bg-violet-50 text-violet-700 border-violet-200' });
-        if (unitSettings.cloth.cm)
+        if (p.mtr)
+          chips.push({ text: `${mtr.toFixed(2)} Mtr`, cls: 'bg-sky-50 text-sky-700 border-sky-200' });
+        if (p.cm)
           chips.push({ text: `${(mtr * 100).toFixed(0)} cm`, cls: 'bg-slate-100 text-slate-700 border-slate-200' });
       }
     }
@@ -157,38 +227,41 @@ export function getGroupConvertedChips(
     cat === 'Mosquito Net' ||
     cat === 'Rugs / Carpets / Grass'
   ) {
+    const p = (custom || unitSettings.area) as Record<string, boolean | undefined>;
     const wIn = Number(d.wIn || 0);
     const hIn = Number(d.hIn || 0);
     const sqft = wIn && hIn ? (wIn * hIn) / 144 : baseQty;
-    if (unitSettings.area.ft && wIn && hIn)
+    if (p.ft && wIn && hIn)
       chips.push({
-        text: `${(wIn / 12).toFixed(1)}×${(hIn / 12).toFixed(1)} Ft`,
+        text: `${(wIn / 12).toFixed(2)} Ft × ${(hIn / 12).toFixed(2)} Ft`,
         cls: 'bg-sky-50 text-sky-700 border-sky-200',
       });
-    if (unitSettings.area.sqft && sqft > 0)
+    if (p.sqft && sqft > 0)
       chips.push({ text: `${sqft.toFixed(2)} Sq.Ft`, cls: 'bg-cyan-50 text-cyan-800 border-cyan-200' });
-    if (unitSettings.area.sqmtr && sqft > 0)
+    if (p.sqmtr && sqft > 0)
       chips.push({
         text: `${(sqft * 0.092903).toFixed(2)} Sq.Mtr`,
         cls: 'bg-slate-100 text-slate-700 border-slate-200',
       });
   } else if (cat === 'Curtain Track / Channel') {
+    const p = (custom || unitSettings.track) as Record<string, boolean | undefined>;
     const ft = Number(d.ft || baseQty || 0);
     if (ft > 0) {
-      if (unitSettings.track.in)
+      if (p.in)
         chips.push({ text: `${(ft * 12).toFixed(1)}"`, cls: 'bg-amber-50 text-amber-800 border-amber-200' });
-      if (unitSettings.track.mtr)
+      if (p.mtr)
         chips.push({ text: `${(ft * 0.3048).toFixed(2)} Mtr`, cls: 'bg-orange-50 text-orange-800 border-orange-200' });
     }
   } else if (cat === 'Cushion / Pillow & Covers') {
+    const p = (custom || unitSettings.cushion) as Record<string, boolean | undefined>;
     const wIn = Number(d.wIn || 16);
     const hIn = Number(d.hIn || 16);
-    if (unitSettings.cushion.ft)
+    if (p.ft)
       chips.push({
         text: `${(wIn / 12).toFixed(2)}×${(hIn / 12).toFixed(2)} Ft`,
         cls: 'bg-pink-50 text-pink-700 border-pink-200',
       });
-    if (unitSettings.cushion.cm)
+    if (p.cm)
       chips.push({
         text: `${(wIn * 2.54).toFixed(0)}×${(hIn * 2.54).toFixed(0)} cm`,
         cls: 'bg-rose-50 text-rose-700 border-rose-200',
@@ -376,6 +449,89 @@ export function getCutPieceWidthHeightInfo(item: {
     heightSub: hIn > 0 ? `${(hIn / 12).toFixed(2)} Ft` : '',
     origRollTag,
   };
+}
+
+export interface AlignedDimBlock {
+  label: string;
+  val: string;
+}
+
+/**
+ * Returns aligned uppercase dimension blocks (WIDTH, LENGTH, HEIGHT, DEPTH, SIZE)
+ * stacked directly above each measurement value, matching the customer specification.
+ */
+export function getAlignedDimensionBlocks(item: {
+  category?: string;
+  sizeDisplay?: string;
+  remainingLength?: number;
+  initialLength?: number;
+  qty?: number;
+  unit?: string;
+}): AlignedDimBlock[] {
+  const cat = normalizeCutPieceCategory(item.category, item.unit);
+  const remQty = Number(item.qty ?? item.remainingLength ?? item.initialLength ?? 0);
+  const raw = String(item.sizeDisplay || (remQty > 0 ? `${remQty.toFixed(item.unit === 'Pcs' ? 0 : 2)} ${item.unit || ''}` : '')).trim();
+  const blocks: AlignedDimBlock[] = [];
+
+  const pushDim = (label: string, val?: string) => {
+    if (val && String(val).trim()) blocks.push({ label, val: String(val).trim() });
+  };
+
+  if (cat === 'Foam Sheet') {
+    const parts = raw.split(/\s*[×x]\s*/i);
+    pushDim('LENGTH', parts[0]);
+    pushDim('WIDTH', parts[1]);
+    pushDim('DEPTH', parts[2]);
+  } else if (cat === 'Sofa / Curtain Cloth') {
+    const cleanMain = raw.replace(/\s*\([^)]*Roll\)/i, '').trim();
+    const parts = cleanMain.split(/\s*[×x]\s*/i);
+    if (parts.length >= 2) {
+      pushDim('WIDTH', parts[0]);
+      pushDim('LENGTH', parts[1]);
+    } else {
+      pushDim('LENGTH', cleanMain || raw);
+    }
+  } else if (cat === 'Roller / Zebra Blinds' || cat === 'Mosquito Net') {
+    const parts = raw.split(/\s*[×x]\s*/i);
+    if (parts.length >= 2) {
+      pushDim('WIDTH', parts[0]);
+      pushDim('HEIGHT', parts[1]);
+    } else {
+      pushDim('WIDTH', raw);
+    }
+  } else if (cat === 'Rugs / Carpets / Grass') {
+    const mainPart = raw.split('(')[0].trim();
+    const parts = mainPart.split(/\s*[×x]\s*/i);
+    if (parts.length >= 2) {
+      pushDim('WIDTH', parts[0]);
+      pushDim('LENGTH', parts[1]);
+    } else {
+      pushDim('SIZE', raw);
+    }
+  } else if (cat === 'Curtain Track / Channel') {
+    pushDim('LENGTH', raw);
+  } else if (cat === 'Curtain Lace / Jhalar') {
+    const m = raw.match(/^([^(]+)\(([^)]+)\)/);
+    if (m) {
+      pushDim('LENGTH', m[1].trim());
+      pushDim('WIDTH', m[2].replace(/\s*W$/i, '').trim());
+    } else {
+      pushDim('LENGTH', raw);
+    }
+  } else if (cat === 'Cushion / Pillow & Covers') {
+    const mainPart = raw.split('(')[0].trim();
+    const parts = mainPart.split(/\s*[×x]\s*/i);
+    if (parts.length >= 2) {
+      pushDim('WIDTH', parts[0]);
+      pushDim('HEIGHT', parts[1]);
+    } else {
+      pushDim('SIZE', mainPart || raw);
+    }
+  } else {
+    pushDim('SIZE', raw);
+  }
+
+  return blocks.length > 0 ? blocks : [{ label: 'SIZE', val: raw || '—' }];
 }
 
 

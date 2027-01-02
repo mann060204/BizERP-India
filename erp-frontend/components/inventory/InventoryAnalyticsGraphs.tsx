@@ -34,8 +34,16 @@ export interface InventoryAnalyticsRow {
 
 const CHART_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#6366f1', '#ec4899', '#14b8a6'];
 
-export default function InventoryAnalyticsGraphs({ data }: { data: InventoryAnalyticsRow[] }) {
-  const [isOpen, setIsOpen] = useState(true);
+export default function InventoryAnalyticsGraphs({
+  data,
+  defaultOpen = true,
+  mode = 'wastage',
+}: {
+  data: InventoryAnalyticsRow[];
+  defaultOpen?: boolean;
+  mode?: 'wastage' | 'cutpiece';
+}) {
+  const [isOpen, setIsOpen] = useState(defaultOpen);
   const [groupBy, setGroupBy] = useState<'category' | 'colour' | 'widthPanno'>('category');
   const [pieMode, setPieMode] = useState<'reason' | 'supplier'>('reason');
 
@@ -148,8 +156,12 @@ export default function InventoryAnalyticsGraphs({ data }: { data: InventoryAnal
               <div className="border border-slate-100 rounded-xl p-3.5 bg-slate-50/40 flex flex-col">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <div>
-                    <h3 className="text-xs font-bold text-slate-800">Meters &amp; Value Breakdown</h3>
-                    <p className="text-[10px] text-slate-500">Issued Mtrs &amp; Stock Value (₹)</p>
+                    <h3 className="text-xs font-bold text-slate-800">
+                      {mode === 'cutpiece' ? 'Qty & Value Breakdown' : 'Meters & Value Breakdown'}
+                    </h3>
+                    <p className="text-[10px] text-slate-500">
+                      {mode === 'cutpiece' ? 'Qty (Units) & Stock Value (₹)' : 'Issued Mtrs & Stock Value (₹)'}
+                    </p>
                   </div>
                   <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-[10px] font-semibold">
                     {[

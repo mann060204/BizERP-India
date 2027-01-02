@@ -61,6 +61,8 @@ interface AdvancedInventorySearchProps {
   totalCount: number;
   filteredCount: number;
   showDateAndTypeFilters?: boolean;
+  defaultExpanded?: boolean;
+  typeOptions?: { value: string; label: string }[];
 }
 
 export default function AdvancedInventorySearch({
@@ -70,8 +72,10 @@ export default function AdvancedInventorySearch({
   totalCount,
   filteredCount,
   showDateAndTypeFilters = true,
+  defaultExpanded = true,
+  typeOptions,
 }: AdvancedInventorySearchProps) {
-  const [isExpanded, setIsExpanded] = useState(true);
+  const [isExpanded, setIsExpanded] = useState(defaultExpanded);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -420,16 +424,24 @@ export default function AdvancedInventorySearch({
               </div>
               <div>
                 <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                  Wastage Type
+                  Wastage Type / Status
                 </label>
                 <select
                   value={filters.wastageType}
                   onChange={(e) => handleChange('wastageType', e.target.value)}
                   className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                 >
-                  <option value="All">All Types</option>
-                  <option value="Reusable Cut-Piece">Reusable Cut-Piece</option>
-                  <option value="Dead Wastage">Dead Wastage</option>
+                  {(
+                    typeOptions || [
+                      { value: 'All', label: 'All Types' },
+                      { value: 'Reusable Cut-Piece', label: 'Reusable Cut-Piece' },
+                      { value: 'Dead Wastage', label: 'Dead Wastage' },
+                    ]
+                  ).map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>

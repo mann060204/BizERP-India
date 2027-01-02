@@ -104,7 +104,7 @@ export interface IBusiness extends Document {
   };
   cutPieceSettings?: {
     unitSettings: {
-      cloth: { ft: boolean; in: boolean; cm: boolean };
+      cloth: { in: boolean; ft: boolean; mtr: boolean; sqft: boolean; cm?: boolean };
       area: { ft: boolean; sqft: boolean; sqmtr: boolean };
       track: { in: boolean; mtr: boolean };
       cushion: { ft: boolean; cm: boolean };
@@ -323,8 +323,10 @@ const BusinessSchema = new Schema<IBusiness>(
       type: {
         unitSettings: {
           cloth: {
-            ft: { type: Boolean, default: true },
             in: { type: Boolean, default: true },
+            ft: { type: Boolean, default: true },
+            mtr: { type: Boolean, default: true },
+            sqft: { type: Boolean, default: true },
             cm: { type: Boolean, default: false },
           },
           area: {
