@@ -148,7 +148,7 @@ export function AddCutPieceModal({
       const sh = source.shadeCode || 'SH-01';
       setShadeCode(sh);
       setShadeGroup(resolveShade(sh, shadeCard).group || 'neutral');
-      setRate(String(source.purchaseRate ?? 450));
+      setRate(String(source.dims?.rawRate ?? source.purchaseRate ?? 450));
 
       // Prefill dimensions & qty cleanly
       setCutType(isSideCut ? 'SIDE CUT' : 'LENGTH CUT');
@@ -333,6 +333,7 @@ export function AddCutPieceModal({
         remLen: lenVal,
         lengthUnit,
         rateUnit,
+        rawRate: parseFloat(rate) || 0,
         sqft: Math.round(sqft * 100) / 100,
       };
       clothConv = {

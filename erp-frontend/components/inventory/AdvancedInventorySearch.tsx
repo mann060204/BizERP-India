@@ -62,6 +62,7 @@ interface AdvancedInventorySearchProps {
   filteredCount: number;
   showDateAndTypeFilters?: boolean;
   defaultExpanded?: boolean;
+  embedded?: boolean;
   typeOptions?: { value: string; label: string }[];
 }
 
@@ -73,6 +74,7 @@ export default function AdvancedInventorySearch({
   filteredCount,
   showDateAndTypeFilters = true,
   defaultExpanded = true,
+  embedded = false,
   typeOptions,
 }: AdvancedInventorySearchProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
@@ -107,7 +109,13 @@ export default function AdvancedInventorySearch({
   const hasAnyFilter = activeFilterCount > 0 || filters.allSearch.trim() !== '';
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm p-4 transition-all print:hidden">
+    <div
+      className={
+        embedded
+          ? 'transition-all print:hidden'
+          : 'bg-white rounded-xl border border-slate-200/80 shadow-sm p-4 transition-all print:hidden'
+      }
+    >
       {/* Top Row: Always-Visible Full-Width Universal Search + Controls */}
       <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
         <div className="relative flex-1">

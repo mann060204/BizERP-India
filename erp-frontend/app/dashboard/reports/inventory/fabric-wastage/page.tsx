@@ -53,6 +53,10 @@ import {
   IndianRupee,
   Activity,
   Zap,
+  LayoutGrid,
+  Minus,
+  Box,
+  AlertTriangle,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -1016,36 +1020,54 @@ export default function FabricWastageReportPage() {
         {isCutPieceMode ? (
           <section className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 print:hidden">
             <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Cloth &amp; Lace</div>
-              <div className="text-xl font-extrabold text-indigo-700 mt-1">{cpMetrics.clothMtr.toFixed(2)} Mtr</div>
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <span>Cloth &amp; Lace</span>
+                <Scissors className="w-3.5 h-3.5 text-[#5b46f6]" />
+              </div>
+              <div className="text-lg font-extrabold text-slate-900 mt-1">{cpMetrics.clothMtr.toFixed(2)} Mtr</div>
               <div className="text-[11px] text-slate-500 mt-0.5">{cpMetrics.clothCount} items available</div>
             </div>
             <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Blinds / Foam / Net / Rugs</div>
-              <div className="text-xl font-extrabold text-sky-700 mt-1">{cpMetrics.areaSqft.toFixed(2)} Sq.Ft</div>
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <span>Blinds / Foam / Net</span>
+                <LayoutGrid className="w-3.5 h-3.5 text-sky-600" />
+              </div>
+              <div className="text-lg font-extrabold text-slate-900 mt-1">{cpMetrics.areaSqft.toFixed(2)} Sq.Ft</div>
               <div className="text-[11px] text-slate-500 mt-0.5">{cpMetrics.areaCount} items available</div>
             </div>
             <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Tracks / Channels</div>
-              <div className="text-xl font-extrabold text-amber-700 mt-1">{cpMetrics.trackRft.toFixed(2)} R.Ft</div>
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <span>Tracks / Channels</span>
+                <Minus className="w-3.5 h-3.5 text-amber-600" />
+              </div>
+              <div className="text-lg font-extrabold text-slate-900 mt-1">{cpMetrics.trackRft.toFixed(2)} R.Ft</div>
               <div className="text-[11px] text-slate-500 mt-0.5">{cpMetrics.trackCount} items available</div>
             </div>
             <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Cushions / Pillows</div>
-              <div className="text-xl font-extrabold text-pink-700 mt-1">{cpMetrics.cushPcs.toFixed(0)} Pcs</div>
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <span>Cushions / Pcs</span>
+                <Box className="w-3.5 h-3.5 text-pink-600" />
+              </div>
+              <div className="text-lg font-extrabold text-slate-900 mt-1">{cpMetrics.cushPcs.toFixed(0)} Pcs</div>
               <div className="text-[11px] text-slate-500 mt-0.5">{cpMetrics.cushCount} items available</div>
             </div>
             <div className="bg-emerald-50/70 p-3.5 rounded-2xl border border-emerald-200 shadow-xs">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Reusable Stock Value</div>
-              <div className="text-xl font-extrabold text-emerald-700 mt-1">{fmtINR(cpMetrics.reusableVal)}</div>
-              <div className="text-[11px] text-emerald-700/80 mt-0.5">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                <span>Reusable Value</span>
+                <IndianRupee className="w-3.5 h-3.5 text-emerald-600" />
+              </div>
+              <div className="text-lg font-extrabold text-emerald-800 mt-1">{fmtINR(cpMetrics.reusableVal)}</div>
+              <div className="text-[11px] text-emerald-700 mt-0.5">
                 {cpMetrics.availCount} available • {cpMetrics.usedCount} used
               </div>
             </div>
             <div className="bg-rose-50/70 p-3.5 rounded-2xl border border-rose-200 shadow-xs">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-rose-700">Dead Wastage Loss</div>
-              <div className="text-xl font-extrabold text-rose-700 mt-1">{fmtINR(cpMetrics.deadVal)}</div>
-              <div className="text-[11px] text-rose-700/80 mt-0.5">{cpMetrics.deadCount} dead items</div>
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-rose-700">
+                <span>Dead Wastage Loss</span>
+                <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+              </div>
+              <div className="text-lg font-extrabold text-rose-800 mt-1">{fmtINR(cpMetrics.deadVal)}</div>
+              <div className="text-[11px] text-rose-700 mt-0.5">{cpMetrics.deadCount} dead items</div>
             </div>
           </section>
         ) : (
@@ -1117,35 +1139,34 @@ export default function FabricWastageReportPage() {
           {/* Cut-Piece / Dead Wastage 12-Field Filter Bar + Visual Colour Swatch Strip */}
           {(tab === 'cut-pieces' || tab === 'dead') && (
             <>
-              <div className="-mx-1">
-                <AdvancedInventorySearch
-                  filters={cpFilters}
-                  setFilters={(updater) => {
-                    setCpFilters(updater);
-                    if (typeof updater !== 'function' && updater === DEFAULT_ADVANCED_INVENTORY_FILTERS) {
-                      setCpShadeFilter('ALL');
-                    }
-                  }}
-                  options={cpFilterOptions}
-                  totalCount={tab === 'dead' ? deadWastageRows.length : cutPieces.filter((c) => c.status !== 'Dead Wastage').length}
-                  filteredCount={filteredCutPieceOrDeadRows.length}
-                  showDateAndTypeFilters
-                  defaultExpanded={false}
-                  typeOptions={
-                    tab === 'dead'
-                      ? [
-                          { value: 'All', label: 'All Types' },
-                          { value: 'Dead Wastage', label: 'Dead Wastage' },
-                        ]
-                      : [
-                          { value: 'All', label: 'All Types' },
-                          { value: 'Available', label: 'Reusable Cut-Piece (Available)' },
-                          { value: 'Partial', label: 'Partial Cut' },
-                          { value: 'Used', label: 'Used in Bill' },
-                        ]
+              <AdvancedInventorySearch
+                filters={cpFilters}
+                setFilters={(updater) => {
+                  setCpFilters(updater);
+                  if (typeof updater !== 'function' && updater === DEFAULT_ADVANCED_INVENTORY_FILTERS) {
+                    setCpShadeFilter('ALL');
                   }
-                />
-              </div>
+                }}
+                options={cpFilterOptions}
+                totalCount={tab === 'dead' ? deadWastageRows.length : cutPieces.filter((c) => c.status !== 'Dead Wastage').length}
+                filteredCount={filteredCutPieceOrDeadRows.length}
+                showDateAndTypeFilters
+                defaultExpanded={false}
+                embedded
+                typeOptions={
+                  tab === 'dead'
+                    ? [
+                        { value: 'All', label: 'All Types' },
+                        { value: 'Dead Wastage', label: 'Dead Wastage' },
+                      ]
+                    : [
+                        { value: 'All', label: 'All Types' },
+                        { value: 'Available', label: 'Reusable Cut-Piece (Available)' },
+                        { value: 'Partial', label: 'Partial Cut' },
+                        { value: 'Used', label: 'Used in Bill' },
+                      ]
+                }
+              />
 
               {/* Visual Colour Swatch Filter Strip */}
               <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
@@ -1200,63 +1221,63 @@ export default function FabricWastageReportPage() {
             <div className="overflow-x-auto max-h-[68vh]">
               <table className="w-full text-left border-collapse">
                 <thead className="sticky top-0 z-20">
-                  <tr className="bg-gradient-to-r from-[#1e1b4b] via-[#312e81] to-[#1e293b] text-white border-b-2 border-[#5b46f6] text-[11px] font-bold uppercase tracking-wider divide-x divide-indigo-400/20 shadow-sm">
-                    <th className="py-3.5 px-3 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
+                  <tr className="bg-gradient-to-r from-[#1e1b4b] via-[#312e81] to-[#1e293b] text-white border-b-2 border-[#5b46f6] text-[10.5px] font-bold uppercase tracking-wider divide-x divide-indigo-400/20 shadow-sm">
+                    <th className="py-3 px-2.5 whitespace-nowrap">
+                      <div className="flex items-center gap-1">
                         <Hash className="w-3.5 h-3.5 text-indigo-300" />
                         <span>CP ID &amp; Date</span>
                       </div>
                     </th>
-                    <th className="py-3.5 px-3 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
+                    <th className="py-3 px-2.5 whitespace-nowrap">
+                      <div className="flex items-center gap-1">
                         <Layers className="w-3.5 h-3.5 text-indigo-300" />
                         <span>Category &amp; Item</span>
                       </div>
                     </th>
-                    <th className="py-3.5 px-3 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
+                    <th className="py-3 px-2.5 whitespace-nowrap">
+                      <div className="flex items-center gap-1">
                         <Truck className="w-3.5 h-3.5 text-indigo-300" />
                         <span>Supplier &amp; D.No / Batch</span>
                       </div>
                     </th>
-                    <th className="py-3.5 px-3 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
+                    <th className="py-3 px-2.5 whitespace-nowrap">
+                      <div className="flex items-center gap-1">
                         <Palette className="w-3.5 h-3.5 text-pink-300" />
                         <span>Colour Shade &amp; Type</span>
                       </div>
                     </th>
-                    <th className="py-3.5 px-3 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
+                    <th className="py-3 px-2.5 whitespace-nowrap">
+                      <div className="flex items-center gap-1">
                         <Ruler className="w-3.5 h-3.5 text-sky-300" />
                         <span>Exact Size &amp; Converted</span>
                       </div>
                     </th>
-                    <th className="py-3.5 px-3 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
+                    <th className="py-3 px-2.5 whitespace-nowrap">
+                      <div className="flex items-center gap-1">
                         <FileText className="w-3.5 h-3.5 text-teal-300" />
                         <span>Description / Remark</span>
                       </div>
                     </th>
-                    <th className="py-3.5 px-3 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
+                    <th className="py-3 px-2.5 whitespace-nowrap">
+                      <div className="flex items-center gap-1">
                         <MapPin className="w-3.5 h-3.5 text-amber-300" />
                         <span>Rack / Godown</span>
                       </div>
                     </th>
-                    <th className="py-3.5 px-3 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-1.5">
+                    <th className="py-3 px-2.5 text-right whitespace-nowrap">
+                      <div className="flex items-center justify-end gap-1">
                         <IndianRupee className="w-3.5 h-3.5 text-emerald-300" />
                         <span>Qty &amp; Value (₹)</span>
                       </div>
                     </th>
-                    <th className="py-3.5 px-3 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
+                    <th className="py-3 px-2.5 whitespace-nowrap">
+                      <div className="flex items-center gap-1">
                         <Activity className="w-3.5 h-3.5 text-indigo-300" />
                         <span>Status</span>
                       </div>
                     </th>
-                    <th className="py-3.5 px-3 text-right whitespace-nowrap print:hidden">
-                      <div className="flex items-center justify-end gap-1.5">
+                    <th className="py-3 px-2.5 text-right whitespace-nowrap print:hidden">
+                      <div className="flex items-center justify-end gap-1">
                         <Zap className="w-3.5 h-3.5 text-emerald-300" />
                         <span>Actions</span>
                       </div>
@@ -1301,24 +1322,24 @@ export default function FabricWastageReportPage() {
 
                       return (
                         <tr key={`${item._id}-${item.kind || 'cp'}`} className="hover:bg-indigo-50/30 transition align-top">
-                          <td className="py-3 px-3 whitespace-nowrap">
+                          <td className="py-3 px-2.5 whitespace-nowrap">
                             <div className="font-extrabold text-[#5b46f6] font-mono text-xs">{item.cutPieceCode}</div>
                             <div className="text-[11px] text-slate-500">{fmtDate(item.date || item.createdAt)}</div>
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="py-3 px-2.5 min-w-[140px] max-w-[190px]">
                             <span className="inline-block px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
                               {item.category || 'Sofa / Curtain Cloth'}
                             </span>
-                            <div className="font-bold text-slate-900 mt-1 text-xs sm:text-sm">{item.fabricName}</div>
+                            <div className="font-bold text-slate-900 mt-1 text-xs leading-snug">{item.fabricName}</div>
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="py-3 px-2.5 min-w-[130px] max-w-[180px]">
                             <div className="font-bold text-slate-800 text-xs">{item.supplierName || '—'}</div>
-                            <div className="text-[11px] text-slate-500 mt-0.5">
+                            <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
                               D.No: <span className="font-semibold text-slate-700">{item.designNo || '—'}</span> • Batch:{' '}
                               <span className="font-semibold text-slate-700 font-mono">{item.originalBatchNo || '—'}</span>
                             </div>
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="py-3 px-2.5 min-w-[125px]">
                             <div className="inline-flex items-center gap-1.5">
                               <span
                                 className="w-4 h-4 rounded-md border border-slate-300 shrink-0 shadow-2xs"
@@ -1330,7 +1351,7 @@ export default function FabricWastageReportPage() {
                             </div>
                             <div className="text-[11px] text-slate-500 mt-0.5">{item.clothType || '—'}</div>
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="py-3 px-2.5 min-w-[180px]">
                             <div className="inline-flex items-end gap-1.5 flex-wrap">
                               {dimBlocks.map((b, idx) => (
                                 <React.Fragment key={`${b.label}-${idx}`}>
@@ -1347,7 +1368,8 @@ export default function FabricWastageReportPage() {
                               ))}
                               {wh.origRollTag &&
                                 item.sizeDisplay &&
-                                !item.sizeDisplay.toLowerCase().includes('roll') && (
+                                !item.sizeDisplay.toLowerCase().includes('roll') &&
+                                !(Array.isArray(item.badges) && item.badges.some((b: string) => b.startsWith('ORIG'))) && (
                                   <span className="text-[11px] font-semibold text-slate-500 pb-0.5">
                                     {wh.origRollTag}
                                   </span>
@@ -1378,7 +1400,7 @@ export default function FabricWastageReportPage() {
                               </div>
                             )}
                           </td>
-                          <td className="py-3 px-3 max-w-[220px]">
+                          <td className="py-3 px-2.5 min-w-[140px] max-w-[200px]">
                             {item.description ? (
                               <div className="text-xs text-slate-700 leading-snug font-medium">{item.description}</div>
                             ) : (
@@ -1390,25 +1412,25 @@ export default function FabricWastageReportPage() {
                               </span>
                             )}
                           </td>
-                          <td className="py-3 px-3 whitespace-nowrap">
+                          <td className="py-3 px-2.5 whitespace-nowrap">
                             <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
                               <MapPin className="w-3 h-3 text-amber-600" /> {item.storageLocation || '—'}
                             </span>
                           </td>
-                          <td className="py-3 px-3 text-right whitespace-nowrap">
-                            <div className="font-extrabold text-slate-900">
+                          <td className="py-3 px-2.5 text-right whitespace-nowrap">
+                            <div className="font-extrabold text-slate-900 text-xs sm:text-sm">
                               {remQty.toFixed(item.unit === 'Pcs' ? 0 : 2)}{' '}
-                              <span className="text-xs font-semibold text-slate-500">{item.unit}</span>
+                              <span className="text-[11px] font-semibold text-slate-500">{item.unit}</span>
                             </div>
                             <div className="text-xs font-extrabold text-emerald-700">{fmtINR(displayVal)}</div>
                           </td>
-                          <td className="py-3 px-3 whitespace-nowrap">
-                            <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border ${statusCls}`}>
+                          <td className="py-3 px-2.5 whitespace-nowrap">
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${statusCls}`}>
                               ● {item.status === 'Consumed' ? 'Used' : item.status}
                             </span>
                             {item.billNo && <div className="text-[10px] font-bold text-indigo-600 mt-1">Bill: {item.billNo}</div>}
                           </td>
-                          <td className="py-3 px-3 text-right whitespace-nowrap print:hidden">
+                          <td className="py-3 px-2.5 text-right whitespace-nowrap print:hidden">
                             <div className="inline-flex items-center gap-1">
                               {item.kind !== 'wastage_log' && (
                                 <>
@@ -1416,9 +1438,9 @@ export default function FabricWastageReportPage() {
                                     type="button"
                                     onClick={() => setQuickAddCp(item)}
                                     title="Top-Up Qty or Add Same Design Cut"
-                                    className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer transition"
+                                    className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer transition"
                                   >
-                                    <Plus className="w-3.5 h-3.5" /> Add
+                                    <Plus className="w-3 h-3" /> Add
                                   </button>
                                   <button
                                     type="button"
@@ -1428,7 +1450,7 @@ export default function FabricWastageReportPage() {
                                       setShowAddCpModal(true);
                                     }}
                                     title="Edit Cut-Piece Details & Qty"
-                                    className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 cursor-pointer transition"
+                                    className="p-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-[#5b46f6] cursor-pointer transition"
                                   >
                                     <Pencil className="w-3.5 h-3.5" />
                                   </button>

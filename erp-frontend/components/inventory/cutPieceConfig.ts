@@ -153,7 +153,7 @@ export function getConvertUnitOptionsForCategory(category?: string): { key: stri
 export function getGroupConvertedChips(
   item: {
     category?: string;
-    dims?: { mtr?: number; wIn?: number; hIn?: number; ft?: number; remW?: number; remWUnit?: string; remLen?: number; lengthUnit?: string };
+    dims?: { mtr?: number; wIn?: number; hIn?: number; remWIn?: number; lenIn?: number; ft?: number; remW?: number; remWUnit?: string; remLen?: number; lengthUnit?: string };
     remainingLength?: number;
     initialLength?: number;
     qty?: number;
@@ -175,8 +175,8 @@ export function getGroupConvertedChips(
     (!d.wIn && !d.ft && String(item.unit || '').toLowerCase().startsWith('m'))
   ) {
     const p = (custom || unitSettings.cloth) as Record<string, boolean | undefined>;
-    const wIn = Number(d.wIn || (d.remW ? clothDimToInches(Number(d.remW), (d.remWUnit as ClothDimUnit) || 'Inch') : 0));
-    const hIn = Number(d.hIn || (d.remLen ? clothDimToInches(Number(d.remLen), (d.lengthUnit as ClothDimUnit) || 'Mtr') : 0));
+    const wIn = Number(d.wIn || d.remWIn || (d.remW ? clothDimToInches(Number(d.remW), (d.remWUnit as ClothDimUnit) || 'Inch') : 0));
+    const hIn = Number(d.hIn || d.lenIn || (d.remLen ? clothDimToInches(Number(d.remLen), (d.lengthUnit as ClothDimUnit) || 'Mtr') : 0));
     if (wIn > 0 && hIn > 0) {
       if (p.in) {
         chips.push({
